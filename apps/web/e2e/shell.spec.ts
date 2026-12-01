@@ -101,6 +101,8 @@ test('phone width: no horizontal scroll, and the sidebar opens from the header a
 
   const page = await signedInPage(browser, baseURL, { viewport });
   await expect(page.getByTestId('issue-title-1')).toBeVisible({ timeout: FIRST_SYNC_MS });
+  // ENG-1 carries two label chips in the seed: its title still has room to be read.
+  expect((await page.getByTestId('issue-title-1').boundingBox())?.width ?? 0).toBeGreaterThan(64);
   expect(await overflows(page)).toBe(false);
 
   const toggle = page.getByRole('button', { name: 'Open sidebar' });
