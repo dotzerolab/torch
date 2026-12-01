@@ -11,6 +11,7 @@ import { toIssueUpdate } from './issue-update.ts';
 import { hubFor, type MirrorOp } from './mirror.ts';
 import { enqueueWrite, type OutboxWrite } from './outbox.ts';
 import {
+  ANY_TEAM,
   beginDeviceCopy,
   endDeviceCopy,
   hasDeviceCopy,
@@ -359,8 +360,11 @@ export function observeSync<T extends PersistableOptions>(options: T, hooks: Syn
 /** How many times a sync run starts over after the library found its resume position stale; a third failure is not that. */
 const MAX_RESUME_RESTARTS = 2;
 
+/** The part of the library's message that says a resume position was stale (a unit test pins it to the installed library). */
+export const STALE_RESUME_TEXT = 'a full snapshot is required';
+
 const isStaleResume = (error: unknown) =>
-  error instanceof Error && error.message.includes('a full snapshot is required');
+  error instanceof Error && error.message.includes(STALE_RESUME_TEXT);
 
 /** Ends a sync run the way its owner would: the function it returned, or the `cleanup` of the object. */
 function endRun(result: unknown): void {
@@ -558,6 +562,8 @@ type Mirrorable = PersistableOptions & {
  */
 /** The team a shape belongs to (its copy jobs are stopped when the team is lost), null for a shape of the workspace. */
 function teamOf(key: ShapeKey): string | null {
+  // My Issues holds rows of every team: the loss of any of them stops its copy.
+  if (key.kind === 'myIssues') return ANY_TEAM;
   return isTeamKey(key) ? key.teamId : null;
 }
 

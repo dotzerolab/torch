@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FetchError, ShapeStream } from '@electric-sql/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +30,7 @@ import {
   createWorkspaceLabelsCollection,
   handleShapeError,
   observeSync,
+  STALE_RESUME_TEXT,
   type SyncedIssue,
   sendIssueMutations,
 } from './collections.ts';
@@ -273,6 +277,15 @@ describe('observeSync', () => {
   });
 
   describe('a resume position the log does not match', () => {
+    it('looks for the text the installed library fails with, so an upgrade that changes it fails here', () => {
+      const entry = fileURLToPath(import.meta.resolve('@tanstack/electric-db-collection'));
+      const dir = dirname(entry);
+      const sources = readdirSync(dir)
+        .filter((name) => name.endsWith('.js'))
+        .map((name) => readFileSync(join(dir, name), 'utf8'));
+      expect(sources.some((source) => source.includes(STALE_RESUME_TEXT))).toBe(true);
+    });
+
     const STALE = new Error(
       'Electric resume state referenced an unseen row; a full snapshot is required',
     );

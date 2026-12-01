@@ -171,9 +171,15 @@ export async function waitUntilStored(
 // removes rows the server removed (a refresh) goes ahead of the first copies that wait, so a deleted or revoked row does not
 // stay on the device behind a long line of copies. A job names the team it copies for: when the team is lost its waiting jobs
 // never start, the one that runs is stopped, and the delete that follows waits for the jobs of that team only.
+/**
+ * The "team" of a copy job whose shape holds rows of every team of the workspace (My Issues): the loss of any team stops it,
+ * and the delete of its copy waits for it.
+ */
+export const ANY_TEAM = '*';
+
 type CopyEntry = {
   job: (registerStop: (stop: () => void) => void) => Promise<void>;
-  /** The team the job copies for; null for a shape of the workspace; undefined when the caller did not say (any team). */
+  /** The team the job copies for; `ANY_TEAM` for My Issues; null for another shape of the workspace; undefined when the caller did not say. */
   team: string | null | undefined;
   priority: 'copy' | 'refresh';
   cancelled: boolean;
@@ -248,11 +254,25 @@ function endTeamCopies(workspaceId: string, teamId: string): Promise<void> {
     // A job that did not say its team may be this one's: it is waited for, but not cancelled.
     if (entry.team === undefined) {
       ended.push(entry.done);
-    } else if (entry.team === teamId) {
+    } else if (entry.team === teamId || entry.team === ANY_TEAM) {
       entry.cancelled = true;
       entry.stop?.();
       ended.push(entry.done);
     }
+  }
+  return Promise.all(ended).then(() => {});
+}
+
+/** Stops the copy jobs of My Issues; resolves when they have ended. */
+function endMyIssuesCopies(workspaceId: string): Promise<void> {
+  const lane = copyLanes.get(workspaceId);
+  if (!lane) return Promise.resolve();
+  const ended: Promise<void>[] = [];
+  for (const entry of [...lane.waiting, ...(lane.current ? [lane.current] : [])]) {
+    if (entry.team !== ANY_TEAM) continue;
+    entry.cancelled = true;
+    entry.stop?.();
+    ended.push(entry.done);
   }
   return Promise.all(ended).then(() => {});
 }
@@ -554,11 +574,18 @@ export async function deleteTeamRows(workspaceId: string, teamId: string): Promi
  * suffix); it is read from the server again the next time the screen opens.
  */
 export async function deleteMyIssuesRows(workspaceId: string): Promise<void> {
+  // Before anything is awaited, as for a team: a copy of My Issues that waits never starts, the one that runs is stopped.
+  const jobs = endMyIssuesCopies(workspaceId);
   const open = stores.get(workspaceId);
   if (!open) return;
   const { database } = await open;
-  await removeCollections(database, `myIssues-${workspaceId}%`);
-  await readStored(workspaceId, database);
+  const remove = async () => {
+    await removeCollections(database, `myIssues-${workspaceId}%`);
+    await readStored(workspaceId, database);
+  };
+  await remove();
+  // A first copy that a pause kept running can write rows it fetched before the team went; delete once more when it ended.
+  void jobs.then(remove).catch(() => {});
 }
 
 /** Deletes the persisted shapes of every team whose id is not in `keep`: the device copy of teams that are gone. */

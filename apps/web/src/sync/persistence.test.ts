@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindSession, bindTestSession, deviceScope, resetIdentityForTests } from './identity.ts';
 import {
+  ANY_TEAM,
   beginDeviceCopy,
   deleteMyIssuesRows,
   deleteTeamRows,
@@ -388,6 +389,71 @@ describe('persistence', () => {
     const other = vi.fn();
     await queueDeviceCopy(WS_A, async () => other(), { team: TEAM_2 });
     expect(other).toHaveBeenCalledOnce();
+  });
+
+  describe('the copy jobs of My Issues, a shape of the workspace that holds rows of every team', () => {
+    it('deleteMyIssuesRows deletes again once the copy job has ended, for a copy that landed after the first delete', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const holder = gate();
+      // A first copy that a pause kept running: it writes rows it fetched before the team went.
+      const job = queueDeviceCopy(
+        WS_A,
+        async () => {
+          await holder.closed;
+          await database.execute('CREATE TABLE c_mine_late (id TEXT)');
+          await database.execute('CREATE TABLE t_mine_late (id TEXT)');
+          await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+            `myIssues-${WS_A}`,
+            'c_mine_late',
+            't_mine_late',
+          ]);
+        },
+        { team: ANY_TEAM },
+      );
+      await deleteMyIssuesRows(WS_A);
+      holder.open();
+      await job;
+      await vi.waitFor(async () => {
+        const left = await database.execute<{ collection_id: string }>(
+          'SELECT collection_id FROM collection_registry',
+        );
+        expect(left.filter((row) => row.collection_id.startsWith('myIssues-'))).toEqual([]);
+      });
+    });
+
+    it('the loss of any team stops the running My Issues copy and keeps the waiting one from starting', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const holder = gate();
+      const stopped = vi.fn();
+      const running = queueDeviceCopy(
+        WS_A,
+        async (registerStop) => {
+          registerStop(() => {
+            stopped();
+            holder.open();
+          });
+          await holder.closed;
+        },
+        { team: ANY_TEAM },
+      );
+      const started = vi.fn();
+      const waiting = queueDeviceCopy(
+        WS_A,
+        async () => {
+          started();
+        },
+        { team: ANY_TEAM },
+      );
+      await deleteTeamRows(WS_A, TEAM_1);
+      await running;
+      await waiting;
+      expect(stopped).toHaveBeenCalledOnce();
+      expect(started).not.toHaveBeenCalled();
+    });
   });
 
   it('a refresh pass goes ahead of the first copies that wait, so a removed row leaves the device soon', async () => {
