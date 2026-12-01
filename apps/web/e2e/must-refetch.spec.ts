@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
+import { persistedRowCount } from './helpers/device-store.ts';
 import { issueCount } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
-import { shapesInFlight } from './helpers/shapes-in-flight.ts';
 
 // Electric answers `409 must-refetch` when it can no longer continue a shape from the offset a client holds (the shape
 // was compacted or its definition changed). The page must keep showing what the device holds meanwhile, then end with
@@ -11,6 +11,10 @@ import { shapesInFlight } from './helpers/shapes-in-flight.ts';
 // takes to get there (a fixed hold raced the page: it ended before a starved runner had drawn the first row).
 const SHOWN_MS = 20_000;
 const LIVE_MS = 3000;
+// The seeded team holds 50 issues.
+const SEEDED_ISSUES = 50;
+
+const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
 
 async function setTitle(number: number, title: string): Promise<void> {
   const db = createDb(process.env.DATABASE_URL as string);
@@ -18,7 +22,7 @@ async function setTitle(number: number, title: string): Promise<void> {
     await db.pool.query(
       `update issue set title = $1
         where team_id = (select id from team where workspace_id = $2 and key = 'ENG') and number = $3`,
-      [title, process.env.E2E_DEMO_WORKSPACE_ID, number],
+      [title, workspaceId(), number],
     );
   } finally {
     await db.close();
@@ -32,11 +36,14 @@ test('a must-refetch answer: the device copy shows at once, the page ends with t
   const context = await browser.newContext({ baseURL });
   await openSessionAs(context, baseURL, 'owner');
   const first = await context.newPage();
-  const shapes = shapesInFlight(first);
   await first.goto('/teams/ENG');
-  await expect.poll(() => issueCount(first)).toBe(50);
-  // The first copy to the device is written when the requests go quiet: the next load starts from it.
-  await shapes.settle();
+  await expect.poll(() => issueCount(first)).toBe(SEEDED_ISSUES);
+  // The first copy to the device is written in the background, one shape after another, and the next load starts from it
+  // only once it is there: wait for the rows on the device, not for a quiet moment of the network (a slow runner is quiet
+  // between two copies).
+  await expect
+    .poll(() => persistedRowCount(first, workspaceId(), 'issues-'), { timeout: 20_000 })
+    .toBeGreaterThanOrEqual(SEEDED_ISSUES);
   await first.close();
 
   const fresh = `Refetched ${crypto.randomUUID().slice(0, 8)}`;
