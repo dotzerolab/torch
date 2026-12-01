@@ -265,11 +265,19 @@ test('guest removed from team loses co-members', async ({ browser, baseURL }, te
   const removedAt = Date.now();
   // The co-members are not the guest's to see any more: gone from the page and from the device, whose copy is what the
   // next visit would show first.
+  // Short poll steps: the default ones grow to a second, which would put the measured time in whole seconds.
+  const intervals = [50, 100, 250, 250, 500];
   await expect
-    .poll(() => liveRowCount(guest.page, workspaceId(), 'members'), { timeout: REVOCATION_MS })
+    .poll(() => liveRowCount(guest.page, workspaceId(), 'members'), {
+      timeout: REVOCATION_MS,
+      intervals,
+    })
     .toBe(1);
   await expect
-    .poll(() => persistedRowCount(guest.page, workspaceId(), members), { timeout: REVOCATION_MS })
+    .poll(() => persistedRowCount(guest.page, workspaceId(), members), {
+      timeout: REVOCATION_MS,
+      intervals,
+    })
     .toBe(1);
   const took = Date.now() - removedAt;
   testInfo.annotations.push({ type: 'removal-to-store-ms', description: String(took) });
