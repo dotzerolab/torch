@@ -27,6 +27,27 @@ async function ensureFrontendLabel(): Promise<void> {
   }
 }
 
+/**
+ * A relation of one ENG issue to another that an earlier attempt of a test left behind (it ended before it could remove
+ * it). Only that pair: the relation the seed puts between ENG-1 and ENG-2 stays.
+ */
+async function clearRelation(from: number, to: number): Promise<void> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  try {
+    await db.pool.query(
+      `delete from issue_relation r
+        using issue a, issue b, team t, workspace w
+        where r.issue_id = a.id and r.related_issue_id = b.id
+          and t.id = a.team_id and t.key = 'ENG' and b.team_id = t.id
+          and w.id = t.workspace_id and w.slug = 'demo'
+          and a.number = $1 and b.number = $2`,
+      [from, to],
+    );
+  } finally {
+    await db.close();
+  }
+}
+
 const patched = (page: Page) =>
   page.waitForResponse(
     (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
@@ -163,6 +184,7 @@ test('Escape closes the peek, the page for an unknown issue says so, and the des
 
 test('a relation shows on both issues', async ({ browser, baseURL }) => {
   test.setTimeout(90_000);
+  await clearRelation(2, 3);
   const page = await ownerPage(browser, baseURL);
   await page.goto('/teams/ENG?peek=ENG-2');
   await expect(panel(page).getByRole('textbox', { name: /Title of ENG-2/ })).toBeVisible();
@@ -186,10 +208,8 @@ test('a relation shows on both issues', async ({ browser, baseURL }) => {
       (response) =>
         response.request().method() === 'DELETE' && response.url().includes('/relations/'),
     );
-    await again
-      .getByRole('button', { name: /Remove relation/ })
-      .first()
-      .click();
+    // This relation, by name: ENG-2 may have others (the seed relates it to ENG-1), and which one is listed first is not fixed.
+    await again.getByRole('button', { name: 'Remove relation with ENG-3 ENG issue 3' }).click();
     await removed;
     await expect(again.getByTestId('relation-blocks')).toHaveCount(0);
   }
