@@ -98,9 +98,17 @@ test('revoked rows leave < 2 s: gone from the page and from the store', async ({
       timeout: REVOCATION_MS,
     })
     .toBe(0);
-  expect(await persistedCollections(member.page, workspaceId())).not.toContainEqual(
-    expect.stringContaining(opsTeamId()),
-  );
+  // The collections of the team leave the registry in the same removal as its rows, a moment apart (the rows count reaches 0
+  // as soon as their tables are gone): the same budget, polled.
+  await expect
+    .poll(
+      async () =>
+        (await persistedCollections(member.page, workspaceId())).filter((id) =>
+          id.includes(opsTeamId()),
+        ),
+      { timeout: REVOCATION_MS },
+    )
+    .toEqual([]);
   expect(Date.now() - startedAt).toBeLessThan(REVOCATION_MS + 1000);
   await member.context.close();
   await owner.context.close();

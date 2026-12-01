@@ -19,7 +19,10 @@ export function storageNames(page: Page): Promise<{ opfs: string[]; indexedDb: s
   });
 }
 
-/** How many rows of collections whose id starts with `idPrefix` the open store of the workspace holds. */
+/**
+ * How many rows of collections whose id starts with `idPrefix` the open store of the workspace holds (a first copy still
+ * being written does not count: until it ends whole the next visit would not find it).
+ */
 export function persistedRowCount(
   page: Page,
   workspaceId: string,
@@ -29,12 +32,21 @@ export function persistedRowCount(
     async ({ module, workspaceId, idPrefix }) => {
       const { openWorkspaceStore } = await import(/* @vite-ignore */ module);
       const { database } = await openWorkspaceStore(workspaceId);
-      // No registry yet: nothing was persisted so far.
+      // No registry yet: nothing was persisted so far. A first copy that is still being written is marked (the page removes
+      // it when it was cut short), so its rows are not on the device yet as far as the next visit is concerned.
       const registered: { table_name: string }[] = await database
-        .execute('SELECT table_name FROM collection_registry WHERE collection_id LIKE ?', [
-          `${idPrefix}%`,
-        ])
-        .catch(() => []);
+        .execute(
+          'SELECT table_name FROM collection_registry WHERE collection_id LIKE ? AND collection_id NOT IN (SELECT collection_id FROM torch_copy_pending)',
+          [`${idPrefix}%`],
+        )
+        .catch(() =>
+          // No mark table yet: no copy was ever started.
+          database
+            .execute('SELECT table_name FROM collection_registry WHERE collection_id LIKE ?', [
+              `${idPrefix}%`,
+            ])
+            .catch(() => []),
+        );
       let total = 0;
       for (const { table_name } of registered) {
         // A table dropped between the two reads (a delete is running) holds no rows.
