@@ -10,10 +10,18 @@ import { createDeviceFollower } from './device-follow.ts';
 import { toIssueUpdate } from './issue-update.ts';
 import { hubFor, type MirrorOp } from './mirror.ts';
 import { enqueueWrite, type OutboxWrite } from './outbox.ts';
-import { hasDeviceCopy, persistenceFor, queueDeviceCopy, waitUntilStored } from './persistence.ts';
+import {
+  beginDeviceCopy,
+  endDeviceCopy,
+  hasDeviceCopy,
+  persistenceFor,
+  queueDeviceCopy,
+  waitUntilStored,
+} from './persistence.ts';
 import {
   type Factories,
   isSnapshotKind,
+  isTeamKey,
   type ShapeContext,
   type ShapeKey,
   shapeId,
@@ -347,6 +355,7 @@ function persisted<T extends PersistableOptions>(
   workspaceId: string,
   build: () => T,
   context: ShapeContext,
+  teamId: string | null,
 ): T {
   const persistence = context.inert ? null : persistenceFor(workspaceId);
   const first = build();
@@ -359,8 +368,9 @@ function persisted<T extends PersistableOptions>(
     cold && persistence && id
       ? createDeviceFollower({
           keys: () => liveKeys(),
-          copy: () => copyToDevice(workspaceId, id, build, persistence, running, 'copy'),
-          refresh: () => copyToDevice(workspaceId, id, build, persistence, running, 'refresh'),
+          copy: () => copyToDevice(workspaceId, id, teamId, build, persistence, running, 'copy'),
+          refresh: () =>
+            copyToDevice(workspaceId, id, teamId, build, persistence, running, 'refresh'),
           // A restart or a drop ends the copy too: its rows must not be written after the old ones were deleted, and a
           // backlog of dead copies would hold the queue. A pause does not end a FIRST copy: the shape starts again under
           // the same id and an interrupted copy would leave the device without it.
@@ -401,6 +411,8 @@ type RunningCopy = {
 
 /** How long a refresh waits for the store to catch up: a changing shape must not hold the queue for a minute. */
 const REFRESH_STORE_TIMEOUT_MS = 15_000;
+/** How long a job waits for the instance of its copy to finish cleaning up. */
+const CLEANUP_WAIT_MS = 5000;
 /** How long a refresh waits for the network before it would fall back to the stored rows (it then changes nothing). */
 const REFRESH_NETWORK_TIMEOUT_MS = 30_000;
 
@@ -412,58 +424,81 @@ const REFRESH_NETWORK_TIMEOUT_MS = 30_000;
 function copyToDevice(
   workspaceId: string,
   id: string,
+  teamId: string | null,
   build: () => PersistableOptions,
   persistence: NonNullable<ReturnType<typeof persistenceFor>>,
   running: RunningCopy,
   mode: 'copy' | 'refresh',
 ): Promise<void> {
-  return queueDeviceCopy(workspaceId, async (registerStop) => {
-    if (running.cancelled && (mode === 'refresh' || !running.keepCopy)) return;
-    const copy = createCollection(
-      persistedCollectionOptions({
-        ...(build() as object),
-        // Nothing writes through this instance.
-        onUpdate: undefined,
-        persistence,
-        id,
-        // Over a populated store (a refresh) the network answer must win over the stored rows, however long it takes.
-        ...(mode === 'refresh'
-          ? {
-              initialRender: {
-                strategy: 'network-first',
-                networkTimeoutMs: REFRESH_NETWORK_TIMEOUT_MS,
-              },
-            }
-          : {}),
-      } as never) as never,
-    ) as unknown as { preload(): Promise<void>; size: number; cleanup(): Promise<void> | void };
-    let stopped = false;
-    let ended!: () => void;
-    // `preload` of an instance that was cleaned up may never settle: the job must not wait for it, or the queue stalls.
-    const interrupted = new Promise<void>((resolve) => {
-      ended = resolve;
-    });
-    const stop = () => {
-      stopped = true;
-      ended();
-      void Promise.resolve(copy.cleanup()).catch(() => {});
-    };
-    registerStop(stop);
-    running.stop = stop;
-    running.mode = mode;
-    try {
-      await Promise.race([copy.preload(), interrupted]);
-      if (!stopped) {
-        await waitUntilStored(workspaceId, id, () => copy.size, {
-          timeoutMs: mode === 'refresh' ? REFRESH_STORE_TIMEOUT_MS : undefined,
-          isCancelled: () => stopped,
-        });
+  return queueDeviceCopy(
+    workspaceId,
+    async (registerStop) => {
+      if (running.cancelled && (mode === 'refresh' || !running.keepCopy)) return;
+      const copy = createCollection(
+        persistedCollectionOptions({
+          ...(build() as object),
+          // Nothing writes through this instance.
+          onUpdate: undefined,
+          persistence,
+          id,
+          // Over a populated store (a refresh) the network answer must win over the stored rows, however long it takes.
+          ...(mode === 'refresh'
+            ? {
+                initialRender: {
+                  strategy: 'network-first',
+                  networkTimeoutMs: REFRESH_NETWORK_TIMEOUT_MS,
+                },
+              }
+            : {}),
+        } as never) as never,
+      ) as unknown as { preload(): Promise<void>; size: number; cleanup(): Promise<void> | void };
+      let stopped = false;
+      let ended!: () => void;
+      // `preload` of an instance that was cleaned up may never settle: the job must not wait for it, or the queue stalls.
+      const interrupted = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      // The instance is cleaned up once, and the job does not end before that has finished: a write of it that is still on
+      // its way must not land after the job was taken for over (a team that was lost is deleted when its jobs have ended).
+      let cleaning: Promise<void> | null = null;
+      const clean = () => {
+        cleaning ??= Promise.race([
+          Promise.resolve(copy.cleanup()).then(
+            () => {},
+            () => {},
+          ),
+          // A cleanup that never settles must not stall the queue.
+          new Promise<void>((resolve) => setTimeout(resolve, CLEANUP_WAIT_MS)),
+        ]);
+        return cleaning;
+      };
+      const stop = () => {
+        stopped = true;
+        ended();
+        void clean();
+      };
+      registerStop(stop);
+      running.stop = stop;
+      running.mode = mode;
+      // A first copy is marked while it is written and stays only if it ended whole.
+      let whole = false;
+      if (mode === 'copy') await beginDeviceCopy(workspaceId, id).catch(() => {});
+      try {
+        await Promise.race([copy.preload(), interrupted]);
+        if (!stopped) {
+          whole = await waitUntilStored(workspaceId, id, () => copy.size, {
+            timeoutMs: mode === 'refresh' ? REFRESH_STORE_TIMEOUT_MS : undefined,
+            isCancelled: () => stopped,
+          });
+        }
+      } finally {
+        if (running.stop === stop) running.stop = null;
+        await clean();
+        if (mode === 'copy') await endDeviceCopy(workspaceId, id, whole).catch(() => {});
       }
-    } finally {
-      if (running.stop === stop) running.stop = null;
-      if (!stopped) await Promise.resolve(copy.cleanup()).catch(() => {});
-    }
-  });
+    },
+    { team: teamId, priority: mode === 'refresh' ? 'refresh' : 'copy' },
+  );
 }
 
 type Row = Record<string, unknown>;
@@ -485,15 +520,20 @@ type Mirrorable = PersistableOptions & {
  * of the workspace what its collection receives. A follower opens no request: its collection reads what the leader tells
  * it (`mirror.ts`), and a write of it waits for its txid through the leader, which owns the stream that brings it back.
  */
+/** The team a shape belongs to (its copy jobs are stopped when the team is lost), null for a shape of the workspace. */
+function teamOf(key: ShapeKey): string | null {
+  return isTeamKey(key) ? key.teamId : null;
+}
+
 function shaped<T extends PersistableOptions>(
   key: ShapeKey,
   build: () => T,
   context: ShapeContext,
 ): T {
   if (context.inert) return { ...build(), sync: inertSync };
-  if (isSnapshotKind(key.kind)) return snapshot(key.workspaceId, build, context);
+  if (isSnapshotKind(key.kind)) return snapshot(key.workspaceId, build, context, teamOf(key));
   if (context.role === 'follower') return followed(key, build() as T & Mirrorable, context) as T;
-  const options = persisted(key.workspaceId, build, context);
+  const options = persisted(key.workspaceId, build, context, teamOf(key));
   const hub = hubFor(key.workspaceId);
   const getKey = (build() as T & Mirrorable).getKey as (row: Row) => string | number;
   const inner = options.sync as SyncObject;
@@ -556,8 +596,9 @@ function snapshot<T extends PersistableOptions>(
   workspaceId: string,
   build: () => T,
   context: ShapeContext,
+  teamId: string | null,
 ): T {
-  if (context.role === 'leader') return persisted(workspaceId, build, context);
+  if (context.role === 'leader') return persisted(workspaceId, build, context, teamId);
   return observeSync(build(), {
     settled: () => context.settled(),
     truncated: () => {},

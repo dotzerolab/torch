@@ -2,9 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindSession, bindTestSession, deviceScope, resetIdentityForTests } from './identity.ts';
 import {
+  beginDeviceCopy,
   deleteMyIssuesRows,
   deleteTeamRows,
   deleteTeamsExcept,
+  endDeviceCopy,
   LOCAL_SCHEMA_VERSION,
   openWorkspaceStore,
   queueDeviceCopy,
@@ -315,6 +317,159 @@ describe('persistence', () => {
         'SELECT collection_id FROM collection_registry',
       );
       expect(left.filter((row) => row.collection_id.includes(TEAM_1))).toEqual([]);
+    });
+  });
+
+  /** A promise and the function that settles it: a job that holds the queue until the test lets it go. */
+  const gate = () => {
+    let open: () => void = () => {};
+    const closed = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { closed, open };
+  };
+
+  it('deleteTeamRows waits only for the copy jobs of its own team before it deletes again', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    const other = gate();
+    const late = gate();
+    // A job of the lost team lands after the first delete, and a long job of another team waits behind it.
+    const lateJob = queueDeviceCopy(
+      WS_A,
+      async () => {
+        await late.closed;
+        await database.execute('CREATE TABLE c_late (id TEXT)');
+        await database.execute('CREATE TABLE t_late (id TEXT)');
+        await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+          `labels-${WS_A}-${TEAM_1}~2`,
+          'c_late',
+          't_late',
+        ]);
+      },
+      { team: TEAM_1 },
+    );
+    const otherJob = queueDeviceCopy(WS_A, () => other.closed, { team: TEAM_2 });
+    await deleteTeamRows(WS_A, TEAM_1);
+    late.open();
+    await lateJob;
+    // The long job of the other team is still running: what landed must go without waiting for it.
+    await vi.waitFor(async () => {
+      const left = await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      );
+      expect(left.filter((row) => row.collection_id.includes(TEAM_1))).toEqual([]);
+    });
+    other.open();
+    await otherJob;
+  });
+
+  it('a copy job of a team that was lost while it waited never starts', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    const holder = gate();
+    const held = queueDeviceCopy(WS_A, () => holder.closed, { team: TEAM_2 });
+    const started = vi.fn();
+    const queued = queueDeviceCopy(
+      WS_A,
+      async () => {
+        started();
+      },
+      { team: TEAM_1 },
+    );
+    await deleteTeamRows(WS_A, TEAM_1);
+    holder.open();
+    await held;
+    await queued;
+    expect(started).not.toHaveBeenCalled();
+    // A job of the other team still runs.
+    const other = vi.fn();
+    await queueDeviceCopy(WS_A, async () => other(), { team: TEAM_2 });
+    expect(other).toHaveBeenCalledOnce();
+  });
+
+  it('a refresh pass goes ahead of the first copies that wait, so a removed row leaves the device soon', async () => {
+    const { platform } = fakePlatform();
+    await openWorkspaceStore(WS_A, platform);
+    const holder = gate();
+    const order: string[] = [];
+    const held = queueDeviceCopy(WS_A, () => holder.closed);
+    const jobs = [
+      queueDeviceCopy(WS_A, async () => void order.push('copy 1')),
+      queueDeviceCopy(WS_A, async () => void order.push('copy 2')),
+      queueDeviceCopy(WS_A, async () => void order.push('refresh 1'), { priority: 'refresh' }),
+      queueDeviceCopy(WS_A, async () => void order.push('refresh 2'), { priority: 'refresh' }),
+    ];
+    holder.open();
+    await held;
+    await Promise.all(jobs);
+    expect(order).toEqual(['refresh 1', 'refresh 2', 'copy 1', 'copy 2']);
+  });
+
+  describe('a first copy is on the device whole or not at all', () => {
+    const tablesOf = async (database: { execute: <T>(sql: string) => Promise<ReadonlyArray<T>> }) =>
+      (
+        await database.execute<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        )
+      ).map((row) => row.name);
+    const registered = async (database: {
+      execute: <T>(sql: string) => Promise<ReadonlyArray<T>>;
+    }) =>
+      (
+        await database.execute<{ collection_id: string }>(
+          'SELECT collection_id FROM collection_registry',
+        )
+      ).map((row) => row.collection_id);
+
+    it('a copy that ended whole stays and is no longer marked', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('labels', WS_A, TEAM_1);
+      await beginDeviceCopy(WS_A, id);
+      await endDeviceCopy(WS_A, id, true);
+      expect(await registered(database)).toContain(id);
+      // Opened again, nothing is swept.
+      resetStoresForTests();
+      const again = await openWorkspaceStore(WS_A, platform);
+      expect(await registered(again.database)).toContain(id);
+    });
+
+    it('a copy that did not end whole is removed at once: rows, resume position and registry entry', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('labels', WS_A, TEAM_1);
+      await beginDeviceCopy(WS_A, id);
+      await endDeviceCopy(WS_A, id, false);
+      expect(await registered(database)).not.toContain(id);
+      expect(await registered(database)).toContain(idOf('labels', WS_A, TEAM_2));
+      expect(await tablesOf(database)).not.toContain('c_labels0');
+      expect(await tablesOf(database)).toContain('c_labels1');
+      const marks = await database.execute('SELECT * FROM torch_copy_pending');
+      expect(marks).toEqual([]);
+    });
+
+    it('a copy cut short by the page is removed when the store opens again', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('workflowStates', WS_A, TEAM_1);
+      // The page went away between the two calls: the mark is the only thing that remembers the copy was not done.
+      await beginDeviceCopy(WS_A, id);
+      resetStoresForTests();
+      const again = await openWorkspaceStore(WS_A, platform);
+      expect(await registered(again.database)).not.toContain(id);
+      expect(await registered(again.database)).toContain(idOf('workflowStates', WS_A, TEAM_2));
+      expect(await tablesOf(again.database)).not.toContain('c_workflowStates0');
+      expect(
+        await again.database.execute('SELECT * FROM collection_version WHERE collection_id = ?', [
+          id,
+        ]),
+      ).toEqual([]);
     });
   });
 

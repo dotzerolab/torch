@@ -167,37 +167,143 @@ export async function waitUntilStored(
   return false;
 }
 
-// Background copies of cold shapes (see `collections.ts`): one at a time, and all stopped when the store closes.
-const copyQueues = new Map<string, Promise<void>>();
-const copyStops = new Map<string, Set<() => void>>();
+// Background copies of cold shapes (see `collections.ts`): one at a time, and all stopped when the store closes. A pass that
+// removes rows the server removed (a refresh) goes ahead of the first copies that wait, so a deleted or revoked row does not
+// stay on the device behind a long line of copies. A job names the team it copies for: when the team is lost its waiting jobs
+// never start, the one that runs is stopped, and the delete that follows waits for the jobs of that team only.
+type CopyEntry = {
+  job: (registerStop: (stop: () => void) => void) => Promise<void>;
+  /** The team the job copies for; null for a shape of the workspace; undefined when the caller did not say (any team). */
+  team: string | null | undefined;
+  priority: 'copy' | 'refresh';
+  cancelled: boolean;
+  stop?: () => void;
+  done: Promise<void>;
+  finish: () => void;
+};
+type CopyLane = { waiting: CopyEntry[]; current: CopyEntry | null };
+const copyLanes = new Map<string, CopyLane>();
 
-/**
- * Runs `job` after the earlier copies of the workspace. `stop` ends it early (the store is closing). Resolves when the job
- * ended, failed or was skipped; never rejects.
- */
-export function queueDeviceCopy(
-  workspaceId: string,
-  job: (registerStop: (stop: () => void) => void) => Promise<void>,
-): Promise<void> {
-  const stops = copyStops.get(workspaceId) ?? new Set<() => void>();
-  copyStops.set(workspaceId, stops);
-  const previous = copyQueues.get(workspaceId) ?? Promise.resolve();
-  const next = previous.then(async () => {
-    if (!openStores.has(workspaceId)) return;
-    let stop: (() => void) | undefined;
+function pumpCopies(workspaceId: string): void {
+  const lane = copyLanes.get(workspaceId);
+  if (!lane || lane.current) return;
+  const entry = lane.waiting.shift();
+  if (!entry) return;
+  lane.current = entry;
+  void (async () => {
     try {
-      await job((fn) => {
-        stop = fn;
-        stops.add(fn);
+      if (entry.cancelled || !openStores.has(workspaceId)) return;
+      await entry.job((stop) => {
+        entry.stop = stop;
       });
     } catch {
       // The copy is an optimisation: the next visit tries again.
     } finally {
-      if (stop) stops.delete(stop);
+      entry.finish();
+      if (lane.current === entry) lane.current = null;
+      pumpCopies(workspaceId);
     }
+  })();
+}
+
+/**
+ * Runs `job` after the earlier copies of the workspace (refresh passes first). `stop` ends it early (the store is closing, or
+ * its team was lost). Resolves when the job ended, failed or was skipped; never rejects.
+ */
+export function queueDeviceCopy(
+  workspaceId: string,
+  job: (registerStop: (stop: () => void) => void) => Promise<void>,
+  options: { team?: string | null; priority?: 'copy' | 'refresh' } = {},
+): Promise<void> {
+  const lane = copyLanes.get(workspaceId) ?? { waiting: [], current: null };
+  copyLanes.set(workspaceId, lane);
+  let finish: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
   });
-  copyQueues.set(workspaceId, next);
-  return next;
+  const entry: CopyEntry = {
+    job,
+    team: options.team,
+    priority: options.priority ?? 'copy',
+    cancelled: false,
+    done,
+    finish,
+  };
+  if (entry.priority === 'refresh') {
+    const firstCopy = lane.waiting.findIndex((waiting) => waiting.priority === 'copy');
+    lane.waiting.splice(firstCopy === -1 ? lane.waiting.length : firstCopy, 0, entry);
+  } else {
+    lane.waiting.push(entry);
+  }
+  pumpCopies(workspaceId);
+  return done;
+}
+
+/** Stops the jobs of a lost team (the waiting ones never start); resolves when every job that may touch it has ended. */
+function endTeamCopies(workspaceId: string, teamId: string): Promise<void> {
+  const lane = copyLanes.get(workspaceId);
+  if (!lane) return Promise.resolve();
+  const ended: Promise<void>[] = [];
+  for (const entry of [...lane.waiting, ...(lane.current ? [lane.current] : [])]) {
+    // A job that did not say its team may be this one's: it is waited for, but not cancelled.
+    if (entry.team === undefined) {
+      ended.push(entry.done);
+    } else if (entry.team === teamId) {
+      entry.cancelled = true;
+      entry.stop?.();
+      ended.push(entry.done);
+    }
+  }
+  return Promise.all(ended).then(() => {});
+}
+
+// A first copy is on the device whole or not at all. Before one starts its collection is marked; the mark goes when the copy
+// is complete. A copy that was cut short (its instance ended, a write failed, the page went away) is removed with its rows,
+// resume position and registry entry, at once or, when the page went away, when the store opens next. Left alone, such a copy
+// is read by the next visit as a collection that stopped at its resume position, and the rest of the rows never come.
+const PENDING_COPIES = 'torch_copy_pending';
+
+/** The first copy of a collection is about to be written. */
+export async function beginDeviceCopy(workspaceId: string, collectionId: string): Promise<void> {
+  const open = stores.get(workspaceId);
+  if (!open) return;
+  const { database } = await open;
+  await database.execute(
+    `CREATE TABLE IF NOT EXISTS ${PENDING_COPIES} (collection_id TEXT PRIMARY KEY)`,
+  );
+  await database.execute(`INSERT OR REPLACE INTO ${PENDING_COPIES} VALUES (?)`, [collectionId]);
+}
+
+/** The first copy ended: whole, it stays; otherwise nothing of it stays. */
+export async function endDeviceCopy(
+  workspaceId: string,
+  collectionId: string,
+  complete: boolean,
+): Promise<void> {
+  const open = stores.get(workspaceId);
+  if (!open) return;
+  const { database } = await open;
+  if (!complete) await removeCollections(database, collectionId);
+  await database
+    .execute(`DELETE FROM ${PENDING_COPIES} WHERE collection_id = ?`, [collectionId])
+    .catch(() => {});
+  await readStored(workspaceId, database);
+}
+
+/** Removes the copies a page left half written. */
+async function sweepIncompleteCopies(database: BrowserWASQLiteDatabase): Promise<void> {
+  let marked: ReadonlyArray<{ collection_id: string }>;
+  try {
+    marked = await database.execute(`SELECT collection_id FROM ${PENDING_COPIES}`);
+  } catch {
+    return;
+  }
+  for (const { collection_id } of marked) {
+    await removeCollections(database, collection_id);
+    await database.execute(`DELETE FROM ${PENDING_COPIES} WHERE collection_id = ?`, [
+      collection_id,
+    ]);
+  }
 }
 
 /** The device copy of a workspace if it is open now, else null (the page then keeps the shape in memory only). */
@@ -300,6 +406,7 @@ export function openWorkspaceStore(
       },
     };
     openStores.set(workspaceId, store);
+    await sweepIncompleteCopies(database).catch(() => {});
     await readStored(workspaceId, database);
     return store;
   })();
@@ -314,9 +421,14 @@ export async function closeWorkspaceStore(workspaceId: string): Promise<void> {
   stores.delete(workspaceId);
   openStores.delete(workspaceId);
   stored.delete(workspaceId);
-  for (const stop of copyStops.get(workspaceId) ?? []) stop();
-  copyStops.delete(workspaceId);
-  copyQueues.delete(workspaceId);
+  const lane = copyLanes.get(workspaceId);
+  copyLanes.delete(workspaceId);
+  for (const entry of [...(lane?.waiting ?? []), ...(lane?.current ? [lane.current] : [])]) {
+    entry.cancelled = true;
+    entry.stop?.();
+    // A job that never started has nobody to end it: its promise settles here.
+    if (entry !== lane?.current) entry.finish();
+  }
   if (open) await open.then((store) => store.close()).catch(() => {});
 }
 
@@ -363,9 +475,11 @@ const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
  */
 async function removeCollections(
   database: BrowserWASQLiteDatabase,
-  like: string,
+  like: string | readonly string[],
   keepId = '',
 ): Promise<void> {
+  const likes = typeof like === 'string' ? [like] : like;
+  if (likes.length === 0) return;
   let registered: ReadonlyArray<{
     collection_id: string;
     table_name: string;
@@ -373,27 +487,38 @@ async function removeCollections(
   }>;
   try {
     registered = await database.execute(
-      'SELECT collection_id, table_name, tombstone_table_name FROM collection_registry WHERE collection_id LIKE ? AND collection_id != ?',
-      [like, keepId],
+      `SELECT collection_id, table_name, tombstone_table_name FROM collection_registry WHERE (${likes
+        .map(() => 'collection_id LIKE ?')
+        .join(' OR ')}) AND collection_id != ?`,
+      [...likes, keepId],
     );
   } catch {
     return;
   }
+  // The rows go first, all of them, then what points at them, and the registry entries last: whatever stops this half way
+  // leaves entries without rows, never rows nobody lists.
   for (const row of registered) {
     await database.execute(`DROP TABLE IF EXISTS ${quote(row.table_name)}`);
     await database.execute(`DROP TABLE IF EXISTS ${quote(row.tombstone_table_name)}`);
+  }
+  for (let at = 0; at < registered.length; at += 100) {
+    const ids = registered.slice(at, at + 100).map((row) => row.collection_id);
+    const marks = ids.map(() => '?').join(', ');
     for (const table of PER_COLLECTION_TABLES) {
-      await database.execute(`DELETE FROM ${table} WHERE collection_id = ?`, [row.collection_id]);
+      await database.execute(`DELETE FROM ${table} WHERE collection_id IN (${marks})`, ids);
     }
-    await database.execute('DELETE FROM collection_registry WHERE collection_id = ?', [
-      row.collection_id,
-    ]);
+    await database.execute(
+      `DELETE FROM collection_registry WHERE collection_id IN (${marks})`,
+      ids,
+    );
   }
   await database
-    .execute('DELETE FROM cache_generation WHERE physical_id LIKE ? AND physical_id != ?', [
-      like,
-      keepId,
-    ])
+    .execute(
+      `DELETE FROM cache_generation WHERE (${likes
+        .map(() => 'physical_id LIKE ?')
+        .join(' OR ')}) AND physical_id != ?`,
+      [...likes, keepId],
+    )
     .catch(() => {});
 }
 
@@ -404,26 +529,23 @@ async function removeCollections(
  * team ids are fixed-length UUIDs, so a prefix match cannot reach another team.
  */
 export async function deleteTeamRows(workspaceId: string, teamId: string): Promise<void> {
+  // First of all, before anything is awaited: the copy jobs of the team that wait never start, the one that runs is stopped.
+  const jobs = endTeamCopies(workspaceId, teamId);
   const open = stores.get(workspaceId);
   if (!open) return;
   const { database } = await open;
   const remove = async () => {
-    for (const kind of TEAM_KINDS) {
-      await removeCollections(database, `${kind}-${workspaceId}-${teamId}%`);
-    }
+    await removeCollections(
+      database,
+      TEAM_KINDS.map((kind) => `${kind}-${workspaceId}-${teamId}%`),
+    );
     await readStored(workspaceId, database);
   };
   await remove();
   // A copy job that was running when the team went (its instance is cancelled, but a write in flight lands) can put a
-  // collection back after the delete above. Once the jobs of the workspace have ended, delete once more. The first
-  // delete does not wait: the rows of a lost team leave the device at once.
-  const jobs = copyQueues.get(workspaceId);
-  if (jobs) {
-    void jobs
-      .catch(() => {})
-      .then(remove)
-      .catch(() => {});
-  }
+  // collection back after the delete above. Once the jobs of the team have ended, delete once more. The first delete does
+  // not wait: the rows of a lost team leave the device at once.
+  void jobs.then(remove).catch(() => {});
 }
 
 /**
@@ -486,6 +608,5 @@ export function resetStoresForTests() {
   stores.clear();
   openStores.clear();
   stored.clear();
-  copyStops.clear();
-  copyQueues.clear();
+  copyLanes.clear();
 }
