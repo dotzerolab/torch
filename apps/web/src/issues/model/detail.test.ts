@@ -6,6 +6,7 @@ import {
   ACTIVITY_KEYS,
   type ActivityLookup,
   describeActivity,
+  relationCandidates,
   relationsOf,
   subIssueProgress,
 } from './detail.ts';
@@ -39,6 +40,43 @@ describe('relationsOf', () => {
 
   it('skips a type it does not know', () => {
     expect(relationsOf([rel('mystery', 'a', 'b')], 'a')).toEqual([]);
+  });
+});
+
+describe('relationCandidates', () => {
+  // 11 issues match "ENG-3" (ENG-3 and ENG-30 to ENG-39), and ENG-3 comes after nine of them.
+  const rows = [...Array.from({ length: 10 }, (_, i) => makeRow(30 + i)), makeRow(3), makeRow(1)];
+  const options = { selfId: 'i1', taken: new Set<string>(), limit: 8 };
+
+  it('lists the issue whose identifier was typed first, then the identifiers that start with it', () => {
+    const found = relationCandidates(rows, 'ENG-3', options).map((row) => row.identifier);
+    expect(found).toHaveLength(8);
+    expect(found.slice(0, 3)).toEqual(['ENG-3', 'ENG-30', 'ENG-31']);
+  });
+
+  it('puts an identifier match before a title match, and keeps the order of the rows within a group', () => {
+    const titled = [
+      makeRow(7, { title: 'about ENG-9' }),
+      makeRow(9),
+      makeRow(90),
+      makeRow(8, { title: 'about ENG-9 too' }),
+    ];
+    const found = relationCandidates(titled, 'eng-9', { ...options, selfId: 'none' });
+    expect(found.map((row) => row.identifier)).toEqual(['ENG-9', 'ENG-90', 'ENG-7', 'ENG-8']);
+  });
+
+  it('leaves out the issue itself and the ones that are already related', () => {
+    const found = relationCandidates(rows, 'ENG-3', {
+      ...options,
+      selfId: 'i3',
+      taken: new Set(['i30']),
+    });
+    expect(found.map((row) => row.identifier)).not.toContain('ENG-3');
+    expect(found.map((row) => row.identifier)).not.toContain('ENG-30');
+  });
+
+  it('is empty for a blank query', () => {
+    expect(relationCandidates(rows, '  ', options)).toEqual([]);
   });
 });
 

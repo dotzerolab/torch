@@ -34,6 +34,34 @@ export function relationsOf(rows: readonly SyncedIssueRelation[], issueId: strin
   return views;
 }
 
+/**
+ * The issues a person can relate to one when they type `query`, at most `limit`: the one whose identifier is exactly what
+ * was typed comes first, then the ones whose identifier starts with it, then the rest (title or any part of an identifier),
+ * each group in the order of `rows`. Without the ranking "ENG-3" could fill the list with ENG-30 to ENG-37 and leave
+ * ENG-3 out whenever it sits late in `rows`.
+ */
+export function relationCandidates(
+  rows: readonly IssueRow[],
+  query: string,
+  options: { selfId: string; taken: ReadonlySet<string>; limit: number },
+): IssueRow[] {
+  const text = query.trim().toLowerCase();
+  if (!text) return [];
+  const exact: IssueRow[] = [];
+  const prefix: IssueRow[] = [];
+  const other: IssueRow[] = [];
+  for (const row of rows) {
+    if (row.id === options.selfId || options.taken.has(row.id)) continue;
+    const identifier = row.identifier.toLowerCase();
+    if (identifier === text) exact.push(row);
+    else if (identifier.startsWith(text)) prefix.push(row);
+    else if (identifier.includes(text) || row.issue.title.toLowerCase().includes(text)) {
+      other.push(row);
+    }
+  }
+  return [...exact, ...prefix, ...other].slice(0, options.limit);
+}
+
 /** The sub-issues of an issue among the rows of its team, and how many of them are completed. */
 export function subIssueProgress(
   rows: readonly IssueRow[],

@@ -7,7 +7,7 @@ import { Button } from '../design/components/Button.tsx';
 import { Input } from '../design/components/Input.tsx';
 import { useT } from '../design/locale.tsx';
 import { navigate } from '../navigation.ts';
-import type { RelationView } from './model/detail.ts';
+import { type RelationView, relationCandidates } from './model/detail.ts';
 import type { IssueRow } from './model/engine.ts';
 
 const MAX_RESULTS = 8;
@@ -33,23 +33,15 @@ export function Relations({
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const [type, setType] = useState<InputType>('blocks');
   const [query, setQuery] = useState('');
-  const found = useMemo(() => {
-    const text = query.trim().toLowerCase();
-    if (!text) return [];
-    const taken = new Set(relations.map((relation) => relation.otherId));
-    const matches: IssueRow[] = [];
-    for (const row of rows) {
-      if (row.id === self.id || taken.has(row.id)) continue;
-      if (
-        row.identifier.toLowerCase().includes(text) ||
-        row.issue.title.toLowerCase().includes(text)
-      ) {
-        matches.push(row);
-        if (matches.length >= MAX_RESULTS) break;
-      }
-    }
-    return matches;
-  }, [query, rows, relations, self.id]);
+  const found = useMemo(
+    () =>
+      relationCandidates(rows, query, {
+        selfId: self.id,
+        taken: new Set(relations.map((relation) => relation.otherId)),
+        limit: MAX_RESULTS,
+      }),
+    [query, rows, relations, self.id],
+  );
 
   if (relations.length === 0 && readOnly) return null;
   return (
