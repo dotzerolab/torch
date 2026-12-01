@@ -238,6 +238,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
   color: var(--fg-subtle);
   font: var(--count-font);
 }
@@ -276,6 +277,34 @@
   border-radius: 999px;
   color: var(--fg-muted);
   white-space: nowrap;
+}
+/* The title never collapses: it keeps a floor, and the label cell is what gives way (its chips are cut) before the
+   cells that sit after it. Two chips and an assignee used to leave the title no width at all at 320 px. */
+.issue-row > .issue-row__title {
+  min-width: 5rem;
+}
+.issue-row__meta > * {
+  flex-shrink: 0;
+}
+.issue-row__meta > .issue-cell--labels {
+  flex-shrink: 1;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+/* A phone shows a label as its colour dot: the names do not fit beside the title. */
+@media (max-width: 479px) {
+  .issue-row__meta > .issue-cell--labels {
+    padding: 0;
+  }
+  .issue-cell--labels .label-chip {
+    gap: 0;
+    padding: 0;
+    border: 0;
+    font-size: 0;
+  }
+  .issue-cell--labels .label-chip--more {
+    display: none;
+  }
 }
 .issue-cell__none {
   width: 16px;
