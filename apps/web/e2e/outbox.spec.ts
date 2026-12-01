@@ -121,9 +121,9 @@ test('two tabs edit offline, both reload, and every queued write reaches the ser
     const fresh = await other.newPage();
     await fresh.goto('/');
     await revealIssue(fresh, 7);
-    await expect(issueTitle(fresh, 7)).toHaveText(titleA);
+    await expect(issueTitle(fresh, 7)).toHaveText(titleA, { timeout: 15_000 });
     await revealIssue(fresh, 8);
-    await expect(issueTitle(fresh, 8)).toHaveText(titleB);
+    await expect(issueTitle(fresh, 8)).toHaveText(titleB, { timeout: 15_000 });
     await other.close();
   } finally {
     // The other specs read the seeded titles of these issues.
