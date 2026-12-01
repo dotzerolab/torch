@@ -7,7 +7,9 @@ import { shapesInFlight } from './helpers/shapes-in-flight.ts';
 // Electric answers `409 must-refetch` when it can no longer continue a shape from the offset a client holds (the shape
 // was compacted or its definition changed). The page must keep showing what the device holds meanwhile, then end with
 // exactly what the server says, and go on receiving changes live.
-const HOLD_MS = 1500;
+// The server's answer is held until the test has seen what the page shows from the device, however long a slow runner
+// takes to get there (a fixed hold raced the page: it ended before a starved runner had drawn the first row).
+const SHOWN_MS = 20_000;
 const LIVE_MS = 3000;
 
 async function setTitle(number: number, title: string): Promise<void> {
@@ -45,11 +47,15 @@ test('a must-refetch answer: the device copy shows at once, the page ends with t
 
     const page = await context.newPage();
     let answered = false;
+    let release: () => void = () => {};
+    const seen = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await page.route(/\/api\/sync\/w\/[^/]+\/teams\/[^/]+\/issues(\?|$)/, async (route) => {
       if (answered) return route.continue();
       answered = true;
-      // A slow server: the page has the whole of HOLD_MS to show what it has.
-      await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+      // A slow server: it answers only after the test has seen the device copy on the page.
+      await seen;
       await route.fulfill({
         status: 409,
         headers: { 'electric-handle': 'x', 'content-type': 'application/json' },
@@ -58,10 +64,14 @@ test('a must-refetch answer: the device copy shows at once, the page ends with t
     });
     await page.goto('/teams/ENG');
 
-    // At once, from the device: the old title of issue 6 and the other rows, before the server has answered.
-    await expect(page.getByTestId('issue-title-6')).toHaveText('ENG issue 6', { timeout: HOLD_MS });
-    expect(answered).toBe(true);
+    // From the device, with the server not having answered: the old title of issue 6 and the other rows.
+    await expect(page.getByTestId('issue-title-6')).toHaveText('ENG issue 6', {
+      timeout: SHOWN_MS,
+    });
     await expect.poll(() => issueCount(page)).toBe(50);
+    // The request is the one that is held (it has been made, and no answer has come).
+    await expect.poll(() => answered).toBe(true);
+    release();
 
     // The refetch ends with what the server holds: its title, the same 50 rows, none twice.
     await expect(page.getByTestId('issue-title-6')).toHaveText(fresh, { timeout: 10_000 });
