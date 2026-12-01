@@ -271,6 +271,94 @@ describe('observeSync', () => {
     (run(observeSync(fakeSync(undefined).build(), h2)) as { cleanup: () => void }).cleanup();
     expect(h2.cleanup).toHaveBeenCalledOnce();
   });
+
+  describe('a resume position the log does not match', () => {
+    const STALE = new Error(
+      'Electric resume state referenced an unseen row; a full snapshot is required',
+    );
+    type Params = {
+      markReady: () => void;
+      truncate: () => void;
+      collection: unknown;
+      fail: (e: unknown) => void;
+    };
+
+    /** A sync that records every run: its params and whether its cleanup ran. */
+    function runs() {
+      const log: { params: Params; cleaned: boolean }[] = [];
+      const build = () => ({
+        id: 'c',
+        sync: {
+          sync: (params: Params) => {
+            const run = { params, cleaned: false };
+            log.push(run);
+            return () => {
+              run.cleaned = true;
+            };
+          },
+        },
+      });
+      return { build, log };
+    }
+    const start = (o: ReturnType<typeof observeSync>, fail: (e: unknown) => void) =>
+      (o.sync as { sync: (params: unknown) => unknown }).sync({
+        markReady: vi.fn(),
+        truncate: vi.fn(),
+        collection: {},
+        fail,
+      });
+
+    it('ends the failed run and reads the shape again, without telling the collection it failed', () => {
+      const { build, log } = runs();
+      const h = hooks();
+      const fail = vi.fn();
+      start(observeSync(build(), h), fail);
+      log[0]?.params.fail(STALE);
+      expect(fail).not.toHaveBeenCalled();
+      expect(log).toHaveLength(2);
+      expect(log[0]?.cleaned).toBe(true);
+      expect(log[1]?.cleaned).toBe(false);
+      expect(h.cleanup).not.toHaveBeenCalled();
+    });
+
+    it('gives up after two new runs, and passes on every other failure at once', () => {
+      const { build, log } = runs();
+      const fail = vi.fn();
+      start(observeSync(build(), hooks()), fail);
+      log[0]?.params.fail(STALE);
+      log[1]?.params.fail(STALE);
+      expect(log).toHaveLength(3);
+      expect(fail).not.toHaveBeenCalled();
+      log[2]?.params.fail(STALE);
+      expect(log).toHaveLength(3);
+      expect(fail).toHaveBeenCalledWith(STALE);
+      const other = runs();
+      const otherFail = vi.fn();
+      start(observeSync(other.build(), hooks()), otherFail);
+      other.log[0]?.params.fail(new Error('Network down'));
+      expect(other.log).toHaveLength(1);
+      expect(otherFail).toHaveBeenCalledOnce();
+    });
+
+    it('cleans up the run that is current, not the one that failed', () => {
+      const { build, log } = runs();
+      const h = hooks();
+      const ended = start(observeSync(build(), h), vi.fn()) as () => void;
+      log[0]?.params.fail(STALE);
+      ended();
+      expect(log[1]?.cleaned).toBe(true);
+      expect(h.cleanup).toHaveBeenCalledOnce();
+    });
+
+    it('does not start a new run after the instance was cleaned up', () => {
+      const { build, log } = runs();
+      const fail = vi.fn();
+      const ended = start(observeSync(build(), hooks()), fail) as () => void;
+      ended();
+      log[0]?.params.fail(STALE);
+      expect(log).toHaveLength(1);
+    });
+  });
 });
 
 // ---- snapshot shapes: read to `up-to-date`, then closed ----

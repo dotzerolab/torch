@@ -278,6 +278,7 @@ type SyncParams = {
   markReady: () => void;
   truncate: (...args: never[]) => void;
   collection: unknown;
+  fail?: (error: unknown) => void;
 };
 type SyncFunction = (params: SyncParams) => unknown;
 type SyncObject = { sync: SyncFunction } & Record<string, unknown>;
@@ -305,35 +306,70 @@ export function observeSync<T extends PersistableOptions>(options: T, hooks: Syn
     sync: {
       ...inner,
       sync: (params: SyncParams) => {
-        const result = inner.sync({
-          ...params,
-          markReady: () => {
-            params.markReady();
-            hooks.settled(params.collection as { keys(): Iterable<string | number> });
-          },
-          truncate: (...args: never[]) => {
-            params.truncate(...args);
-            hooks.truncated();
-          },
-        });
-        const end = () => hooks.cleanup();
+        let ended = false;
+        let restarts = 0;
+        let result: unknown;
+        const start = (): unknown =>
+          inner.sync({
+            ...params,
+            markReady: () => {
+              params.markReady();
+              hooks.settled(params.collection as { keys(): Iterable<string | number> });
+            },
+            truncate: (...args: never[]) => {
+              params.truncate(...args);
+              hooks.truncated();
+            },
+            fail: (error: unknown) => {
+              // The log changed a row the device never stored: the library has dropped its resume position and stopped
+              // this run, and a first load that failed stays failed for good (a screen of rows waits for ever). Read the
+              // shape again, from the start, in the same sync run.
+              if (!ended && restarts < MAX_RESUME_RESTARTS && isStaleResume(error)) {
+                restarts += 1;
+                endRun(result);
+                result = start();
+                return;
+              }
+              params.fail?.(error);
+            },
+          });
+        result = start();
+        const end = () => {
+          ended = true;
+          hooks.cleanup();
+        };
         if (typeof result === 'function') {
           return () => {
             end();
             return (result as () => unknown)();
           };
         }
-        const object = (result ?? {}) as { cleanup?: () => unknown };
         return {
-          ...object,
+          ...((result ?? {}) as { cleanup?: () => unknown }),
           cleanup: () => {
             end();
-            return object.cleanup?.();
+            return (result as { cleanup?: () => unknown } | undefined)?.cleanup?.();
           },
         };
       },
     },
   };
+}
+
+/** How many times a sync run starts over after the library found its resume position stale; a third failure is not that. */
+const MAX_RESUME_RESTARTS = 2;
+
+const isStaleResume = (error: unknown) =>
+  error instanceof Error && error.message.includes('a full snapshot is required');
+
+/** Ends a sync run the way its owner would: the function it returned, or the `cleanup` of the object. */
+function endRun(result: unknown): void {
+  try {
+    if (typeof result === 'function') (result as () => unknown)();
+    else (result as { cleanup?: () => unknown } | undefined)?.cleanup?.();
+  } catch {
+    // The run already stopped on its own.
+  }
 }
 
 /**
