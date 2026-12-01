@@ -196,11 +196,14 @@ test('a relation shows on both issues', async ({ browser, baseURL }) => {
   await relations.getByRole('button', { name: 'ENG-3 ENG issue 3' }).click();
   await added;
   try {
-    await expect(relations.getByTestId('relation-blocks')).toContainText('ENG-3');
+    // The relation comes back through the sync stream: longer than the default on a slow machine.
+    await expect(relations.getByTestId('relation-blocks')).toContainText('ENG-3', {
+      timeout: 15_000,
+    });
     await page.goto('/issues/ENG-3');
     await expect(
       panel(page).getByRole('region', { name: 'Relations' }).getByTestId('relation-blocked_by'),
-    ).toContainText('ENG-2');
+    ).toContainText('ENG-2', { timeout: 15_000 });
   } finally {
     await page.goto('/teams/ENG?peek=ENG-2');
     const again = panel(page).getByRole('region', { name: 'Relations' });

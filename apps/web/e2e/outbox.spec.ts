@@ -1,6 +1,6 @@
 import { expect, type Request, test } from '@playwright/test';
 import { persistedRowCount } from './helpers/device-store.ts';
-import { renameIssue } from './helpers/issues.ts';
+import { issueTitle, renameIssue, revealIssue } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
 const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
@@ -81,7 +81,9 @@ test('a queued write the server refuses after a reload is dropped with a message
   );
   await expect(page.getByText(/A change was not saved/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('offline-banner')).toHaveCount(0);
-  await expect(page.getByTestId('issue-title-8')).toHaveText('ENG issue 8');
+  // Rows are windowed and a reload starts at the top: the row is scrolled to, not assumed to be on the page.
+  await revealIssue(page, 8);
+  await expect(issueTitle(page, 8)).toHaveText('ENG issue 8');
   await context.close();
 });
 
@@ -118,8 +120,10 @@ test('two tabs edit offline, both reload, and every queued write reaches the ser
     await openSessionAs(other, baseURL, 'owner');
     const fresh = await other.newPage();
     await fresh.goto('/');
-    await expect(fresh.getByTestId('issue-title-7')).toHaveText(titleA);
-    await expect(fresh.getByTestId('issue-title-8')).toHaveText(titleB);
+    await revealIssue(fresh, 7);
+    await expect(issueTitle(fresh, 7)).toHaveText(titleA);
+    await revealIssue(fresh, 8);
+    await expect(issueTitle(fresh, 8)).toHaveText(titleB);
     await other.close();
   } finally {
     // The other specs read the seeded titles of these issues.
