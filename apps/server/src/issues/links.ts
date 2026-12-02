@@ -7,6 +7,7 @@ import { recordIssueChange } from '../activity/record.ts';
 import type { Orm } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
+import type { IdempotencyOptions } from './idempotency.ts';
 import { type ChangeResult, changeIssueJoin } from './join-changes.ts';
 import { refuse } from './update-issue.ts';
 
@@ -17,34 +18,42 @@ export async function addLink(
   requested: ClientActor,
   issueId: string,
   input: IssueLinkInput,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<LinkDto>> {
   const parsed = issueLinkInput.safeParse(input);
   if (!parsed.success) {
     return refuse('invalid_input', 400, { message: parsed.error.issues[0]?.message });
   }
   const data = parsed.data;
-  return changeIssueJoin(orm, requested, issueId, 'edit', async ({ tx, actor, row }) => {
-    const [created] = await tx
-      .insert(issueLink)
-      .values({
-        workspaceId: actor.workspaceId,
-        teamId: row.teamId,
+  return changeIssueJoin(
+    orm,
+    requested,
+    issueId,
+    'edit',
+    async ({ tx, actor, row }) => {
+      const [created] = await tx
+        .insert(issueLink)
+        .values({
+          workspaceId: actor.workspaceId,
+          teamId: row.teamId,
+          issueId,
+          url: data.url,
+          title: data.title ?? null,
+          createdBy: actor.memberId,
+        })
+        .returning();
+      if (!created) throw new Error('link insert returned no row');
+      const value = { id: created.id, url: created.url, title: created.title };
+      await recordIssueChange(tx, actor, {
+        kind: 'link',
         issueId,
-        url: data.url,
-        title: data.title ?? null,
-        createdBy: actor.memberId,
-      })
-      .returning();
-    if (!created) throw new Error('link insert returned no row');
-    const value = { id: created.id, url: created.url, title: created.title };
-    await recordIssueChange(tx, actor, {
-      kind: 'link',
-      issueId,
-      op: 'added',
-      data: { linkId: created.id, url: created.url, title: created.title },
-    });
-    return { value, changed: true };
-  });
+        op: 'added',
+        data: { linkId: created.id, url: created.url, title: created.title },
+      });
+      return { value, changed: true };
+    },
+    { key: opts.idempotencyKey, request: { op: 'link.add', ...data } },
+  );
 }
 
 export async function removeLink(
@@ -52,20 +61,28 @@ export async function removeLink(
   requested: ClientActor,
   issueId: string,
   linkId: string,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<null>> {
   if (!isUuid(linkId)) return refuse('not_found', 404);
-  return changeIssueJoin(orm, requested, issueId, 'edit', async ({ tx, actor }) => {
-    const [removed] = await tx
-      .delete(issueLink)
-      .where(and(eq(issueLink.id, linkId), eq(issueLink.issueId, issueId)))
-      .returning();
-    if (!removed) return refuse('not_found', 404);
-    await recordIssueChange(tx, actor, {
-      kind: 'link',
-      issueId,
-      op: 'removed',
-      data: { linkId, url: removed.url, title: removed.title },
-    });
-    return { value: null, changed: true };
-  });
+  return changeIssueJoin(
+    orm,
+    requested,
+    issueId,
+    'edit',
+    async ({ tx, actor }) => {
+      const [removed] = await tx
+        .delete(issueLink)
+        .where(and(eq(issueLink.id, linkId), eq(issueLink.issueId, issueId)))
+        .returning();
+      if (!removed) return refuse('not_found', 404);
+      await recordIssueChange(tx, actor, {
+        kind: 'link',
+        issueId,
+        op: 'removed',
+        data: { linkId, url: removed.url, title: removed.title },
+      });
+      return { value: null, changed: true };
+    },
+    { key: opts.idempotencyKey, request: { op: 'link.remove', linkId } },
+  );
 }

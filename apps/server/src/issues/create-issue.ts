@@ -2,11 +2,9 @@
 // the number from the team's counter, the row, its labels, subscribers, links and external reference, the activity row
 // and the outbox event, the idempotency record, and the transaction id for the client. REST (and later MCP and the
 // public API) call this function; the HTTP route (routes.ts) is a thin wrapper.
-import { createHash } from 'node:crypto';
 import {
   type ExternalRefRow,
   externalRef,
-  idempotencyKey,
   issue,
   issueLabel,
   issueLink,
@@ -25,6 +23,7 @@ import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
 import { type IssueApiError, IssueRefusal, invalidReference, refusal } from './errors.ts';
+import { hashRequest, withIdempotency } from './idempotency.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -38,21 +37,6 @@ export type CreatedIssue = { issue: IssueDto; txid: number };
 export type CreateIssueResult =
   | { ok: true; replayed: boolean; body: CreatedIssue }
   | { ok: false; error: IssueApiError };
-
-/** Sorted keys at every depth, so two bodies with the same content hash the same whatever the key order. */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-const hashRequest = (input: IssueCreateInput): string =>
-  createHash('sha256').update(canonicalJson(input)).digest('hex');
 
 /**
  * Creates one issue. `idempotencyKey` (the `Idempotency-Key` header) makes a retry safe: the same actor, key and body
@@ -94,44 +78,32 @@ async function createInTransaction(
   data: IssueCreateInput,
   idempotencyKeyValue: string | undefined,
 ): Promise<CreateIssueResult> {
-  const requestHash = hashRequest(data);
-
-  // The key row comes first: a second request with the same key waits here for the first one to commit or roll back,
-  // then replays its answer (or, after a rollback, runs). Its row is finished at the end, in this transaction.
-  if (idempotencyKeyValue !== undefined) {
-    const inserted = await tx
-      .insert(idempotencyKey)
-      .values({
-        workspaceId: requested.workspaceId,
-        actorId: requested.memberId,
-        key: idempotencyKeyValue,
-        requestHash,
-        status: 0,
-        response: {},
-      })
-      .onConflictDoNothing()
-      .returning({ key: idempotencyKey.key });
-    if (inserted.length === 0) {
-      const [stored] = await tx
-        .select()
-        .from(idempotencyKey)
-        .where(
-          and(
-            eq(idempotencyKey.workspaceId, requested.workspaceId),
-            eq(idempotencyKey.actorId, requested.memberId),
-            eq(idempotencyKey.key, idempotencyKeyValue),
-          ),
-        );
-      if (!stored) throw refusal('not_found', 404);
-      if (stored.requestHash !== requestHash) throw refusal('idempotency_key_reused', 422);
-      return {
-        ok: true,
-        replayed: true,
-        body: await rebuildReplay(tx, requested, stored.response),
-      };
-    }
+  // The key row comes first (see withIdempotency): a second request with the same key waits for the first one to commit
+  // or roll back, then replays its answer (or, after a rollback, runs). Only the id and the transaction id are stored: a
+  // replay rebuilds the answer through the current visibility check, and the table never holds a copy of the description.
+  let created: CreatedIssue | undefined;
+  const stored = await withIdempotency(
+    tx,
+    requested,
+    idempotencyKeyValue,
+    hashRequest(data),
+    async () => {
+      created = await createRows(tx, requested, data);
+      return { status: 201, body: { issueId: created.issue.id, txid: created.txid } };
+    },
+  );
+  if (stored.replayed) {
+    return { ok: true, replayed: true, body: await rebuildReplay(tx, requested, stored.body) };
   }
+  if (!created) throw new Error('create finished without an issue');
+  return { ok: true, replayed: false, body: created };
+}
 
+async function createRows(
+  tx: Tx,
+  requested: ClientActor,
+  data: IssueCreateInput,
+): Promise<CreatedIssue> {
   // The actor as the database says now: a member removed from the team after the request was resolved gets nothing.
   const fresh = await currentActor(tx, requested);
   if (!fresh) throw refusal('unauthenticated', 401);
@@ -298,21 +270,7 @@ async function createInTransaction(
     txid: await currentTxid(tx),
   };
 
-  if (idempotencyKeyValue !== undefined) {
-    await tx
-      .update(idempotencyKey)
-      // Only the id and the transaction id: a replay rebuilds the answer through the current visibility check, and the
-      // table never holds a copy of the description.
-      .set({ status: 201, response: { issueId: body.issue.id, txid: body.txid } })
-      .where(
-        and(
-          eq(idempotencyKey.workspaceId, actor.workspaceId),
-          eq(idempotencyKey.actorId, actor.memberId),
-          eq(idempotencyKey.key, idempotencyKeyValue),
-        ),
-      );
-  }
-  return { ok: true, replayed: false, body };
+  return body;
 }
 
 /**
