@@ -1,4 +1,5 @@
 import { expect, type Request, test } from '@playwright/test';
+import { createDb } from '../../server/src/db.ts';
 import { persistedRowCount } from './helpers/device-store.ts';
 import { issueTitle, renameIssue, revealIssue } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
@@ -141,6 +142,79 @@ test('two tabs edit offline, both reload, and every queued write reaches the ser
       await renameIssue(a, issue, title);
       await answered.catch(() => {});
     }
+    await context.close();
+  }
+});
+
+test('a write delivered twice with the same Idempotency-Key (a lost answer, and a second tab that sends it as well) is one change', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page, keys } = await openOwner(browser, baseURL);
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.getByTestId('issue-title-1')).toBeVisible();
+
+  type Sent = { url: string; key: string; body: string };
+  let sent: Sent | undefined;
+  let answered = 0;
+  const title = `Twice ${crypto.randomUUID().slice(0, 8)}`;
+  const startedAt = new Date();
+  // The server commits the first delivery, and the page never hears the answer: it sends the same write again later.
+  await context.route(ISSUE_WRITE, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'PATCH' || answered > 0) return route.continue();
+    answered += 1;
+    sent = {
+      url: request.url(),
+      key: request.headers()['idempotency-key'] ?? '',
+      body: request.postData() ?? '',
+    };
+    await route.fetch();
+    await route.abort('connectionfailed');
+  });
+
+  try {
+    await renameIssue(page, 9, title);
+    await expect.poll(() => sent?.key, { timeout: 10_000 }).toBeTruthy();
+    const delivered = sent as Sent;
+
+    // The second tab sends the very same write (what two tabs holding one queued write would do).
+    const twin = await second.evaluate(async ({ url, key, body }) => {
+      const answer = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', 'idempotency-key': key },
+        body,
+      });
+      return { status: answer.status, replayed: answer.headers.get('idempotent-replayed') };
+    }, delivered);
+    expect(twin).toEqual({ status: 200, replayed: 'true' });
+
+    // The first page retries on its own: every delivery after the first is a replay.
+    await expect.poll(() => keys.length, { timeout: 15_000 }).toBeGreaterThan(1);
+    await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 15_000 });
+    expect(new Set(keys).size).toBe(1);
+
+    const db = createDb(process.env.DATABASE_URL as string);
+    try {
+      const rows = await db.pool.query<{ count: string }>(
+        `select count(*) from issue_activity a
+           join issue i on i.id = a.issue_id
+           join team t on t.id = i.team_id
+          where t.key = 'ENG' and i.number = 9 and a.created_at >= $1`,
+        [startedAt],
+      );
+      expect(Number(rows.rows[0]?.count)).toBe(1);
+    } finally {
+      await db.close();
+    }
+  } finally {
+    await context.unroute(ISSUE_WRITE).catch(() => {});
+    const done = page.waitForResponse(
+      (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
+    );
+    await renameIssue(page, 9, 'ENG issue 9');
+    await done.catch(() => {});
     await context.close();
   }
 });
