@@ -131,6 +131,14 @@ describe('teamScopedShape', () => {
     ]);
   });
 
+  it("the issue shape's columns are exactly the pinned list, with no search column", () => {
+    const { columns } = teamScopedShape('issues', TEAM_A);
+
+    // Search is an expression index over title and description: no stored vector, so nothing for the shape to carry.
+    expect(columns?.filter((name) => /search|vector|tsv/i.test(name))).toEqual([]);
+    expect(columns).toHaveLength(19);
+  });
+
   it('workflow states: one shape per team with the state columns', () => {
     const shape = teamScopedShape('workflow_states', TEAM_B);
 
