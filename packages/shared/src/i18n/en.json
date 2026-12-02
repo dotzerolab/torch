@@ -624,5 +624,21 @@
   "palette.offlineNote": "Search needs a connection for descriptions and other teams.",
   "palette.error.rate_limited": "Too many searches. Try again in a moment.",
   "palette.error.search_timeout": "The search took too long. Try fewer or more specific words.",
-  "palette.error.unknown": "The search failed. Try again."
+  "palette.error.unknown": "The search failed. Try again.",
+  "palette.group.create": "Create",
+  "palette.group.navigate": "Go to",
+  "palette.group.view": "View",
+  "palette.group.workspace": "Workspace",
+  "palette.group.help": "Help",
+  "palette.cmd.goToTeam": "Go to {team}",
+  "palette.cmd.myIssues": "Go to My issues",
+  "palette.cmd.settings.profile": "Settings: Profile",
+  "palette.cmd.settings.teams": "Settings: Teams",
+  "palette.cmd.settings.workflow": "Settings: Workflow",
+  "palette.cmd.settings.labels": "Settings: Labels",
+  "palette.cmd.settings.members": "Settings: Members",
+  "palette.cmd.theme.system": "Theme: system",
+  "palette.cmd.theme.light": "Theme: light",
+  "palette.cmd.theme.dark": "Theme: dark",
+  "palette.cmd.switchWorkspace": "Switch to {workspace}"
 }

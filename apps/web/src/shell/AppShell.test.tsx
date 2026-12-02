@@ -5,6 +5,7 @@ import type { Brand } from '@torch/shared/brand';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { THEME_STORAGE_KEY } from '../design/theme.ts';
+import { paletteStore } from '../palette/palette-store.ts';
 import { AppShell } from './AppShell.tsx';
 
 vi.mock('./useDeviceStore.ts', () => ({ useDeviceStore: () => true }));
@@ -64,7 +65,10 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   stubViewport({ width: 1280 });
 });
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  paletteStore.close();
+});
 
 describe('AppShell on a desktop', () => {
   it('shows the brand logo with the product name as its alt text', () => {

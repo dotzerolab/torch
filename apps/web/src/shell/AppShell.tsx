@@ -122,7 +122,7 @@ function ShellFrame({
         </Dialog>
       ) : null}
       <CreateIssueHost />
-      <PaletteHost />
+      <PaletteHost actions={{ workspaces, toggleSidebar, selectWorkspace: onSelectWorkspace }} />
       <ShortcutHelp />
     </ShellContext.Provider>
   );

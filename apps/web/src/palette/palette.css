@@ -139,3 +139,31 @@
     justify-content: center;
   }
 }
+
+/* a command: its name, and the shortcut that does the same on the right */
+.palette-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  cursor: pointer;
+}
+.palette-command[aria-selected="true"],
+.palette-command[data-selected="true"] {
+  background: var(--bg-selected);
+}
+.palette-command__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .palette-command {
+    min-height: 44px;
+  }
+}

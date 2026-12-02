@@ -5,6 +5,7 @@ import {
   canChangeMemberRole,
   canGrantRole,
   canManageLabels,
+  canManageMembers,
   type MemberAccess,
   type Role,
 } from '@torch/shared/permissions';
@@ -62,4 +63,20 @@ export function canEditLabels(workspace: SessionWorkspace, team: { id: string } 
     actor,
     team ? { id: team.id, workspaceId: workspace.id, private: false } : null,
   );
+}
+
+export type SettingsSectionId = 'profile' | 'teams' | 'workflow' | 'labels' | 'members';
+
+/**
+ * The sections of Settings this person has a tab for, in the order of the tabs. The tabs and the palette's commands both
+ * read this list, so a section nobody may use is offered nowhere.
+ */
+export function settingsSections(workspace: SessionWorkspace): SettingsSectionId[] {
+  return [
+    'profile',
+    'teams',
+    ...(canSeeWorkflowSettings(workspace) ? (['workflow'] as const) : []),
+    ...(canSeeLabelSettings(workspace) ? (['labels'] as const) : []),
+    ...(canManageMembers(actorOf(workspace)) ? (['members'] as const) : []),
+  ];
 }

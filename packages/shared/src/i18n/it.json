@@ -624,5 +624,21 @@
   "palette.offlineNote": "La ricerca richiede una connessione per le descrizioni e per gli altri team.",
   "palette.error.rate_limited": "Troppe ricerche. Riprova tra un momento.",
   "palette.error.search_timeout": "La ricerca ha richiesto troppo tempo. Prova con meno parole o più specifiche.",
-  "palette.error.unknown": "La ricerca non è riuscita. Riprova."
+  "palette.error.unknown": "La ricerca non è riuscita. Riprova.",
+  "palette.group.create": "Crea",
+  "palette.group.navigate": "Vai a",
+  "palette.group.view": "Vista",
+  "palette.group.workspace": "Spazio di lavoro",
+  "palette.group.help": "Aiuto",
+  "palette.cmd.goToTeam": "Vai a {team}",
+  "palette.cmd.myIssues": "Vai a Le mie issue",
+  "palette.cmd.settings.profile": "Impostazioni: Profilo",
+  "palette.cmd.settings.teams": "Impostazioni: Team",
+  "palette.cmd.settings.workflow": "Impostazioni: Flusso di lavoro",
+  "palette.cmd.settings.labels": "Impostazioni: Etichette",
+  "palette.cmd.settings.members": "Impostazioni: Membri",
+  "palette.cmd.theme.system": "Tema: sistema",
+  "palette.cmd.theme.light": "Tema: chiaro",
+  "palette.cmd.theme.dark": "Tema: scuro",
+  "palette.cmd.switchWorkspace": "Passa a {workspace}"
 }

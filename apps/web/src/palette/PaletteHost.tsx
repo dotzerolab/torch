@@ -1,8 +1,9 @@
 // Mounts the palette in the shell. `Cmd+K` (or `Ctrl+K`) toggles it, the header button opens it, and a screen that is already
 // a modal keeps it shut: one dialog at a time. The palette itself is a separate chunk, read when the browser is idle after
 // the first render and in any case when it is first opened, so it adds nothing to the first load.
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useShortcut } from '../keys/useShortcut.ts';
+import type { PaletteActions } from './Palette.tsx';
 import { paletteStore } from './palette-store.ts';
 
 const loadPalette = () => import('./Palette.tsx').then((module) => ({ default: module.Palette }));
@@ -11,8 +12,24 @@ const Palette = lazy(loadPalette);
 /** Another modal is on screen (the create dialog, the shortcut help, the drawer): `Cmd+K` leaves it alone. */
 const anotherDialogIsOpen = () => document.querySelector('[role="dialog"]') !== null;
 
-export function PaletteHost() {
+export function PaletteHost({ actions }: { actions: PaletteActions }) {
   const open = useSyncExternalStore(paletteStore.subscribe, paletteStore.get, () => false);
+  // What a chosen command or hit does once the palette is gone: its own dialog or screen then takes the focus.
+  const afterClose = useRef<(() => void) | null>(null);
+  const close = useCallback((then?: () => void) => {
+    afterClose.current = then ?? null;
+    paletteStore.close();
+  }, []);
+  useEffect(() => {
+    if (open) {
+      afterClose.current = null;
+      return;
+    }
+    const run = afterClose.current;
+    afterClose.current = null;
+    // After the dialog has handed the focus back (it does so in a timer of its own, queued when it unmounts).
+    if (run) setTimeout(run, 0);
+  }, [open]);
 
   useShortcut({ id: 'palette.open', keys: 'mod+k', labelKey: 'shortcuts.palette.open' }, () => {
     if (!paletteStore.get() && anotherDialogIsOpen()) return;
@@ -38,7 +55,7 @@ export function PaletteHost() {
   if (!open) return null;
   return (
     <Suspense fallback={null}>
-      <Palette onClose={paletteStore.close} />
+      <Palette onClose={close} actions={actions} />
     </Suspense>
   );
 }

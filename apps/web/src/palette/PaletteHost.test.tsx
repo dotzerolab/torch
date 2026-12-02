@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Dialog } from '../design/components/Dialog.tsx';
 import { LocaleProvider } from '../design/locale.tsx';
+import { ShortcutHelp } from '../keys/ShortcutHelp.tsx';
 import { ShellContext, type ShellState } from '../shell/ShellContext.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { PaletteHost } from './PaletteHost.tsx';
@@ -42,11 +43,14 @@ function Page({ workspaceId = 'w1', withDialog = false }) {
         <Dialog open={dialog} onOpenChange={setDialog} title="Another dialog">
           <p>Inside</p>
         </Dialog>
-        <PaletteHost />
+        <PaletteHost actions={actions} />
+        <ShortcutHelp />
       </ShellContext.Provider>
     </LocaleProvider>
   );
 }
+
+const actions = { workspaces: [workspace('w1')], toggleSidebar: vi.fn(), selectWorkspace: vi.fn() };
 
 const answer: SearchResultDto = {
   hits: [
@@ -153,5 +157,19 @@ describe('PaletteHost', () => {
 
     expect(useShape).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a command that opens a dialog opens it after the palette is gone, and that dialog keeps the focus', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    act(() => paletteStore.open());
+
+    await user.click(await screen.findByRole('option', { name: /Show keyboard shortcuts/ }));
+
+    const help = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    await vi.waitFor(() => expect(palette()).not.toBeInTheDocument());
+    // The focus restore of the palette runs before the command, so it cannot pull the focus out of the dialog.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(help.contains(document.activeElement)).toBe(true);
   });
 });

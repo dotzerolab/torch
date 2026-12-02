@@ -7,9 +7,10 @@ import { ApiError } from '../api.ts';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { makeRow } from '../issues/testing.ts';
+import { helpStore } from '../keys/help-store.ts';
 import { ShellContext, type ShellState } from '../shell/ShellContext.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
-import { Palette } from './Palette.tsx';
+import { Palette, type PaletteActions } from './Palette.tsx';
 import { fetchSearch } from './search-api.ts';
 
 vi.mock('./search-api.ts', () => ({ fetchSearch: vi.fn() }));
@@ -61,25 +62,36 @@ const answer = (...hits: SearchHitDto[]): SearchResultDto => ({ hits });
 function shell(over: Partial<ShellState> = {}): ShellState {
   return { workspace: WORKSPACE, teams: [ENG, OPS], teamsReady: true, team: ENG, ...over };
 }
-function tree(state: ShellState, onClose = vi.fn()) {
+const OTHER_WORKSPACE: SessionWorkspace = { ...WORKSPACE, id: 'w2', name: 'Other', slug: 'other' };
+const actions = (): PaletteActions => ({
+  workspaces: [WORKSPACE, OTHER_WORKSPACE],
+  toggleSidebar: vi.fn(),
+  selectWorkspace: vi.fn(),
+});
+/** The host closes the palette and then runs what was chosen: the test host does both at once. */
+const closing = () => vi.fn((then?: () => void) => then?.());
+
+function tree(state: ShellState, onClose = closing(), palette = actions()) {
   return (
     <LocaleProvider locale="en">
       <ShellContext.Provider value={state}>
-        <Palette onClose={onClose} />
+        <Palette onClose={onClose} actions={palette} />
       </ShellContext.Provider>
     </LocaleProvider>
   );
 }
 function setup(state: ShellState = shell(), route = '/teams/ENG') {
   window.history.replaceState({}, '', route);
-  const onClose = vi.fn();
+  const onClose = closing();
+  const palette = actions();
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const view = render(tree(state, onClose));
+  const view = render(tree(state, onClose, palette));
   return {
     user,
     onClose,
+    palette,
     view,
-    rerender: (next: ShellState) => view.rerender(tree(next, onClose)),
+    rerender: (next: ShellState) => view.rerender(tree(next, onClose, palette)),
   };
 }
 
@@ -109,6 +121,78 @@ describe('Palette', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByText('Type at least two characters to search issues.')).toBeInTheDocument();
+  });
+
+  it('shows commands only for an empty query, with no request and no hint', async () => {
+    setup();
+
+    expect(await screen.findByRole('option', { name: /Go to Engineering/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Create issue/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Show keyboard shortcuts/ })).toBeInTheDocument();
+    expect(screen.queryByText('Issues')).not.toBeInTheDocument();
+    expect(screen.queryByText('Type at least two characters to search issues.')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the issues found first, then the commands that name the text', async () => {
+    fetchMock.mockResolvedValue(answer(hit('ENG-1', { title: 'My first thing' })));
+    const { user } = setup();
+
+    await search(user, 'my');
+
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      expect.stringContaining('My first thing'),
+      expect.stringContaining('Go to My issues'),
+    ]);
+  });
+
+  it('filters the commands by what is typed, without a request for one character', async () => {
+    const { user } = setup();
+
+    await search(user, 'o');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('option', { name: /Go to Operations/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Go to Engineering/ })).not.toBeInTheDocument();
+  });
+
+  it('choosing a command closes the palette and runs it once', async () => {
+    const { user, onClose } = setup();
+    const heard = vi.fn();
+    const stop = helpStore.subscribe(heard);
+
+    await user.click(await screen.findByRole('option', { name: /Show keyboard shortcuts/ }));
+    stop();
+    helpStore.close();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to the screen of a command', async () => {
+    const { user } = setup();
+
+    await user.click(await screen.findByRole('option', { name: /Go to My issues/ }));
+
+    expect(window.location.pathname).toBe('/my-issues');
+  });
+
+  it('hands the shell actions to the commands that need them', async () => {
+    const { user, palette } = setup();
+
+    await user.click(await screen.findByRole('option', { name: /Toggle sidebar/ }));
+    await user.click(await screen.findByRole('option', { name: /Switch to Other/ }));
+
+    expect(palette.toggleSidebar).toHaveBeenCalledTimes(1);
+    expect(palette.selectWorkspace).toHaveBeenCalledWith('w2');
+  });
+
+  it('offers no create-issue command on Settings, where no team is on screen', async () => {
+    setup(shell(), '/settings');
+
+    expect(await screen.findByRole('option', { name: /Go to My issues/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Create issue/ })).not.toBeInTheDocument();
   });
 
   it('shows what the server found, with identifier, title and state, in the issue group', async () => {
