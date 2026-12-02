@@ -281,7 +281,7 @@ function endMyIssuesCopies(workspaceId: string): Promise<void> {
 // is complete. A copy that was cut short (its instance ended, a write failed, the page went away) is removed with its rows,
 // resume position and registry entry, at once or, when the page went away, when the store opens next. Left alone, such a copy
 // is read by the next visit as a collection that stopped at its resume position, and the rest of the rows never come.
-const PENDING_COPIES = 'torch_copy_pending';
+const PENDING_COPIES = 'copy_pending';
 
 /** The first copy of a collection is about to be written. */
 export async function beginDeviceCopy(workspaceId: string, collectionId: string): Promise<void> {

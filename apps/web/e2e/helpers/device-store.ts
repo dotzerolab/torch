@@ -36,7 +36,7 @@ export function persistedRowCount(
       // it when it was cut short), so its rows are not on the device yet as far as the next visit is concerned.
       const registered: { table_name: string }[] = await database
         .execute(
-          'SELECT table_name FROM collection_registry WHERE collection_id LIKE ? AND collection_id NOT IN (SELECT collection_id FROM torch_copy_pending)',
+          'SELECT table_name FROM collection_registry WHERE collection_id LIKE ? AND collection_id NOT IN (SELECT collection_id FROM copy_pending)',
           [`${idPrefix}%`],
         )
         .catch(() =>

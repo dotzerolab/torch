@@ -515,7 +515,7 @@ describe('persistence', () => {
       expect(await registered(database)).toContain(idOf('labels', WS_A, TEAM_2));
       expect(await tablesOf(database)).not.toContain('c_labels0');
       expect(await tablesOf(database)).toContain('c_labels1');
-      const marks = await database.execute('SELECT * FROM torch_copy_pending');
+      const marks = await database.execute('SELECT * FROM copy_pending');
       expect(marks).toEqual([]);
     });
 
