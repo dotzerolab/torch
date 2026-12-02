@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { restoreDemoIssuesNow } from './helpers/demo-layout.ts';
 import { issueCount } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
@@ -158,5 +159,52 @@ test('the editor menu of the create dialog sits inside the phone screen, with ro
   const row = await menu.getByRole('option').first().boundingBox();
   expect(row?.height).toBeGreaterThanOrEqual(44);
   await expectNoSidewaysPage(page);
+  await context.close();
+});
+
+test('the templates page and the template picker fit the phone screen', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await phonePage(browser, baseURL);
+  await page.goto('/teams/ENG');
+  await expect(page.getByTestId('issue-title-3')).toBeVisible();
+  const workspaceId = process.env.E2E_DEMO_WORKSPACE_ID as string;
+  const teamId = await page.evaluate(async (ws) => {
+    const response = await fetch(`/api/w/${ws}/search?q=ENG-1`);
+    return ((await response.json()) as { hits: { teamId: string }[] }).hits[0]?.teamId;
+  }, workspaceId);
+  const created = await page.evaluate(
+    async ({ ws, team }) => {
+      const response = await fetch(`/api/w/${ws}/templates`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'A template with a rather long name to see how it wraps on a phone',
+          teamId: team,
+          fields: { title: 'Title', description: 'Text', priority: 2 },
+        }),
+      });
+      return response.status;
+    },
+    { ws: workspaceId, team: teamId },
+  );
+  expect(created).toBe(201);
+
+  await page.goto('/settings/templates');
+  await expect(page.getByTestId('templates-page')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit' }).first()).toBeVisible();
+  await expectNoSidewaysPage(page);
+
+  await page.goto('/teams/ENG');
+  await page.getByTestId('create-issue').click();
+  const dialog = page.getByRole('dialog', { name: 'New issue in Engineering' });
+  const picker = dialog.getByRole('combobox', { name: 'Template' });
+  await expect(picker).toBeVisible();
+  const box = await picker.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  await expectNoSidewaysPage(page);
+  // The template was made for this check only: the other specs open the dialog on a team with none.
+  await restoreDemoIssuesNow();
   await context.close();
 });

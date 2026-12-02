@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { navigate, usePathname } from '../navigation.ts';
 import { useShell } from '../shell/ShellContext.ts';
-import { canSeeLabelSettings, canSeeWorkflowSettings } from './access.ts';
+import { TemplatesPage } from '../templates/TemplatesPage.tsx';
+import { canSeeLabelSettings, canSeeTemplateSettings, canSeeWorkflowSettings } from './access.ts';
 import { LabelsPage } from './LabelsPage.tsx';
 import { MembersPage } from './MembersPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
@@ -10,8 +11,9 @@ import { TeamsPage } from './TeamsPage.tsx';
 import { WorkflowPage } from './WorkflowPage.tsx';
 
 /**
- * `/settings/profile`, `/teams`, `/members`, `/workflow` and `/labels`; anything else under `/settings` goes to the
- * profile, and so does a section this role has no tab for (workflow for a member or guest, labels for a guest).
+ * `/settings/profile`, `/teams`, `/members`, `/workflow`, `/labels` and `/templates`; anything else under `/settings`
+ * goes to the profile, and so does a section this role has no tab for (workflow and templates for a member or guest,
+ * labels for a guest).
  */
 export function SettingsScreen() {
   const { workspace } = useShell();
@@ -19,7 +21,8 @@ export function SettingsScreen() {
   const known =
     ['/settings/profile', '/settings/teams', '/settings/members'].includes(pathname) ||
     (pathname === '/settings/workflow' && canSeeWorkflowSettings(workspace)) ||
-    (pathname === '/settings/labels' && canSeeLabelSettings(workspace));
+    (pathname === '/settings/labels' && canSeeLabelSettings(workspace)) ||
+    (pathname === '/settings/templates' && canSeeTemplateSettings(workspace));
   useEffect(() => {
     if (!known) navigate('/settings/profile', { replace: true });
   }, [known]);
@@ -32,6 +35,7 @@ export function SettingsScreen() {
       {pathname === '/settings/members' ? <MembersPage workspace={workspace} /> : null}
       {pathname === '/settings/workflow' ? <WorkflowPage workspace={workspace} /> : null}
       {pathname === '/settings/labels' ? <LabelsPage workspace={workspace} /> : null}
+      {pathname === '/settings/templates' ? <TemplatesPage workspace={workspace} /> : null}
     </SettingsLayout>
   );
 }

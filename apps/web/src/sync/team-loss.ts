@@ -1,5 +1,6 @@
 // What losing a team means for My Issues: its device copy holds rows of every team, so a lost team's rows would stay in it.
 import { resetMentionCandidates } from '../editor/useMentionCandidates.ts';
+import { resetTemplates } from '../templates/useTemplates.ts';
 import type { ShapeKey } from './registry.ts';
 
 /**
@@ -18,9 +19,10 @@ export function forgetMyIssues(
 }
 
 /**
- * A team is gone for this person: the lists kept in memory for its screens (the people it offered to mention) must not
- * outlive the access. The next screen that wants one asks the server, which answers 404.
+ * A team is gone for this person: the lists kept in memory for its screens (the people it offered to mention, its
+ * templates) must not outlive the access. The next screen that wants one asks the server, which answers 404.
  */
 export function forgetTeamLists(workspaceId: string, teamId: string): void {
   resetMentionCandidates(workspaceId, teamId);
+  resetTemplates(workspaceId, teamId);
 }

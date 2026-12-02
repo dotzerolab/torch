@@ -14,6 +14,7 @@ export async function restoreDemoLayout(pool: ReturnType<typeof createDb>['pool'
     await client.query('begin');
     await client.query(`delete from audit_log where workspace_id = ${demo}`);
     await client.query(`delete from invite where workspace_id = ${demo}`);
+    await client.query(`delete from issue_template where workspace_id = ${demo}`);
     await client.query(`delete from team_member where workspace_id = ${demo}`);
     await client.query(
       `delete from workflow_state where workspace_id = ${demo}
@@ -116,6 +117,7 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
     }
     await client.query(`delete from idempotency_key where workspace_id = ${demo}`);
     await client.query(`delete from saved_view where workspace_id = ${demo}`);
+    await client.query(`delete from issue_template where workspace_id = ${demo}`);
     await client.query(
       `delete from issue_label where workspace_id = ${demo} and label_id in (select id from label where workspace_id = ${demo} and name like 'e2e %')`,
     );

@@ -60,7 +60,12 @@ describe('buildCommands', () => {
     const owner = buildCommands(context());
 
     expect(ids(guest)).toEqual(expect.arrayContaining(['settings:profile', 'settings:teams']));
-    for (const hidden of ['settings:workflow', 'settings:labels', 'settings:members']) {
+    for (const hidden of [
+      'settings:workflow',
+      'settings:labels',
+      'settings:templates',
+      'settings:members',
+    ]) {
       expect(ids(guest)).not.toContain(hidden);
       expect(ids(owner)).toContain(hidden);
     }
@@ -71,6 +76,7 @@ describe('buildCommands', () => {
 
     expect(ids(commands)).toContain('settings:labels');
     expect(ids(commands)).not.toContain('settings:workflow');
+    expect(ids(commands)).not.toContain('settings:templates');
     expect(ids(commands)).not.toContain('settings:members');
   });
 

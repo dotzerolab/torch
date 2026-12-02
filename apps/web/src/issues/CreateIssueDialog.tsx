@@ -2,13 +2,19 @@
 // panel uses. It only collects the draft; what happens next (queue it, show it as waiting, tell if the server refuses) is
 // `createIssue`, so the issue appears in the list at once, offline too, and the dialog never waits for the server.
 import { type IssueCreateInput, MAX_DESCRIPTION_LENGTH } from '@torch/shared/mutations/issue';
+import type { TemplateDto, TemplateFields } from '@torch/shared/templates';
+import { MAX_TEMPLATE_NAME_LENGTH } from '@torch/shared/templates';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
+import { Input } from '../design/components/Input.tsx';
 import { Popover } from '../design/components/Popover.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
+import { templateErrorMessage } from '../templates/errors.ts';
+import { TemplatePicker } from '../templates/TemplatePicker.tsx';
+import { fieldsOfDraft, templateToDraft } from '../templates/template-draft.ts';
 import type { CreateDefaults } from './create-store.ts';
 import type { TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
@@ -27,7 +33,8 @@ const PROPERTIES: { kind: PickerKind; label: string }[] = [
   { kind: 'estimate', label: 'picker.estimate' },
 ];
 
-type Draft = Omit<IssueCreateInput, 'teamId' | 'externalRef'>;
+/** What the dialog collects: an issue without its team, which the dialog is given. */
+export type Draft = Omit<IssueCreateInput, 'teamId' | 'externalRef'>;
 
 /** What goes to the server: the fields that were given, nothing else (a group's id is not "no state"). */
 function toInput(teamId: string, draft: Draft): IssueCreateInput {
@@ -50,6 +57,11 @@ export function CreateIssueDialog({
   today,
   initial,
   parentIdentifier,
+  templates = [],
+  canManageTemplates = false,
+  onSaveTemplate,
+  mode = 'issue',
+  templateName = '',
   onCreate,
   onClose,
 }: {
@@ -60,6 +72,16 @@ export function CreateIssueDialog({
   initial: CreateDefaults;
   /** The identifier of the parent, when the dialog is opened from an issue ("Sub-issue of ENG-12"). */
   parentIdentifier?: string;
+  /** The templates of the team: the dialog offers to start from one (nothing is offered when there are none). */
+  templates?: readonly TemplateDto[];
+  /** An owner or admin may keep the draft as a template of the team. */
+  canManageTemplates?: boolean;
+  /** Writes a template: its name and the fields of the draft. A refusal throws and the dialog says why. */
+  onSaveTemplate?: (name: string, fields: TemplateFields) => Promise<void>;
+  /** `template`: the dialog edits a template (its name and fields) and never creates an issue. */
+  mode?: 'issue' | 'template';
+  /** The name of the template being edited. */
+  templateName?: string;
   /** Takes the draft; does not wait for the server. */
   onCreate: (input: IssueCreateInput) => void;
   onClose: () => void;
@@ -72,6 +94,14 @@ export function CreateIssueDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const editing = mode === 'template';
+  const [pickedTemplate, setPickedTemplate] = useState<string | null>(null);
+  const [droppedFromTemplate, setDroppedFromTemplate] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(templateName);
+  const [templateProblem, setTemplateProblem] = useState<string | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   // The row the pickers read their current value from: the draft as an issue that has no number yet.
   const row = useMemo(
@@ -88,8 +118,8 @@ export function CreateIssueDialog({
 
   // Focus lands on the title once the dialog is there (and again after "Create more").
   useEffect(() => {
-    titleField.current?.focus();
-  }, []);
+    (editing ? nameField : titleField).current?.focus();
+  }, [editing]);
 
   const update = (patch: Parameters<Parameters<typeof PickerBody>[0]['onUpdate']>[0]) =>
     setDraft((current) => {
@@ -108,7 +138,46 @@ export function CreateIssueDialog({
       return next;
     });
 
+  // A template fills the draft with what it holds; text that was typed already stays, and what the team no longer has is
+  // left out and said.
+  const pickTemplate = (id: string | null) => {
+    setPickedTemplate(id);
+    const chosen = id === null ? undefined : templates.find((candidate) => candidate.id === id);
+    if (!chosen) {
+      setDroppedFromTemplate(false);
+      return;
+    }
+    const result = templateToDraft(chosen.fields, {
+      states: data.states,
+      labels: data.labels,
+      members: data.members,
+      today,
+      typed: { title: draft.title, description: draft.description ?? '' },
+    });
+    setDraft((current) => ({ ...current, ...result.draft }));
+    setDroppedFromTemplate(result.dropped.length > 0);
+  };
+
+  const saveTemplate = async (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return setTemplateProblem(t('templates.name.required'));
+    if (!onSaveTemplate || savingTemplate) return;
+    setTemplateProblem(null);
+    setSavingTemplate(true);
+    try {
+      await onSaveTemplate(trimmed, fieldsOfDraft(draft, today));
+      onClose();
+    } catch (failure) {
+      setTemplateProblem(templateErrorMessage(locale, failure));
+      setSavingTemplate(false);
+    }
+  };
+
   const submit = () => {
+    if (editing) {
+      void saveTemplate(nameDraft);
+      return;
+    }
     const title = draft.title.trim();
     if (!title) return setProblem(t('issues.create.titleRequired'));
     if (title.length > MAX_TITLE) return setProblem(t('issues.create.titleTooLong'));
@@ -169,7 +238,11 @@ export function CreateIssueDialog({
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title={t('issues.create.titleIn', { team: team.name })}
+      title={
+        editing
+          ? t('templates.edit.title', { team: team.name })
+          : t('issues.create.titleIn', { team: team.name })
+      }
       className="create-issue"
     >
       <form
@@ -188,6 +261,31 @@ export function CreateIssueDialog({
         {parentIdentifier ? (
           <p className="create-issue__parent">
             {t('issues.create.subIssueOf', { identifier: parentIdentifier })}
+          </p>
+        ) : null}
+        {editing ? (
+          <Input
+            ref={nameField}
+            aria-label={t('templates.name.label')}
+            placeholder={t('templates.name.placeholder')}
+            value={nameDraft}
+            maxLength={MAX_TEMPLATE_NAME_LENGTH}
+            onChange={(event) => {
+              setNameDraft(event.target.value);
+              if (templateProblem) setTemplateProblem(null);
+            }}
+          />
+        ) : (
+          <TemplatePicker
+            templates={templates}
+            selectedId={pickedTemplate}
+            dropped={droppedFromTemplate}
+            onPick={pickTemplate}
+          />
+        )}
+        {editing && templateProblem ? (
+          <p className="issues__error" role="alert">
+            {templateProblem}
           </p>
         ) : null}
         <input
@@ -252,20 +350,65 @@ export function CreateIssueDialog({
             </Popover>
           ))}
         </fieldset>
-        <div className="create-issue__footer">
-          <label className="create-issue__more">
-            <input
-              type="checkbox"
-              checked={more}
-              onChange={(event) => setMore(event.target.checked)}
+        {!editing && canManageTemplates && onSaveTemplate && naming ? (
+          <div className="create-issue__naming">
+            <Input
+              autoFocus
+              aria-label={t('templates.name.label')}
+              placeholder={t('templates.name.placeholder')}
+              value={nameDraft}
+              maxLength={MAX_TEMPLATE_NAME_LENGTH}
+              onChange={(event) => {
+                setNameDraft(event.target.value);
+                if (templateProblem) setTemplateProblem(null);
+              }}
+              onKeyDown={(event) => {
+                // Enter here names the template; it never creates the issue.
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                event.stopPropagation();
+                void saveTemplate(nameDraft);
+              }}
             />
-            {t('issues.create.more')}
-          </label>
+            <Button
+              type="button"
+              variant="primary"
+              loading={savingTemplate}
+              onClick={() => void saveTemplate(nameDraft)}
+            >
+              {t('templates.saveSubmit')}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setNaming(false)}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        ) : null}
+        {!editing && naming && templateProblem ? (
+          <p className="issues__error" role="alert">
+            {templateProblem}
+          </p>
+        ) : null}
+        <div className="create-issue__footer">
+          {editing ? null : (
+            <label className="create-issue__more">
+              <input
+                type="checkbox"
+                checked={more}
+                onChange={(event) => setMore(event.target.checked)}
+              />
+              {t('issues.create.more')}
+            </label>
+          )}
+          {!editing && canManageTemplates && onSaveTemplate && !naming ? (
+            <Button type="button" variant="ghost" onClick={() => setNaming(true)}>
+              {t('templates.save')}
+            </Button>
+          ) : null}
           <Button type="button" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary">
-            {t('issues.create.submit')}
+          <Button type="submit" variant="primary" loading={editing && savingTemplate}>
+            {editing ? t('templates.saveSubmit') : t('issues.create.submit')}
           </Button>
         </div>
       </form>

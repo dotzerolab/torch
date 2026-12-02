@@ -53,6 +53,11 @@ export function canSeeLabelSettings(workspace: SessionWorkspace): boolean {
   return workspace.role !== 'guest';
 }
 
+/** The templates screen is for owners and admins (the server lets them manage the templates of the teams they can see). */
+export function canSeeTemplateSettings(workspace: SessionWorkspace): boolean {
+  return workspace.role === 'owner' || workspace.role === 'admin';
+}
+
 /**
  * May this person edit the labels of a scope: `team` null is the workspace's own labels (owners and admins), a team
  * is one the person can see (the list they pick from only holds those).
@@ -65,7 +70,13 @@ export function canEditLabels(workspace: SessionWorkspace, team: { id: string } 
   );
 }
 
-export type SettingsSectionId = 'profile' | 'teams' | 'workflow' | 'labels' | 'members';
+export type SettingsSectionId =
+  | 'profile'
+  | 'teams'
+  | 'workflow'
+  | 'labels'
+  | 'templates'
+  | 'members';
 
 /**
  * The sections of Settings this person has a tab for, in the order of the tabs. The tabs and the palette's commands both
@@ -77,6 +88,7 @@ export function settingsSections(workspace: SessionWorkspace): SettingsSectionId
     'teams',
     ...(canSeeWorkflowSettings(workspace) ? (['workflow'] as const) : []),
     ...(canSeeLabelSettings(workspace) ? (['labels'] as const) : []),
+    ...(canSeeTemplateSettings(workspace) ? (['templates'] as const) : []),
     ...(canManageMembers(actorOf(workspace)) ? (['members'] as const) : []),
   ];
 }
