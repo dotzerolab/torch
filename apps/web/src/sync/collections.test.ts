@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FetchError, ShapeStream } from '@electric-sql/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,11 +24,13 @@ import {
   createIssueSubscribersCollection,
   createIssuesCollection,
   createLabelsCollection,
+  createMyIssuesCollection,
   createTeamsCollection,
   createWorkflowStatesCollection,
   createWorkspaceLabelsCollection,
   handleShapeError,
   observeSync,
+  STALE_RESUME_TEXT,
   type SyncedIssue,
   sendIssueMutations,
 } from './collections.ts';
@@ -146,6 +151,22 @@ describe('sendIssueMutations (M9)', () => {
     expect(awaitTxId.mock.calls.map(([txid]) => txid)).toEqual([11, 12]);
   });
 
+  it('a mutation may name its own team: the write is queued for the team of that issue', async () => {
+    const enqueue = queued();
+    await sendIssueMutations(
+      'w1',
+      't1',
+      [
+        { key: 'i1', changes: { title: 'One' }, teamId: 'tA' },
+        { key: 'i2', changes: { priority: 2 }, teamId: 'tB' },
+        { key: 'i3', changes: { priority: 3 } },
+      ],
+      vi.fn().mockResolvedValue(true),
+      enqueue,
+    );
+    expect(enqueue.mock.calls.map(([w]) => w.teamId)).toEqual(['tA', 'tB', 't1']);
+  });
+
   it('stops at the first refused write and awaits nothing', async () => {
     const enqueue = queued();
     enqueue.mockRejectedValueOnce(new Error('refused'));
@@ -253,6 +274,103 @@ describe('observeSync', () => {
     const h2 = hooks();
     (run(observeSync(fakeSync(undefined).build(), h2)) as { cleanup: () => void }).cleanup();
     expect(h2.cleanup).toHaveBeenCalledOnce();
+  });
+
+  describe('a resume position the log does not match', () => {
+    it('looks for the text the installed library fails with, so an upgrade that changes it fails here', () => {
+      const entry = fileURLToPath(import.meta.resolve('@tanstack/electric-db-collection'));
+      const dir = dirname(entry);
+      const sources = readdirSync(dir)
+        .filter((name) => name.endsWith('.js'))
+        .map((name) => readFileSync(join(dir, name), 'utf8'));
+      expect(sources.some((source) => source.includes(STALE_RESUME_TEXT))).toBe(true);
+    });
+
+    const STALE = new Error(
+      'Electric resume state referenced an unseen row; a full snapshot is required',
+    );
+    type Params = {
+      markReady: () => void;
+      truncate: () => void;
+      collection: unknown;
+      fail: (e: unknown) => void;
+    };
+
+    /** A sync that records every run: its params and whether its cleanup ran. */
+    function runs() {
+      const log: { params: Params; cleaned: boolean }[] = [];
+      const build = () => ({
+        id: 'c',
+        sync: {
+          sync: (params: Params) => {
+            const run = { params, cleaned: false };
+            log.push(run);
+            return () => {
+              run.cleaned = true;
+            };
+          },
+        },
+      });
+      return { build, log };
+    }
+    const start = (o: ReturnType<typeof observeSync>, fail: (e: unknown) => void) =>
+      (o.sync as { sync: (params: unknown) => unknown }).sync({
+        markReady: vi.fn(),
+        truncate: vi.fn(),
+        collection: {},
+        fail,
+      });
+
+    it('ends the failed run and reads the shape again, without telling the collection it failed', () => {
+      const { build, log } = runs();
+      const h = hooks();
+      const fail = vi.fn();
+      start(observeSync(build(), h), fail);
+      log[0]?.params.fail(STALE);
+      expect(fail).not.toHaveBeenCalled();
+      expect(log).toHaveLength(2);
+      expect(log[0]?.cleaned).toBe(true);
+      expect(log[1]?.cleaned).toBe(false);
+      expect(h.cleanup).not.toHaveBeenCalled();
+    });
+
+    it('gives up after two new runs, and passes on every other failure at once', () => {
+      const { build, log } = runs();
+      const fail = vi.fn();
+      start(observeSync(build(), hooks()), fail);
+      log[0]?.params.fail(STALE);
+      log[1]?.params.fail(STALE);
+      expect(log).toHaveLength(3);
+      expect(fail).not.toHaveBeenCalled();
+      log[2]?.params.fail(STALE);
+      expect(log).toHaveLength(3);
+      expect(fail).toHaveBeenCalledWith(STALE);
+      const other = runs();
+      const otherFail = vi.fn();
+      start(observeSync(other.build(), hooks()), otherFail);
+      other.log[0]?.params.fail(new Error('Network down'));
+      expect(other.log).toHaveLength(1);
+      expect(otherFail).toHaveBeenCalledOnce();
+    });
+
+    it('cleans up the run that is current, not the one that failed', () => {
+      const { build, log } = runs();
+      const h = hooks();
+      const ended = start(observeSync(build(), h), vi.fn()) as () => void;
+      log[0]?.params.fail(STALE);
+      ended();
+      expect(log[1]?.cleaned).toBe(true);
+      expect(h.cleanup).toHaveBeenCalledOnce();
+    });
+
+    it('does not start a new run after the instance was cleaned up', () => {
+      const { build, log } = runs();
+      const fail = vi.fn();
+      const ended = start(observeSync(build(), hooks()), fail) as () => void;
+      ended();
+      log[0]?.params.fail(STALE);
+      expect(log).toHaveLength(1);
+    });
   });
 });
 
@@ -525,6 +643,29 @@ describe('snapshot shapes', () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(6));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it('my issues reads the workspace shape and keeps the rows of every team it is given', async () => {
+    const urls = serve(
+      [TEAM, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'].map((team, index) => ({
+        id: `i${index}`,
+        workspace_id: WS,
+        team_id: team,
+        number: index + 1,
+        title: `Row ${index}`,
+        state_id: 's1',
+        priority: 0,
+        assignee_id: 'm1',
+        creator_id: 'm1',
+        created_at: '2026-11-25T10:00:00Z',
+        updated_at: '2026-11-25T10:00:00Z',
+        archived_at: null,
+      })),
+    );
+    const mine = await open(createMyIssuesCollection(WS, 'myIssues-w1', shapeContext()));
+    expect(new URL(urls[0] as string).pathname).toBe(`/api/sync/w/${WS}/my-issues`);
+    expect(mine.get('i0')?.team_id).toBe(TEAM);
+    expect(mine.get('i1')?.team_id).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
   });
 
   it('issue row keeps the new columns', async () => {

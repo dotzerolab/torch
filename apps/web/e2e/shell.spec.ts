@@ -6,6 +6,7 @@ import {
   type Page,
   test,
 } from '@playwright/test';
+import { issueTitle, issueTitleInput } from './helpers/issues.ts';
 import { signInAs } from './helpers/sign-in.ts';
 
 declare global {
@@ -100,6 +101,8 @@ test('phone width: no horizontal scroll, and the sidebar opens from the header a
 
   const page = await signedInPage(browser, baseURL, { viewport });
   await expect(page.getByTestId('issue-title-1')).toBeVisible({ timeout: FIRST_SYNC_MS });
+  // ENG-1 carries two label chips in the seed: its title still has room to be read.
+  expect((await page.getByTestId('issue-title-1').boundingBox())?.width ?? 0).toBeGreaterThan(64);
   expect(await overflows(page)).toBe(false);
 
   const toggle = page.getByRole('button', { name: 'Open sidebar' });
@@ -132,15 +135,17 @@ test('keyboard: ? opens the shortcut list and Escape closes it; a ? typed in a t
   // Focus is back on the page, not lost inside a removed dialog.
   await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
 
-  const title = page.getByTestId('issue-title-1');
-  await title.click();
-  await page.keyboard.press('End');
+  await issueTitle(page, 1).dblclick();
+  const field = issueTitleInput(page, 1);
+  // Renaming selects the whole title and focuses the field: the right arrow puts the caret after it.
+  await expect(field).toBeFocused();
+  await field.press('ArrowRight');
   await page.keyboard.type('?');
-  await expect(title).toHaveValue('ENG issue 1?');
+  await expect(field).toHaveValue('ENG issue 1?');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // Leave the title as it was: Escape puts the synced title back.
   await page.keyboard.press('Escape');
-  await expect(title).toHaveValue('ENG issue 1');
+  await expect(issueTitle(page, 1)).toHaveText('ENG issue 1');
   await page.locator('body').click({ position: { x: 1, y: 1 } });
 
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });

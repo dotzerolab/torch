@@ -10,10 +10,19 @@ import { createDeviceFollower } from './device-follow.ts';
 import { toIssueUpdate } from './issue-update.ts';
 import { hubFor, type MirrorOp } from './mirror.ts';
 import { enqueueWrite, type OutboxWrite } from './outbox.ts';
-import { hasDeviceCopy, persistenceFor, queueDeviceCopy, waitUntilStored } from './persistence.ts';
+import {
+  ANY_TEAM,
+  beginDeviceCopy,
+  endDeviceCopy,
+  hasDeviceCopy,
+  persistenceFor,
+  queueDeviceCopy,
+  waitUntilStored,
+} from './persistence.ts';
 import {
   type Factories,
   isSnapshotKind,
+  isTeamKey,
   type ShapeContext,
   type ShapeKey,
   shapeId,
@@ -270,6 +279,7 @@ type SyncParams = {
   markReady: () => void;
   truncate: (...args: never[]) => void;
   collection: unknown;
+  fail?: (error: unknown) => void;
 };
 type SyncFunction = (params: SyncParams) => unknown;
 type SyncObject = { sync: SyncFunction } & Record<string, unknown>;
@@ -297,35 +307,73 @@ export function observeSync<T extends PersistableOptions>(options: T, hooks: Syn
     sync: {
       ...inner,
       sync: (params: SyncParams) => {
-        const result = inner.sync({
-          ...params,
-          markReady: () => {
-            params.markReady();
-            hooks.settled(params.collection as { keys(): Iterable<string | number> });
-          },
-          truncate: (...args: never[]) => {
-            params.truncate(...args);
-            hooks.truncated();
-          },
-        });
-        const end = () => hooks.cleanup();
+        let ended = false;
+        let restarts = 0;
+        let result: unknown;
+        const start = (): unknown =>
+          inner.sync({
+            ...params,
+            markReady: () => {
+              params.markReady();
+              hooks.settled(params.collection as { keys(): Iterable<string | number> });
+            },
+            truncate: (...args: never[]) => {
+              params.truncate(...args);
+              hooks.truncated();
+            },
+            fail: (error: unknown) => {
+              // The log changed a row the device never stored: the library has dropped its resume position and stopped
+              // this run, and a first load that failed stays failed for good (a screen of rows waits for ever). Read the
+              // shape again, from the start, in the same sync run.
+              if (!ended && restarts < MAX_RESUME_RESTARTS && isStaleResume(error)) {
+                restarts += 1;
+                endRun(result);
+                result = start();
+                return;
+              }
+              params.fail?.(error);
+            },
+          });
+        result = start();
+        const end = () => {
+          ended = true;
+          hooks.cleanup();
+        };
         if (typeof result === 'function') {
           return () => {
             end();
             return (result as () => unknown)();
           };
         }
-        const object = (result ?? {}) as { cleanup?: () => unknown };
         return {
-          ...object,
+          ...((result ?? {}) as { cleanup?: () => unknown }),
           cleanup: () => {
             end();
-            return object.cleanup?.();
+            return (result as { cleanup?: () => unknown } | undefined)?.cleanup?.();
           },
         };
       },
     },
   };
+}
+
+/** How many times a sync run starts over after the library found its resume position stale; a third failure is not that. */
+const MAX_RESUME_RESTARTS = 2;
+
+/** The part of the library's message that says a resume position was stale (a unit test pins it to the installed library). */
+export const STALE_RESUME_TEXT = 'a full snapshot is required';
+
+const isStaleResume = (error: unknown) =>
+  error instanceof Error && error.message.includes(STALE_RESUME_TEXT);
+
+/** Ends a sync run the way its owner would: the function it returned, or the `cleanup` of the object. */
+function endRun(result: unknown): void {
+  try {
+    if (typeof result === 'function') (result as () => unknown)();
+    else (result as { cleanup?: () => unknown } | undefined)?.cleanup?.();
+  } catch {
+    // The run already stopped on its own.
+  }
 }
 
 /**
@@ -347,6 +395,7 @@ function persisted<T extends PersistableOptions>(
   workspaceId: string,
   build: () => T,
   context: ShapeContext,
+  teamId: string | null,
 ): T {
   const persistence = context.inert ? null : persistenceFor(workspaceId);
   const first = build();
@@ -359,8 +408,9 @@ function persisted<T extends PersistableOptions>(
     cold && persistence && id
       ? createDeviceFollower({
           keys: () => liveKeys(),
-          copy: () => copyToDevice(workspaceId, id, build, persistence, running, 'copy'),
-          refresh: () => copyToDevice(workspaceId, id, build, persistence, running, 'refresh'),
+          copy: () => copyToDevice(workspaceId, id, teamId, build, persistence, running, 'copy'),
+          refresh: () =>
+            copyToDevice(workspaceId, id, teamId, build, persistence, running, 'refresh'),
           // A restart or a drop ends the copy too: its rows must not be written after the old ones were deleted, and a
           // backlog of dead copies would hold the queue. A pause does not end a FIRST copy: the shape starts again under
           // the same id and an interrupted copy would leave the device without it.
@@ -401,6 +451,8 @@ type RunningCopy = {
 
 /** How long a refresh waits for the store to catch up: a changing shape must not hold the queue for a minute. */
 const REFRESH_STORE_TIMEOUT_MS = 15_000;
+/** How long a job waits for the instance of its copy to finish cleaning up. */
+const CLEANUP_WAIT_MS = 5000;
 /** How long a refresh waits for the network before it would fall back to the stored rows (it then changes nothing). */
 const REFRESH_NETWORK_TIMEOUT_MS = 30_000;
 
@@ -412,58 +464,81 @@ const REFRESH_NETWORK_TIMEOUT_MS = 30_000;
 function copyToDevice(
   workspaceId: string,
   id: string,
+  teamId: string | null,
   build: () => PersistableOptions,
   persistence: NonNullable<ReturnType<typeof persistenceFor>>,
   running: RunningCopy,
   mode: 'copy' | 'refresh',
 ): Promise<void> {
-  return queueDeviceCopy(workspaceId, async (registerStop) => {
-    if (running.cancelled && (mode === 'refresh' || !running.keepCopy)) return;
-    const copy = createCollection(
-      persistedCollectionOptions({
-        ...(build() as object),
-        // Nothing writes through this instance.
-        onUpdate: undefined,
-        persistence,
-        id,
-        // Over a populated store (a refresh) the network answer must win over the stored rows, however long it takes.
-        ...(mode === 'refresh'
-          ? {
-              initialRender: {
-                strategy: 'network-first',
-                networkTimeoutMs: REFRESH_NETWORK_TIMEOUT_MS,
-              },
-            }
-          : {}),
-      } as never) as never,
-    ) as unknown as { preload(): Promise<void>; size: number; cleanup(): Promise<void> | void };
-    let stopped = false;
-    let ended!: () => void;
-    // `preload` of an instance that was cleaned up may never settle: the job must not wait for it, or the queue stalls.
-    const interrupted = new Promise<void>((resolve) => {
-      ended = resolve;
-    });
-    const stop = () => {
-      stopped = true;
-      ended();
-      void Promise.resolve(copy.cleanup()).catch(() => {});
-    };
-    registerStop(stop);
-    running.stop = stop;
-    running.mode = mode;
-    try {
-      await Promise.race([copy.preload(), interrupted]);
-      if (!stopped) {
-        await waitUntilStored(workspaceId, id, () => copy.size, {
-          timeoutMs: mode === 'refresh' ? REFRESH_STORE_TIMEOUT_MS : undefined,
-          isCancelled: () => stopped,
-        });
+  return queueDeviceCopy(
+    workspaceId,
+    async (registerStop) => {
+      if (running.cancelled && (mode === 'refresh' || !running.keepCopy)) return;
+      const copy = createCollection(
+        persistedCollectionOptions({
+          ...(build() as object),
+          // Nothing writes through this instance.
+          onUpdate: undefined,
+          persistence,
+          id,
+          // Over a populated store (a refresh) the network answer must win over the stored rows, however long it takes.
+          ...(mode === 'refresh'
+            ? {
+                initialRender: {
+                  strategy: 'network-first',
+                  networkTimeoutMs: REFRESH_NETWORK_TIMEOUT_MS,
+                },
+              }
+            : {}),
+        } as never) as never,
+      ) as unknown as { preload(): Promise<void>; size: number; cleanup(): Promise<void> | void };
+      let stopped = false;
+      let ended!: () => void;
+      // `preload` of an instance that was cleaned up may never settle: the job must not wait for it, or the queue stalls.
+      const interrupted = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      // The instance is cleaned up once, and the job does not end before that has finished: a write of it that is still on
+      // its way must not land after the job was taken for over (a team that was lost is deleted when its jobs have ended).
+      let cleaning: Promise<void> | null = null;
+      const clean = () => {
+        cleaning ??= Promise.race([
+          Promise.resolve(copy.cleanup()).then(
+            () => {},
+            () => {},
+          ),
+          // A cleanup that never settles must not stall the queue.
+          new Promise<void>((resolve) => setTimeout(resolve, CLEANUP_WAIT_MS)),
+        ]);
+        return cleaning;
+      };
+      const stop = () => {
+        stopped = true;
+        ended();
+        void clean();
+      };
+      registerStop(stop);
+      running.stop = stop;
+      running.mode = mode;
+      // A first copy is marked while it is written and stays only if it ended whole.
+      let whole = false;
+      if (mode === 'copy') await beginDeviceCopy(workspaceId, id).catch(() => {});
+      try {
+        await Promise.race([copy.preload(), interrupted]);
+        if (!stopped) {
+          whole = await waitUntilStored(workspaceId, id, () => copy.size, {
+            timeoutMs: mode === 'refresh' ? REFRESH_STORE_TIMEOUT_MS : undefined,
+            isCancelled: () => stopped,
+          });
+        }
+      } finally {
+        if (running.stop === stop) running.stop = null;
+        await clean();
+        if (mode === 'copy') await endDeviceCopy(workspaceId, id, whole).catch(() => {});
       }
-    } finally {
-      if (running.stop === stop) running.stop = null;
-      if (!stopped) await Promise.resolve(copy.cleanup()).catch(() => {});
-    }
-  });
+    },
+    { team: teamId, priority: mode === 'refresh' ? 'refresh' : 'copy' },
+  );
 }
 
 type Row = Record<string, unknown>;
@@ -485,15 +560,22 @@ type Mirrorable = PersistableOptions & {
  * of the workspace what its collection receives. A follower opens no request: its collection reads what the leader tells
  * it (`mirror.ts`), and a write of it waits for its txid through the leader, which owns the stream that brings it back.
  */
+/** The team a shape belongs to (its copy jobs are stopped when the team is lost), null for a shape of the workspace. */
+function teamOf(key: ShapeKey): string | null {
+  // My Issues holds rows of every team: the loss of any of them stops its copy.
+  if (key.kind === 'myIssues') return ANY_TEAM;
+  return isTeamKey(key) ? key.teamId : null;
+}
+
 function shaped<T extends PersistableOptions>(
   key: ShapeKey,
   build: () => T,
   context: ShapeContext,
 ): T {
   if (context.inert) return { ...build(), sync: inertSync };
-  if (isSnapshotKind(key.kind)) return snapshot(key.workspaceId, build, context);
+  if (isSnapshotKind(key.kind)) return snapshot(key.workspaceId, build, context, teamOf(key));
   if (context.role === 'follower') return followed(key, build() as T & Mirrorable, context) as T;
-  const options = persisted(key.workspaceId, build, context);
+  const options = persisted(key.workspaceId, build, context, teamOf(key));
   const hub = hubFor(key.workspaceId);
   const getKey = (build() as T & Mirrorable).getKey as (row: Row) => string | number;
   const inner = options.sync as SyncObject;
@@ -556,8 +638,9 @@ function snapshot<T extends PersistableOptions>(
   workspaceId: string,
   build: () => T,
   context: ShapeContext,
+  teamId: string | null,
 ): T {
-  if (context.role === 'leader') return persisted(workspaceId, build, context);
+  if (context.role === 'leader') return persisted(workspaceId, build, context, teamId);
   return observeSync(build(), {
     settled: () => context.settled(),
     truncated: () => {},
@@ -1017,7 +1100,12 @@ export function createDocumentContentCollection(
 export async function sendIssueMutations(
   workspaceId: string,
   teamId: string,
-  mutations: ReadonlyArray<{ key: string | number; changes: Record<string, unknown> }>,
+  /** `teamId` says which team an issue belongs to when the list spans teams (My Issues); else `teamId` above applies. */
+  mutations: ReadonlyArray<{
+    key: string | number;
+    changes: Record<string, unknown>;
+    teamId?: string;
+  }>,
   awaitTxId: (txid: number) => Promise<unknown>,
   enqueue: (write: OutboxWrite) => Promise<{ txid: number }> = enqueueWrite,
 ): Promise<void> {
@@ -1025,7 +1113,7 @@ export async function sendIssueMutations(
   for (const mutation of mutations) {
     const { txid } = await enqueue({
       workspaceId,
-      teamId,
+      teamId: mutation.teamId ?? teamId,
       method: 'PATCH',
       path: `/api/w/${workspaceId}/issues/${mutation.key}`,
       body: toIssueUpdate(mutation.changes),
@@ -1062,12 +1150,45 @@ export function createIssuesCollection(
   return createCollection(shaped({ kind: 'issues', workspaceId, teamId }, build, context));
 }
 
+/**
+ * My Issues: the issues the person holds or created, across the teams they can see. One live shape of the workspace; the
+ * server decides which teams it covers on every request, so a team the person leaves drops out of it at once (the shape
+ * starts over). A change is a PATCH of the issue, queued for the team the row belongs to.
+ */
+export function createMyIssuesCollection(
+  workspaceId: string,
+  id = `myIssues-${workspaceId}`,
+  context = NO_CONTEXT,
+) {
+  const build = () =>
+    electricCollectionOptions<SyncedIssue>({
+      id,
+      getKey: (issue) => issue.id,
+      shapeOptions: shapeOptions(`/api/sync/w/${workspaceId}/my-issues`, { workspaceId }, context),
+      onUpdate: async ({ transaction, collection }) => {
+        await sendIssueMutations(
+          workspaceId,
+          // Every mutation names its own team (the row's), so this one is never used.
+          '',
+          transaction.mutations.map((mutation) => ({
+            key: mutation.key,
+            changes: mutation.changes,
+            teamId: (mutation.original as SyncedIssue).team_id,
+          })),
+          (txid) => collection.utils.awaitTxId(txid, TXID_TIMEOUT_MS),
+        );
+      },
+    });
+  return createCollection(shaped({ kind: 'myIssues', workspaceId }, build, context));
+}
+
 /** How each shape kind is built. The registry owns the instances, the ids and the restarts. */
 export const collectionFactories = {
   teams: (key, id, context) => createTeamsCollection(key.workspaceId, id, context),
   members: (key, id, context) => createMembersCollection(key.workspaceId, id, context),
   ownMemberships: (key, id, context) =>
     createOwnMembershipsCollection(key.workspaceId, id, context),
+  myIssues: (key, id, context) => createMyIssuesCollection(key.workspaceId, id, context),
   issues: (key, id, context) => createIssuesCollection(key.workspaceId, key.teamId, id, context),
   workflowStates: (key, id, context) =>
     createWorkflowStatesCollection(key.workspaceId, key.teamId, id, context),

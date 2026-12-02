@@ -54,6 +54,9 @@ test('an owner deactivates the guest: the guest is signed out on the next naviga
     owner.getByTestId('member-row-guest').getByText('Deactivated', { exact: true }),
   ).toBeVisible({ timeout: SYNC_MS });
 
+  // The guest's own page signs it out as soon as the deactivation reaches it (a navigation of the test at that moment is
+  // interrupted by the page's redirect, or never starts): wait for that first, then a new visit ends on the sign-in page too.
+  await expect(guest).toHaveURL(/\/login$/, { timeout: SYNC_MS });
   await guest.goto('/');
   await expect(guest).toHaveURL(/\/login$/);
 

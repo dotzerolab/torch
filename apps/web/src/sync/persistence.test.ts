@@ -1,9 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindSession, bindTestSession, deviceScope, resetIdentityForTests } from './identity.ts';
 import {
+  ANY_TEAM,
+  beginDeviceCopy,
+  deleteMyIssuesRows,
   deleteTeamRows,
   deleteTeamsExcept,
+  endDeviceCopy,
   LOCAL_SCHEMA_VERSION,
   openWorkspaceStore,
   queueDeviceCopy,
@@ -36,6 +40,7 @@ function idOf(kind: (typeof TEAM_KINDS)[number], workspaceId: string, teamId: st
     members: none,
     ownMemberships: none,
     workspaceLabels: none,
+    myIssues: none,
     issues: remember,
     workflowStates: remember,
     teamMembers: remember,
@@ -141,24 +146,26 @@ describe('persistence', () => {
     expect(files.has(storeName(WS_A))).toBe(true);
   });
 
-  it('older stores are rebuilt: comments, files and documents are stored kinds now, so the earlier layouts are deleted on open and the current one kept', async () => {
+  it('older stores are rebuilt: My Issues is a stored collection now, so the earlier layouts are deleted on open and the current one kept', async () => {
     const { platform, files } = fakePlatform();
     const scope = deviceScope(WS_A);
     files.add(`${scope}-v1`);
     files.add(`${scope}-v1-journal`);
     files.add(`${scope}-v2`);
     files.add(`${scope}-v2-journal`);
-    // A store of the layout the page writes now (a second tab opened it earlier) stays.
     files.add(`${scope}-v3`);
+    files.add(`${scope}-v3-journal`);
+    // A store of the layout the page writes now (a second tab opened it earlier) stays.
+    files.add(`${scope}-v4`);
 
     const store = await openWorkspaceStore(WS_A, platform);
 
-    expect(LOCAL_SCHEMA_VERSION).toBe(3);
-    expect(store.name).toBe(`${scope}-v3`);
-    for (const old of ['v1', 'v1-journal', 'v2', 'v2-journal']) {
+    expect(LOCAL_SCHEMA_VERSION).toBe(4);
+    expect(store.name).toBe(`${scope}-v4`);
+    for (const old of ['v1', 'v1-journal', 'v2', 'v2-journal', 'v3', 'v3-journal']) {
       expect(files.has(`${scope}-${old}`)).toBe(false);
     }
-    expect(files.has(`${scope}-v3`)).toBe(true);
+    expect(files.has(`${scope}-v4`)).toBe(true);
   });
 
   it('does not take a version that merely starts with the current one for the current store', async () => {
@@ -283,6 +290,255 @@ describe('persistence', () => {
     expect(tables).toContain('c_workspaceLabels');
   });
 
+  it('deleteTeamRows deletes again once the copy jobs have ended, for a copy that landed after the first delete', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // A copy of a shape of the lost team that was running when the team went: it lands after the first delete.
+    const job = queueDeviceCopy(WS_A, async () => {
+      await gate;
+      await database.execute('CREATE TABLE c_late (id TEXT)');
+      await database.execute('CREATE TABLE t_late (id TEXT)');
+      await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+        `labels-${WS_A}-${TEAM_1}~2`,
+        'c_late',
+        't_late',
+      ]);
+    });
+    // The first delete does not wait for the queue: the rows of a lost team leave the device at once.
+    await deleteTeamRows(WS_A, TEAM_1);
+    release();
+    await job;
+    await vi.waitFor(async () => {
+      const left = await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      );
+      expect(left.filter((row) => row.collection_id.includes(TEAM_1))).toEqual([]);
+    });
+  });
+
+  /** A promise and the function that settles it: a job that holds the queue until the test lets it go. */
+  const gate = () => {
+    let open: () => void = () => {};
+    const closed = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { closed, open };
+  };
+
+  it('deleteTeamRows waits only for the copy jobs of its own team before it deletes again', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    const other = gate();
+    const late = gate();
+    // A job of the lost team lands after the first delete, and a long job of another team waits behind it.
+    const lateJob = queueDeviceCopy(
+      WS_A,
+      async () => {
+        await late.closed;
+        await database.execute('CREATE TABLE c_late (id TEXT)');
+        await database.execute('CREATE TABLE t_late (id TEXT)');
+        await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+          `labels-${WS_A}-${TEAM_1}~2`,
+          'c_late',
+          't_late',
+        ]);
+      },
+      { team: TEAM_1 },
+    );
+    const otherJob = queueDeviceCopy(WS_A, () => other.closed, { team: TEAM_2 });
+    await deleteTeamRows(WS_A, TEAM_1);
+    late.open();
+    await lateJob;
+    // The long job of the other team is still running: what landed must go without waiting for it.
+    await vi.waitFor(async () => {
+      const left = await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      );
+      expect(left.filter((row) => row.collection_id.includes(TEAM_1))).toEqual([]);
+    });
+    other.open();
+    await otherJob;
+  });
+
+  it('a copy job of a team that was lost while it waited never starts', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    const holder = gate();
+    const held = queueDeviceCopy(WS_A, () => holder.closed, { team: TEAM_2 });
+    const started = vi.fn();
+    const queued = queueDeviceCopy(
+      WS_A,
+      async () => {
+        started();
+      },
+      { team: TEAM_1 },
+    );
+    await deleteTeamRows(WS_A, TEAM_1);
+    holder.open();
+    await held;
+    await queued;
+    expect(started).not.toHaveBeenCalled();
+    // A job of the other team still runs.
+    const other = vi.fn();
+    await queueDeviceCopy(WS_A, async () => other(), { team: TEAM_2 });
+    expect(other).toHaveBeenCalledOnce();
+  });
+
+  describe('the copy jobs of My Issues, a shape of the workspace that holds rows of every team', () => {
+    it('deleteMyIssuesRows deletes again once the copy job has ended, for a copy that landed after the first delete', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const holder = gate();
+      // A first copy that a pause kept running: it writes rows it fetched before the team went.
+      const job = queueDeviceCopy(
+        WS_A,
+        async () => {
+          await holder.closed;
+          await database.execute('CREATE TABLE c_mine_late (id TEXT)');
+          await database.execute('CREATE TABLE t_mine_late (id TEXT)');
+          await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+            `myIssues-${WS_A}`,
+            'c_mine_late',
+            't_mine_late',
+          ]);
+        },
+        { team: ANY_TEAM },
+      );
+      await deleteMyIssuesRows(WS_A);
+      holder.open();
+      await job;
+      await vi.waitFor(async () => {
+        const left = await database.execute<{ collection_id: string }>(
+          'SELECT collection_id FROM collection_registry',
+        );
+        expect(left.filter((row) => row.collection_id.startsWith('myIssues-'))).toEqual([]);
+      });
+    });
+
+    it('the loss of any team stops the running My Issues copy and keeps the waiting one from starting', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const holder = gate();
+      const stopped = vi.fn();
+      const running = queueDeviceCopy(
+        WS_A,
+        async (registerStop) => {
+          registerStop(() => {
+            stopped();
+            holder.open();
+          });
+          await holder.closed;
+        },
+        { team: ANY_TEAM },
+      );
+      const started = vi.fn();
+      const waiting = queueDeviceCopy(
+        WS_A,
+        async () => {
+          started();
+        },
+        { team: ANY_TEAM },
+      );
+      await deleteTeamRows(WS_A, TEAM_1);
+      await running;
+      await waiting;
+      expect(stopped).toHaveBeenCalledOnce();
+      expect(started).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a refresh pass goes ahead of the first copies that wait, so a removed row leaves the device soon', async () => {
+    const { platform } = fakePlatform();
+    await openWorkspaceStore(WS_A, platform);
+    const holder = gate();
+    const order: string[] = [];
+    const held = queueDeviceCopy(WS_A, () => holder.closed);
+    const jobs = [
+      queueDeviceCopy(WS_A, async () => void order.push('copy 1')),
+      queueDeviceCopy(WS_A, async () => void order.push('copy 2')),
+      queueDeviceCopy(WS_A, async () => void order.push('refresh 1'), { priority: 'refresh' }),
+      queueDeviceCopy(WS_A, async () => void order.push('refresh 2'), { priority: 'refresh' }),
+    ];
+    holder.open();
+    await held;
+    await Promise.all(jobs);
+    expect(order).toEqual(['refresh 1', 'refresh 2', 'copy 1', 'copy 2']);
+  });
+
+  describe('a first copy is on the device whole or not at all', () => {
+    const tablesOf = async (database: { execute: <T>(sql: string) => Promise<ReadonlyArray<T>> }) =>
+      (
+        await database.execute<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        )
+      ).map((row) => row.name);
+    const registered = async (database: {
+      execute: <T>(sql: string) => Promise<ReadonlyArray<T>>;
+    }) =>
+      (
+        await database.execute<{ collection_id: string }>(
+          'SELECT collection_id FROM collection_registry',
+        )
+      ).map((row) => row.collection_id);
+
+    it('a copy that ended whole stays and is no longer marked', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('labels', WS_A, TEAM_1);
+      await beginDeviceCopy(WS_A, id);
+      await endDeviceCopy(WS_A, id, true);
+      expect(await registered(database)).toContain(id);
+      // Opened again, nothing is swept.
+      resetStoresForTests();
+      const again = await openWorkspaceStore(WS_A, platform);
+      expect(await registered(again.database)).toContain(id);
+    });
+
+    it('a copy that did not end whole is removed at once: rows, resume position and registry entry', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('labels', WS_A, TEAM_1);
+      await beginDeviceCopy(WS_A, id);
+      await endDeviceCopy(WS_A, id, false);
+      expect(await registered(database)).not.toContain(id);
+      expect(await registered(database)).toContain(idOf('labels', WS_A, TEAM_2));
+      expect(await tablesOf(database)).not.toContain('c_labels0');
+      expect(await tablesOf(database)).toContain('c_labels1');
+      const marks = await database.execute('SELECT * FROM copy_pending');
+      expect(marks).toEqual([]);
+    });
+
+    it('a copy cut short by the page is removed when the store opens again', async () => {
+      const { platform } = fakePlatform();
+      const { database } = await openWorkspaceStore(WS_A, platform);
+      await seedTeamStores(database);
+      const id = idOf('workflowStates', WS_A, TEAM_1);
+      // The page went away between the two calls: the mark is the only thing that remembers the copy was not done.
+      await beginDeviceCopy(WS_A, id);
+      resetStoresForTests();
+      const again = await openWorkspaceStore(WS_A, platform);
+      expect(await registered(again.database)).not.toContain(id);
+      expect(await registered(again.database)).toContain(idOf('workflowStates', WS_A, TEAM_2));
+      expect(await tablesOf(again.database)).not.toContain('c_workflowStates0');
+      expect(
+        await again.database.execute('SELECT * FROM collection_version WHERE collection_id = ?', [
+          id,
+        ]),
+      ).toEqual([]);
+    });
+  });
+
   it('deleteTeamRows removes snapshot kinds', async () => {
     const { platform } = fakePlatform();
     const { database } = await openWorkspaceStore(WS_A, platform);
@@ -324,6 +580,80 @@ describe('persistence', () => {
       expect(tables).toContain(`c_${kind}1`);
     }
     expect(tables).toContain('c_workspaceLabels');
+  });
+
+  /** The device copy of My Issues, which holds rows of every team: one collection of the workspace, and a restart suffix. */
+  async function seedMyIssues(database: {
+    execute: (sql: string, params?: ReadonlyArray<unknown>) => Promise<unknown>;
+  }) {
+    for (const [id, table] of [
+      [`myIssues-${WS_A}`, 'myIssues'],
+      [`myIssues-${WS_A}~2`, 'myIssuesTwo'],
+    ] as const) {
+      await database.execute(`CREATE TABLE c_${table} (id TEXT)`);
+      await database.execute(`CREATE TABLE t_${table} (id TEXT)`);
+      await database.execute('INSERT INTO collection_registry VALUES (?, ?, ?)', [
+        id,
+        `c_${table}`,
+        `t_${table}`,
+      ]);
+    }
+  }
+
+  it('deleteMyIssuesRows removes every instance of the My Issues copy, and nothing else', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    await seedMyIssues(database);
+    const count = async () =>
+      (await database.execute('SELECT collection_id FROM collection_registry')).length;
+    const before = await count();
+
+    await deleteMyIssuesRows(WS_A);
+
+    const left = (
+      await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      )
+    ).map((row) => row.collection_id);
+    expect(left.filter((id) => id.startsWith('myIssues-'))).toEqual([]);
+    expect(await count()).toBe(before - 2);
+    expect(left).toContain(`workspaceLabels-${WS_A}`);
+    const tables = await tablesOf(database);
+    expect(tables).not.toContain('c_myIssues');
+    expect(tables).not.toContain('c_myIssuesTwo');
+  });
+
+  it('deleteTeamsExcept also drops the My Issues copy when a team is gone: it holds rows of that team', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    await seedMyIssues(database);
+
+    await deleteTeamsExcept(WS_A, new Set([TEAM_2]));
+
+    const left = (
+      await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      )
+    ).map((row) => row.collection_id);
+    expect(left.filter((id) => id.startsWith('myIssues-'))).toEqual([]);
+  });
+
+  it('deleteTeamsExcept keeps the My Issues copy while every team of the device is still kept', async () => {
+    const { platform } = fakePlatform();
+    const { database } = await openWorkspaceStore(WS_A, platform);
+    await seedTeamStores(database);
+    await seedMyIssues(database);
+
+    await deleteTeamsExcept(WS_A, new Set([TEAM_1, TEAM_2]));
+
+    const left = (
+      await database.execute<{ collection_id: string }>(
+        'SELECT collection_id FROM collection_registry',
+      )
+    ).map((row) => row.collection_id);
+    expect(left.filter((id) => id.startsWith('myIssues-'))).toHaveLength(2);
   });
 
   it('does nothing for a workspace whose store is not open', async () => {
