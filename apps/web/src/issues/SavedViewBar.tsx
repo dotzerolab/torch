@@ -12,14 +12,17 @@ export function SavedViewBar({
   view,
   modified,
   canEdit,
+  canDelete,
   onSave,
   onSaveAsNew,
   onDelete,
 }: {
   view: SavedViewDto;
   modified: boolean;
-  /** The person may change or delete this view (its owner, or an owner or admin for a shared one). */
+  /** The person may save changes to this view (its owner, or an owner or admin for a shared one; not a guest while it is shared). */
   canEdit: boolean;
+  /** The person may delete this view (its owner, or an owner or admin for a shared one). */
+  canDelete: boolean;
   onSave: () => Promise<void>;
   onSaveAsNew: () => void;
   onDelete: () => Promise<void>;
@@ -62,7 +65,7 @@ export function SavedViewBar({
         </Button>
       ) : null}
       <span className="view-bar__spacer" />
-      {canEdit ? (
+      {canDelete ? (
         <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
           {t('views.delete')}
         </Button>

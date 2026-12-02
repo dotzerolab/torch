@@ -1,6 +1,6 @@
 import { DEFAULT_DISPLAY, type SavedViewDto } from '@torch/shared/views';
 import { describe, expect, it } from 'vitest';
-import { canEditSavedView, sameView } from './saved-view.ts';
+import { canDeleteSavedView, canEditSavedView, sameView } from './saved-view.ts';
 
 const record = (over: Partial<SavedViewDto> = {}): SavedViewDto => ({
   id: 'v1',
@@ -80,5 +80,21 @@ describe('canEditSavedView', () => {
     expect(canEditSavedView(person('owner'), team, shared)).toBe(true);
     expect(canEditSavedView(person('member'), team, shared)).toBe(false);
     expect(canEditSavedView(person('guest'), team, shared)).toBe(false);
+  });
+});
+
+describe('a guest who owns a shared view', () => {
+  const team = { id: 't1', private: false };
+  const guest = { workspaceId: 'w', memberId: 'me', role: 'guest' as const };
+  const shared = record({ shared: true });
+
+  it('cannot change it while it is shared, but can still delete it', () => {
+    expect(canEditSavedView(guest, team, shared)).toBe(false);
+    expect(canDeleteSavedView(guest, team, shared)).toBe(true);
+  });
+
+  it('changes and deletes it once it is personal', () => {
+    expect(canEditSavedView(guest, team, record())).toBe(true);
+    expect(canDeleteSavedView(guest, team, record())).toBe(true);
   });
 });

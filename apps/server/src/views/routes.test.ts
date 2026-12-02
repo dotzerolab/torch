@@ -179,4 +179,49 @@ describe.skipIf(!databaseUrl)('saved view routes', () => {
       expect(res.status).toBe(404);
     });
   });
+
+  it('a person who writes more than 60 times in a minute is answered 429 rate_limited; reads and others are not', async () => {
+    await withTempDatabase(async (db) => {
+      const { t, member, base, body, cookieOf } = await setup(db);
+      const first = (await (await t.post(base, body(), { cookie: member })).json()) as {
+        view: SavedViewDto;
+      };
+
+      // The create above was the first write; each of these changes nothing and still counts.
+      for (let i = 0; i < 59; i += 1) {
+        const res = await t.request(
+          'PATCH',
+          `${base}/${first.view.id}`,
+          { name: 'Same' },
+          { cookie: member },
+        );
+        expect(res.status).toBe(200);
+      }
+      const patch = await t.request(
+        'PATCH',
+        `${base}/${first.view.id}`,
+        { name: 'Same' },
+        { cookie: member },
+      );
+      const create = await t.post(base, body({ name: 'Another' }), { cookie: member });
+      const remove = await t.request('DELETE', `${base}/${first.view.id}`, undefined, {
+        cookie: member,
+      });
+      const other = await t.post(base, body({ name: 'From somebody else' }), {
+        cookie: await cookieOf('owner'),
+      });
+      const read = await t.get(base, { cookie: member });
+      t.clock.current = new Date(t.clock.current.getTime() + 61_000);
+      const later = await t.post(base, body({ name: 'A minute later' }), { cookie: member });
+
+      for (const res of [patch, create, remove]) {
+        expect(res.status).toBe(429);
+        expect(await res.json()).toMatchObject({ error: 'rate_limited' });
+        expect(Number(res.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+      }
+      expect(other.status).toBe(201);
+      expect(read.status).toBe(200);
+      expect(later.status).toBe(201);
+    });
+  });
 });

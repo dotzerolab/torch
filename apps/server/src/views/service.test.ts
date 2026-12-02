@@ -1,4 +1,4 @@
-import { savedView, teamMember } from '@torch/shared/db/schema';
+import { member, savedView, teamMember } from '@torch/shared/db/schema';
 import { DEFAULT_DISPLAY, type SavedViewDto } from '@torch/shared/views';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -313,6 +313,61 @@ describe.skipIf(!databaseUrl)('saved view service', () => {
 
       expect(refused(byAdmin).status).toBe(403);
       expect(byOwner.shared).toBe(false);
+    });
+
+    describe('a member who owns a shared view and is made a guest afterwards', () => {
+      async function demoted() {
+        const w = await world();
+        const view = await w.make('member', { shared: true });
+        const asMember = await w.as('member');
+        await w.db.orm
+          .update(member)
+          .set({ role: 'guest' })
+          .where(eq(member.id, w.f.members.member.id));
+        return { ...w, view, asMember };
+      }
+
+      it('cannot edit it while it is shared', async () => {
+        const { db, view, asMember } = await demoted();
+
+        for (const change of [
+          { name: 'Renamed' },
+          { filters: { priority: [2] } },
+          { display: DEFAULT_DISPLAY },
+        ]) {
+          expect(refused(await updateView(db.orm, asMember, view.id, change))).toMatchObject({
+            status: 403,
+            code: 'forbidden',
+          });
+        }
+      });
+
+      it('can make it personal, and edit it from then on', async () => {
+        const { db, view, asMember } = await demoted();
+
+        const personal = got(
+          await updateView(db.orm, asMember, view.id, { shared: false, name: 'Mine now' }),
+        ).value;
+        const renamed = got(await updateView(db.orm, asMember, view.id, { name: 'Again' })).value;
+
+        expect(personal).toMatchObject({ shared: false, name: 'Mine now' });
+        expect(renamed.name).toBe('Again');
+      });
+
+      it('cannot hand it back to the team once it is personal', async () => {
+        const { db, view, asMember } = await demoted();
+        got(await updateView(db.orm, asMember, view.id, { shared: false }));
+
+        expect(refused(await updateView(db.orm, asMember, view.id, { shared: true })).status).toBe(
+          403,
+        );
+      });
+
+      it('can delete it', async () => {
+        const { db, view, asMember } = await demoted();
+
+        expect(got(await deleteView(db.orm, asMember, view.id)).value).toEqual({ id: view.id });
+      });
     });
 
     it('the personal view of another person is 404 for everybody, an owner included', async () => {

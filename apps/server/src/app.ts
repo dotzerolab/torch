@@ -175,7 +175,7 @@ export function createApp(deps: AppDeps): App {
     );
     app.route('/api', createDocumentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createLabelRoutes({ orm: deps.db.orm, auth: deps.auth }));
-    app.route('/api', createViewRoutes({ orm: deps.db.orm, auth: deps.auth }));
+    app.route('/api', createViewRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));

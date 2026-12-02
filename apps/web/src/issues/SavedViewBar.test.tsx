@@ -23,6 +23,7 @@ function setup(over: Partial<Parameters<typeof SavedViewBar>[0]> = {}) {
     view,
     modified: false,
     canEdit: true,
+    canDelete: true,
     onSave: vi.fn().mockResolvedValue(undefined),
     onSaveAsNew: vi.fn(),
     onDelete: vi.fn().mockResolvedValue(undefined),
@@ -59,7 +60,7 @@ describe('SavedViewBar', () => {
   });
 
   it('somebody who cannot change the view offers only Save as new, and no delete', () => {
-    setup({ modified: true, canEdit: false });
+    setup({ modified: true, canEdit: false, canDelete: false });
 
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save as new' })).toBeInTheDocument();
@@ -92,5 +93,18 @@ describe('SavedViewBar', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('a person who may delete the view but not change it gets Delete and no Save', () => {
+    setup({ modified: true, canEdit: false, canDelete: true });
+
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete view' })).toBeInTheDocument();
+  });
+
+  it('a person who may not delete the view gets no Delete', () => {
+    setup({ canEdit: false, canDelete: false });
+
+    expect(screen.queryByRole('button', { name: 'Delete view' })).not.toBeInTheDocument();
   });
 });

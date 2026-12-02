@@ -8,6 +8,7 @@ import {
   canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssues,
@@ -631,7 +632,22 @@ describe('saved views', () => {
         const { actor: a, team: t } = world(role, relation);
 
         expect(canEditView(a, t, mine)).toBe(sees(role, relation));
-        expect(canEditView(a, t, myShared)).toBe(sees(role, relation));
+        // A guest keeps personal views only: while a view of theirs is shared they cannot edit it.
+        expect(canEditView(a, t, myShared)).toBe(sees(role, relation) && role !== 'guest');
+      },
+    );
+
+    it.each(RELATIONS)(
+      'delete: the owner deletes their own, a guest too, with sight of the team (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canDeleteView(a, t, mine)).toBe(sees(role, relation));
+        expect(canDeleteView(a, t, myShared)).toBe(sees(role, relation));
+        expect(canDeleteView(a, t, otherPersonal)).toBe(false);
+        expect(canDeleteView(a, t, otherShared)).toBe(
+          sees(role, relation) && (role === 'owner' || role === 'admin'),
+        );
       },
     );
 

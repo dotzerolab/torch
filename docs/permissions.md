@@ -86,7 +86,9 @@ Issue rules in short, all inside the teams a person can see (a team they cannot 
 - Saved views belong to a team. A personal view (not shared) is read and edited by its owner alone: nobody else lists it,
   an owner or admin included (it answers 404). A shared view is read by everybody who sees the team; its owner edits and
   deletes it, and so does an owner or admin. Only the owner of a view changes whether it is shared, and a guest keeps
-  personal views only. A person who stops seeing the team stops seeing its views.
+  personal views only (a member who owns a shared view and is made a guest can delete it or make it personal, not edit
+  it while it is shared). Writes to views count against the same 60 a minute per person as comments and documents. A
+  person who stops seeing the team stops seeing its views.
 - Issues, labels and workflow states are archived, never deleted; see the [issue API](api/issues.md). Saved views are
   deleted.
 

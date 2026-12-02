@@ -1,5 +1,5 @@
 // What the screens ask about a saved view: is the view on screen still the saved one, and may this person change it.
-import { canEditView } from '@torch/shared/permissions';
+import { canDeleteView, canEditView } from '@torch/shared/permissions';
 import type { SavedViewDto, ViewDisplay, ViewFilter } from '@torch/shared/views';
 
 /** One field of a filter, as a sorted list of what it holds; nothing for an empty one. */
@@ -32,15 +32,29 @@ export function sameView(
   );
 }
 
-/** Whether the buttons that change or delete a view are offered; the server answers every write all the same. */
-export function canEditSavedView(
-  who: { workspaceId: string; memberId: string; role: 'owner' | 'admin' | 'member' | 'guest' },
-  team: { id: string; private: boolean },
-  view: Pick<SavedViewDto, 'ownerId' | 'shared'>,
-): boolean {
-  return canEditView(
+type Who = { workspaceId: string; memberId: string; role: 'owner' | 'admin' | 'member' | 'guest' };
+type Where = { id: string; private: boolean };
+
+const access = (who: Who, team: Where) =>
+  [
     { ...who, teamIds: new Set([team.id]) },
     { id: team.id, workspaceId: who.workspaceId, private: team.private },
-    view,
-  );
+  ] as const;
+
+/** Whether the button that saves changes to a view is offered; the server answers every write all the same. */
+export function canEditSavedView(
+  who: Who,
+  team: Where,
+  view: Pick<SavedViewDto, 'ownerId' | 'shared'>,
+): boolean {
+  return canEditView(...access(who, team), view);
+}
+
+/** Whether the button that deletes a view is offered (a guest who owns a shared view may delete it, not change it). */
+export function canDeleteSavedView(
+  who: Who,
+  team: Where,
+  view: Pick<SavedViewDto, 'ownerId' | 'shared'>,
+): boolean {
+  return canDeleteView(...access(who, team), view);
 }

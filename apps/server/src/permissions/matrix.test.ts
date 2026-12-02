@@ -19,6 +19,7 @@ import {
   canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssues,
@@ -284,13 +285,14 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('create shared', true, true, true, false, 'not in team, public'),
     NOBODY('create shared', 'not in team, private'),
     NOBODY('create shared', 'other workspace'),
-    // Editing and deleting (one rule): the owner of the view; for a shared view also an owner or admin. Never the
-    // personal view of another person.
+    // Editing: the owner of the view, except a guest while it is shared (a shared view is a team's, and a guest keeps
+    // personal views only); for a shared view also an owner or admin. Never the personal view of another person.
+    // Deleting: the owner of the view, a guest owner of a shared one included; for a shared view also an owner or admin.
     row('edit own personal', true, true, true, true, 'in team'),
     row('edit own personal', true, true, true, false, 'not in team, public'),
     NOBODY('edit own personal', 'not in team, private'),
     NOBODY('edit own personal', 'other workspace'),
-    row('edit own shared', true, true, true, true, 'in team'),
+    row('edit own shared', true, true, true, false, 'in team'),
     row('edit own shared', true, true, true, false, 'not in team, public'),
     NOBODY('edit own shared', 'not in team, private'),
     NOBODY('edit own shared', 'other workspace'),
@@ -306,6 +308,10 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('delete own', true, true, true, false, 'not in team, public'),
     NOBODY('delete own', 'not in team, private'),
     NOBODY('delete own', 'other workspace'),
+    row('delete own shared', true, true, true, true, 'in team'),
+    row('delete own shared', true, true, true, false, 'not in team, public'),
+    NOBODY('delete own shared', 'not in team, private'),
+    NOBODY('delete own shared', 'other workspace'),
     NOBODY('delete other personal', 'in team'),
     NOBODY('delete other personal', 'not in team, public'),
     NOBODY('delete other personal', 'not in team, private'),
@@ -479,12 +485,12 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
       canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
     'edit other shared': (s) =>
       canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
-    // Deleting is the same decision as editing: the service asks `canEditView` for both.
-    'delete own': (s) => canEditView(s.actor, s.team, { ownerId: SELF, shared: false }),
+    'delete own': (s) => canDeleteView(s.actor, s.team, { ownerId: SELF, shared: false }),
+    'delete own shared': (s) => canDeleteView(s.actor, s.team, { ownerId: SELF, shared: true }),
     'delete other personal': (s) =>
-      canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
+      canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
     'delete other shared': (s) =>
-      canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
+      canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
   },
 };
 

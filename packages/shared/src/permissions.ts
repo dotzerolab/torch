@@ -272,10 +272,20 @@ export function canCreateView(actor: Actor, team: TeamAccess, shared: boolean): 
 }
 
 /**
- * Edit or delete a view the actor can see: its owner, or an owner or admin for a shared view. The personal view of
- * another person is not theirs to touch, whatever the role.
+ * Delete a view the actor can see: its owner (a guest owner of a shared view included, who may always take it down), or
+ * an owner or admin for a shared view. The personal view of another person is not theirs to touch, whatever the role.
  */
-export function canEditView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
+export function canDeleteView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
   if (!canSeeView(actor, team, view)) return false;
   return ownsView(actor, view) || (view.shared && isOwnerOrAdmin(actor));
+}
+
+/**
+ * Edit the name, filter or display options of a view the actor can see: who may delete it, but a guest owner not while
+ * the view is shared (a guest keeps personal views only; they can make it personal, which is a change to the view as it
+ * will be, so callers judge an edit by the view after the change).
+ */
+export function canEditView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
+  if (!canDeleteView(actor, team, view)) return false;
+  return !(view.shared && actor.role === 'guest');
 }

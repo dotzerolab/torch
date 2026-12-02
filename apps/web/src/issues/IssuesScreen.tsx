@@ -19,7 +19,7 @@ import { MyIssuesScreen } from './MyIssuesScreen.tsx';
 import { localDay } from './model/day.ts';
 import type { IssueRow, Section } from './model/engine.ts';
 import { quickAddDefaults } from './model/quick-add.ts';
-import { canEditSavedView, sameView } from './model/saved-view.ts';
+import { canDeleteSavedView, canEditSavedView, sameView } from './model/saved-view.ts';
 import { decodeView } from './model/url.ts';
 import { createIssue, setArchived, updateIssue } from './mutate.ts';
 import { QuickAdd } from './QuickAdd.tsx';
@@ -166,6 +166,11 @@ function TeamIssues({
             view={savedView}
             modified={modified}
             canEdit={canEditSavedView(
+              { workspaceId, memberId, role },
+              { id: team.id, private: team.private },
+              savedView,
+            )}
+            canDelete={canDeleteSavedView(
               { workspaceId, memberId, role },
               { id: team.id, private: team.private },
               savedView,

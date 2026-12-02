@@ -1,11 +1,12 @@
 // Saved views (spec section 9, P1f): a named filter and display of the issues of one team. Not synced: the screens read
 // them over REST. A personal view (`shared` false) belongs to its owner alone; a shared view is read by everyone who sees
 // the team and edited by its owner or an owner/admin. Who may do what is decided by the shared permission module
-// (`canSeeView`, `canCreateView`, `canEditView`); this file adds the lookups and the answers: a team or a view the actor
+// (`canSeeView`, `canCreateView`, `canEditView`, `canDeleteView`); this file adds the lookups and the answers: a team or a view the actor
 // cannot see is 404, one they see but may not change is 403.
 import { type SavedViewRow, savedView, team } from '@torch/shared/db/schema';
 import {
   canCreateView,
+  canDeleteView,
   canEditView,
   canSeeTeam,
   canSeeView,
@@ -163,7 +164,12 @@ export async function updateView(
     const locked = await lockVisible(tx, requested, viewId);
     if (locked.refusal) return locked.refusal;
     const { row, actor, access } = locked;
-    if (!canEditView(actor, access, row)) return refuse('forbidden', 403);
+    // Judged by the view as it will be: a guest owner may take a shared view to personal (and edit it in the same
+    // change), not change it while it stays the team's.
+    const becomes = { ownerId: row.ownerId, shared: changes.shared ?? row.shared };
+    if (!canDeleteView(actor, access, row) || !canEditView(actor, access, becomes)) {
+      return refuse('forbidden', 403);
+    }
     if (changes.shared !== undefined && changes.shared !== row.shared) {
       // Whether a view is shared is its owner's choice: an admin who edits a shared view keeps it shared, and a guest
       // cannot hand a view to the team.
@@ -195,7 +201,7 @@ export async function deleteView(
     const locked = await lockVisible(tx, requested, viewId);
     if (locked.refusal) return locked.refusal;
     const { row, actor, access } = locked;
-    if (!canEditView(actor, access, row)) return refuse('forbidden', 403);
+    if (!canDeleteView(actor, access, row)) return refuse('forbidden', 403);
     await tx
       .delete(savedView)
       .where(and(eq(savedView.id, viewId), eq(savedView.workspaceId, actor.workspaceId)));
