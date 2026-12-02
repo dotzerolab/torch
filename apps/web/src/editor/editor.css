@@ -1,0 +1,119 @@
+/* The Markdown editor: a field with a Write/Preview tab pair above it and a menu under it. Tokens only. */
+.md-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.md-editor__tabs {
+  display: flex;
+  gap: var(--space-1);
+  align-self: flex-end;
+}
+.md-editor__tab {
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.md-editor__tab:hover {
+  background: var(--bg-hover);
+}
+.md-editor__tab[aria-selected="true"] {
+  background: var(--bg-selected);
+  color: var(--fg);
+}
+.md-editor__tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.md-editor__field {
+  position: relative;
+  min-width: 0;
+}
+.md-editor__preview {
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.md-editor__empty {
+  margin: 0;
+  color: var(--fg-subtle);
+}
+
+/* the menu hangs under the field and never wider than it */
+.md-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+}
+.md-menu__entry {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  cursor: pointer;
+}
+.md-menu__entry[aria-selected="true"] {
+  background: var(--bg-selected);
+}
+.md-menu__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-menu__detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-menu__notice {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.md-menu__notice--error {
+  color: var(--danger);
+}
+
+/* phone: text at 16px so the browser does not zoom, controls and menu rows tall enough to tap */
+@media (max-width: 767px) {
+  .md-editor .field {
+    font-size: 16px;
+  }
+  .md-editor__tab {
+    min-height: 44px;
+    padding: 0 var(--space-3);
+  }
+  .md-menu__entry {
+    min-height: 44px;
+    align-items: center;
+  }
+}
