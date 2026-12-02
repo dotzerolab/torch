@@ -49,14 +49,16 @@ test('an offline edit survives a reload and replays on reconnect with the same I
   await context.unroute(ISSUE_WRITE);
   await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 15_000 });
   expect(keys.at(-1)).toBe(firstKey);
-  await expect(page.getByTestId('issue-title-7')).toHaveText(title);
+  await revealIssue(page, 7);
+  await expect(issueTitle(page, 7)).toHaveText(title);
 
   // The server has it: a fresh device sees it too.
   const other = await browser.newContext({ baseURL });
   await openSessionAs(other, baseURL, 'owner');
   const fresh = await other.newPage();
   await fresh.goto('/');
-  await expect(fresh.getByTestId('issue-title-7')).toHaveText(title);
+  await revealIssue(fresh, 7);
+  await expect(issueTitle(fresh, 7)).toHaveText(title);
   await other.close();
   await context.close();
 });
