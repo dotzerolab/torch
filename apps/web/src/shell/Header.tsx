@@ -1,7 +1,9 @@
-import { PanelLeft } from 'lucide-react';
+import { PanelLeft, Plus } from 'lucide-react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
+import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
 import { useT } from '../design/locale.tsx';
+import { createDialog } from '../issues/create-store.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { ThemeMenu } from './ThemeMenu.tsx';
 
@@ -48,6 +50,17 @@ export function Header({
         )}
       </div>
       <div className="shell-header__tools">
+        {team && !section ? (
+          <Button
+            size="sm"
+            variant="primary"
+            data-testid="create-issue"
+            onClick={() => createDialog.open()}
+          >
+            <Plus size={14} aria-hidden="true" />
+            {t('issues.create.open')}
+          </Button>
+        ) : null}
         <ThemeMenu />
       </div>
     </header>

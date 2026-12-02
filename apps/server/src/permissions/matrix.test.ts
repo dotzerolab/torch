@@ -16,11 +16,14 @@ import {
   canChangeMemberRole,
   canComment,
   canCreateIssue,
+  canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssues,
+  canEditView,
   canGrantRole,
   canInvite,
   canListPrivateTeams,
@@ -35,6 +38,7 @@ import {
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
+  canSeeView,
   OBJECT_TYPES,
   type ObjectType,
   type Role,
@@ -253,6 +257,70 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('edit', 'not in team, private'),
     NOBODY('edit', 'other workspace'),
   ],
+  saved_view: [
+    // A view is read by its owner (personal) or by everyone who sees the team (shared). Nobody reads the personal view
+    // of another person, an owner included.
+    row('see own personal', true, true, true, true, 'in team'),
+    row('see own personal', true, true, true, false, 'not in team, public'),
+    NOBODY('see own personal', 'not in team, private'),
+    NOBODY('see own personal', 'other workspace'),
+    row('see own shared', true, true, true, true, 'in team'),
+    row('see own shared', true, true, true, false, 'not in team, public'),
+    NOBODY('see own shared', 'not in team, private'),
+    NOBODY('see own shared', 'other workspace'),
+    NOBODY('see other personal', 'in team'),
+    NOBODY('see other personal', 'not in team, public'),
+    NOBODY('see other personal', 'not in team, private'),
+    NOBODY('see other personal', 'other workspace'),
+    row('see other shared', true, true, true, true, 'in team'),
+    row('see other shared', true, true, true, false, 'not in team, public'),
+    NOBODY('see other shared', 'not in team, private'),
+    NOBODY('see other shared', 'other workspace'),
+    // Creating: anybody who sees the team makes a personal view; a guest cannot make a shared one.
+    row('create personal', true, true, true, true, 'in team'),
+    row('create personal', true, true, true, false, 'not in team, public'),
+    NOBODY('create personal', 'not in team, private'),
+    NOBODY('create personal', 'other workspace'),
+    row('create shared', true, true, true, false, 'in team'),
+    row('create shared', true, true, true, false, 'not in team, public'),
+    NOBODY('create shared', 'not in team, private'),
+    NOBODY('create shared', 'other workspace'),
+    // Editing: the owner of the view, except a guest while it is shared (a shared view is a team's, and a guest keeps
+    // personal views only); for a shared view also an owner or admin. Never the personal view of another person.
+    // Deleting: the owner of the view, a guest owner of a shared one included; for a shared view also an owner or admin.
+    row('edit own personal', true, true, true, true, 'in team'),
+    row('edit own personal', true, true, true, false, 'not in team, public'),
+    NOBODY('edit own personal', 'not in team, private'),
+    NOBODY('edit own personal', 'other workspace'),
+    row('edit own shared', true, true, true, false, 'in team'),
+    row('edit own shared', true, true, true, false, 'not in team, public'),
+    NOBODY('edit own shared', 'not in team, private'),
+    NOBODY('edit own shared', 'other workspace'),
+    NOBODY('edit other personal', 'in team'),
+    NOBODY('edit other personal', 'not in team, public'),
+    NOBODY('edit other personal', 'not in team, private'),
+    NOBODY('edit other personal', 'other workspace'),
+    row('edit other shared', true, true, false, false, 'in team'),
+    row('edit other shared', true, true, false, false, 'not in team, public'),
+    NOBODY('edit other shared', 'not in team, private'),
+    NOBODY('edit other shared', 'other workspace'),
+    row('delete own', true, true, true, true, 'in team'),
+    row('delete own', true, true, true, false, 'not in team, public'),
+    NOBODY('delete own', 'not in team, private'),
+    NOBODY('delete own', 'other workspace'),
+    row('delete own shared', true, true, true, true, 'in team'),
+    row('delete own shared', true, true, true, false, 'not in team, public'),
+    NOBODY('delete own shared', 'not in team, private'),
+    NOBODY('delete own shared', 'other workspace'),
+    NOBODY('delete other personal', 'in team'),
+    NOBODY('delete other personal', 'not in team, public'),
+    NOBODY('delete other personal', 'not in team, private'),
+    NOBODY('delete other personal', 'other workspace'),
+    row('delete other shared', true, true, false, false, 'in team'),
+    row('delete other shared', true, true, false, false, 'not in team, public'),
+    NOBODY('delete other shared', 'not in team, private'),
+    NOBODY('delete other shared', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -402,6 +470,27 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   document: {
     view: (s) => canReadDocuments(s.actor, s.team),
     edit: (s) => canEditDocuments(s.actor, s.team),
+  },
+  saved_view: {
+    'see own personal': (s) => canSeeView(s.actor, s.team, { ownerId: SELF, shared: false }),
+    'see own shared': (s) => canSeeView(s.actor, s.team, { ownerId: SELF, shared: true }),
+    'see other personal': (s) =>
+      canSeeView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
+    'see other shared': (s) => canSeeView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
+    'create personal': (s) => canCreateView(s.actor, s.team, false),
+    'create shared': (s) => canCreateView(s.actor, s.team, true),
+    'edit own personal': (s) => canEditView(s.actor, s.team, { ownerId: SELF, shared: false }),
+    'edit own shared': (s) => canEditView(s.actor, s.team, { ownerId: SELF, shared: true }),
+    'edit other personal': (s) =>
+      canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
+    'edit other shared': (s) =>
+      canEditView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
+    'delete own': (s) => canDeleteView(s.actor, s.team, { ownerId: SELF, shared: false }),
+    'delete own shared': (s) => canDeleteView(s.actor, s.team, { ownerId: SELF, shared: true }),
+    'delete other personal': (s) =>
+      canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
+    'delete other shared': (s) =>
+      canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
   },
 };
 
@@ -704,6 +793,24 @@ const HTTP_ROWS: HttpRow[] = [
   http('workflow states: create (public team with the owner only)', 201, 201, 403, 404),
   http('workflow states: update (public team with the owner only)', 200, 200, 403, 404),
   http('workflow states: archive (public team with the owner only)', 200, 200, 403, 404),
+
+  // Saved views: everybody who sees a team keeps personal views there (a guest in their own team too); a shared view is
+  // made by anybody but a guest. Nobody reaches the personal view of another person (404, an owner included). The
+  // owner of a view edits and deletes it; for the shared view of another person that takes an owner or admin.
+  http('views: list', 200, 200, 200, 200),
+  http('views: create personal (public team)', 201, 201, 201, 201),
+  http('views: create personal (private team)', 201, 404, 201, 404),
+  http('views: create personal (public team with the owner only)', 201, 201, 201, 404),
+  http('views: create shared (public team)', 201, 201, 201, 403),
+  http('views: create shared (private team)', 201, 404, 201, 404),
+  http('views: update own personal view', 200, 200, 200, 200),
+  http("views: update another person's shared view", 200, 200, 403, 403),
+  http("views: update another person's shared view (private team)", 200, 404, 403, 404),
+  http("views: update another person's personal view", 404, 404, 404, 404),
+  http('views: delete own personal view', 200, 200, 200, 200),
+  http("views: delete another person's shared view", 200, 200, 403, 403),
+  http("views: delete another person's shared view (private team)", 200, 404, 403, 404),
+  http("views: delete another person's personal view", 404, 404, 404, 404),
 
   http('sync: teams', 200, 200, 200, 200),
   http('sync: members', 200, 200, 200, 200),

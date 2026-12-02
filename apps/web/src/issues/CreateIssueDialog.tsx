@@ -1,0 +1,274 @@
+// The "new issue" dialog: a title, a description in plain text, and the properties through the same pickers the issue
+// panel uses. It only collects the draft; what happens next (queue it, show it as waiting, tell if the server refuses) is
+// `createIssue`, so the issue appears in the list at once, offline too, and the dialog never waits for the server.
+import { type IssueCreateInput, MAX_DESCRIPTION_LENGTH } from '@torch/shared/mutations/issue';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Avatar } from '../design/components/Avatar.tsx';
+import { Button } from '../design/components/Button.tsx';
+import { Dialog } from '../design/components/Dialog.tsx';
+import { Popover } from '../design/components/Popover.tsx';
+import { Textarea } from '../design/components/Textarea.tsx';
+import { useLocale, useT } from '../design/locale.tsx';
+import type { CreateDefaults } from './create-store.ts';
+import type { TeamData } from './data.ts';
+import { PickerBody, shortDay } from './IssueRow.tsx';
+import { PriorityIcon, StateDot } from './icons.tsx';
+import { defaultStateOf, rowOfDraft } from './model/pending.ts';
+import type { PickerKind } from './useListKeys.ts';
+
+const MAX_TITLE = 255;
+
+const PROPERTIES: { kind: PickerKind; label: string }[] = [
+  { kind: 'state', label: 'picker.state' },
+  { kind: 'priority', label: 'picker.priority' },
+  { kind: 'assignee', label: 'picker.assignee' },
+  { kind: 'labels', label: 'picker.labels' },
+  { kind: 'due', label: 'picker.dueDate' },
+  { kind: 'estimate', label: 'picker.estimate' },
+];
+
+type Draft = Omit<IssueCreateInput, 'teamId' | 'externalRef'>;
+
+/** What goes to the server: the fields that were given, nothing else (a group's id is not "no state"). */
+function toInput(teamId: string, draft: Draft): IssueCreateInput {
+  const input: IssueCreateInput = { teamId, title: draft.title.trim() };
+  if (draft.description?.trim()) input.description = draft.description;
+  if (draft.stateId !== undefined) input.stateId = draft.stateId;
+  if (draft.priority !== undefined) input.priority = draft.priority;
+  if (draft.assigneeId !== undefined) input.assigneeId = draft.assigneeId;
+  if (draft.labelIds?.length) input.labelIds = draft.labelIds;
+  if (draft.dueDate !== undefined) input.dueDate = draft.dueDate;
+  if (draft.estimate !== undefined) input.estimate = draft.estimate;
+  if (draft.parentId !== undefined) input.parentId = draft.parentId;
+  return input;
+}
+
+export function CreateIssueDialog({
+  team,
+  data,
+  meId,
+  today,
+  initial,
+  parentIdentifier,
+  onCreate,
+  onClose,
+}: {
+  team: { id: string; workspaceId: string; key: string; name: string };
+  data: TeamData;
+  meId: string;
+  today: string;
+  initial: CreateDefaults;
+  /** The identifier of the parent, when the dialog is opened from an issue ("Sub-issue of ENG-12"). */
+  parentIdentifier?: string;
+  /** Takes the draft; does not wait for the server. */
+  onCreate: (input: IssueCreateInput) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const { teamId: _team, ...start } = initial;
+  const [draft, setDraft] = useState<Draft>({ title: '', ...start });
+  const [picker, setPicker] = useState<PickerKind | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
+
+  // The row the pickers read their current value from: the draft as an issue that has no number yet.
+  const row = useMemo(
+    () =>
+      rowOfDraft(
+        { ...draft, teamId: team.id },
+        'draft',
+        { id: team.id, workspaceId: team.workspaceId },
+        { meId, defaultStateId: defaultStateOf(data.states) },
+        0,
+      ),
+    [draft, team.id, team.workspaceId, meId, data.states],
+  );
+
+  // Focus lands on the title once the dialog is there (and again after "Create more").
+  useEffect(() => {
+    titleField.current?.focus();
+  }, []);
+
+  const update = (patch: Parameters<Parameters<typeof PickerBody>[0]['onUpdate']>[0]) =>
+    setDraft((current) => {
+      const next: Draft = { ...current };
+      if (patch.stateId !== undefined) next.stateId = patch.stateId;
+      if (patch.priority !== undefined) next.priority = patch.priority;
+      if (patch.assigneeId !== undefined) next.assigneeId = patch.assigneeId;
+      if (patch.estimate !== undefined) next.estimate = patch.estimate;
+      if (patch.dueDate !== undefined) next.dueDate = patch.dueDate;
+      if (patch.addLabelIds || patch.removeLabelIds) {
+        const removed = new Set(patch.removeLabelIds ?? []);
+        const kept = (current.labelIds ?? []).filter((id) => !removed.has(id));
+        for (const id of patch.addLabelIds ?? []) if (!kept.includes(id)) kept.push(id);
+        next.labelIds = kept;
+      }
+      return next;
+    });
+
+  const submit = () => {
+    const title = draft.title.trim();
+    if (!title) return setProblem(t('issues.create.titleRequired'));
+    if (title.length > MAX_TITLE) return setProblem(t('issues.create.titleTooLong'));
+    setProblem(null);
+    onCreate(toInput(team.id, draft));
+    if (more) {
+      setDraft((current) => ({ ...current, title: '', description: undefined }));
+      titleField.current?.focus();
+    } else {
+      onClose();
+    }
+  };
+
+  const state = row ? data.statesById.get(row.issue.state_id) : undefined;
+  const assignee = row?.issue.assignee_id ? data.membersById.get(row.issue.assignee_id) : undefined;
+  const labels = (row?.labelIds ?? []).flatMap((id) => {
+    const label = data.labelsById.get(id);
+    return label ? [label] : [];
+  });
+  const propertyValue = (kind: PickerKind) => {
+    const issue = row?.issue;
+    switch (kind) {
+      case 'state':
+        return (
+          <>
+            <StateDot color={state?.color ?? 'var(--fg-subtle)'} />
+            {state?.name ?? ''}
+          </>
+        );
+      case 'priority':
+        return (
+          <>
+            <PriorityIcon priority={issue?.priority ?? 0} />
+            {t(`issue.priority.${issue?.priority ?? 0}`)}
+          </>
+        );
+      case 'assignee':
+        return assignee ? (
+          <>
+            <Avatar name={assignee.name} size="sm" />
+            {assignee.name}
+          </>
+        ) : (
+          t('picker.assignee.none')
+        );
+      case 'labels':
+        return labels.length > 0
+          ? labels.map((label) => label.name).join(', ')
+          : t('issue.noLabels');
+      case 'due':
+        return issue?.due_date ? shortDay(locale, issue.due_date) : t('picker.date.clear');
+      case 'estimate':
+        return issue?.estimate == null ? t('picker.estimate.none') : String(issue.estimate);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t('issues.create.titleIn', { team: team.name })}
+      className="create-issue"
+    >
+      <form
+        className="create-issue__form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+      >
+        {parentIdentifier ? (
+          <p className="create-issue__parent">
+            {t('issues.create.subIssueOf', { identifier: parentIdentifier })}
+          </p>
+        ) : null}
+        <input
+          ref={titleField}
+          className="create-issue__title"
+          aria-label={t('issues.create.titleLabel')}
+          placeholder={t('issues.create.titlePlaceholder')}
+          value={draft.title}
+          maxLength={MAX_TITLE + 40}
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => {
+            setDraft((current) => ({ ...current, title: event.target.value }));
+            if (problem) setProblem(null);
+          }}
+        />
+        {problem ? (
+          <p className="issues__error" role="alert">
+            {problem}
+          </p>
+        ) : null}
+        <Textarea
+          aria-label={t('issues.create.descriptionLabel')}
+          placeholder={t('issues.create.descriptionPlaceholder')}
+          value={draft.description ?? ''}
+          maxLength={MAX_DESCRIPTION_LENGTH}
+          rows={5}
+          onChange={(event) =>
+            setDraft((current) => ({ ...current, description: event.target.value }))
+          }
+        />
+        <fieldset className="issue-panel__properties create-issue__properties">
+          <legend>{t('issue.properties')}</legend>
+          {PROPERTIES.map(({ kind, label }) => (
+            <Popover
+              key={kind}
+              open={picker === kind}
+              onOpenChange={(open) => setPicker(open ? kind : null)}
+              label={t(label)}
+              trigger={
+                <button
+                  type="button"
+                  className="issue-panel__property"
+                  aria-label={t(label)}
+                  data-kind={kind}
+                >
+                  <span className="issue-panel__property-name">{t(label)}</span>
+                  <span className="issue-panel__property-value">{propertyValue(kind)}</span>
+                </button>
+              }
+            >
+              {row ? (
+                <PickerBody
+                  kind={kind}
+                  row={row}
+                  data={data}
+                  meId={meId}
+                  today={today}
+                  onUpdate={update}
+                  onClose={() => setPicker(null)}
+                />
+              ) : null}
+            </Popover>
+          ))}
+        </fieldset>
+        <div className="create-issue__footer">
+          <label className="create-issue__more">
+            <input
+              type="checkbox"
+              checked={more}
+              onChange={(event) => setMore(event.target.checked)}
+            />
+            {t('issues.create.more')}
+          </label>
+          <Button type="button" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary">
+            {t('issues.create.submit')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

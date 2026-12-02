@@ -12,6 +12,8 @@ export type ViewState = {
   display: ViewDisplay;
   setFilter: (next: ViewFilter) => void;
   setDisplay: (next: ViewDisplay) => void;
+  /** Puts a filter and display options (a saved view's) in the address together, in one step. */
+  apply: (filter: ViewFilter, display: ViewDisplay) => void;
 };
 
 /** What differs from the defaults: all the address needs to say. */
@@ -27,7 +29,13 @@ function changed(display: ViewDisplay, base: ViewDisplay): Partial<ViewDisplay> 
  * `scope` names what the display options are remembered for: a team id, or `my-issues`. `base` is what the screen opens
  * on when neither the address nor the device says otherwise; the address names only what differs from it.
  */
-export function useViewState(scope: string, base: ViewDisplay = DEFAULT_DISPLAY): ViewState {
+export function useViewState(
+  scope: string,
+  base: ViewDisplay = DEFAULT_DISPLAY,
+  /** `remember: false` for a saved view: its options are its own, not the ones this device used last. */
+  options: { remember?: boolean } = {},
+): ViewState {
+  const remember = options.remember ?? true;
   const { pathname, search } = useLocation();
   const decoded = useMemo(() => decodeView(new URLSearchParams(search)), [search]);
   const fromAddress = Object.keys(decoded.display).length > 0;
@@ -35,8 +43,8 @@ export function useViewState(scope: string, base: ViewDisplay = DEFAULT_DISPLAY)
   const [written, setWritten] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `written` is the signal that the stored copy changed
   const stored = useMemo(
-    () => (fromAddress ? null : readStoredDisplay(scope)),
-    [fromAddress, scope, written],
+    () => (fromAddress || !remember ? null : readStoredDisplay(scope)),
+    [fromAddress, remember, scope, written],
   );
   const display = useMemo<ViewDisplay>(
     () => ({ ...base, ...(stored ?? {}), ...decoded.display }),
@@ -47,14 +55,16 @@ export function useViewState(scope: string, base: ViewDisplay = DEFAULT_DISPLAY)
   latest.current = { pathname, search, filter: decoded.filter, display };
 
   const write = useCallback(
-    (filter: ViewFilter, next: ViewDisplay, remember: ViewDisplay) => {
+    (filter: ViewFilter, next: ViewDisplay, toRemember: ViewDisplay) => {
       const { pathname: path, search: current } = latest.current;
-      writeStoredDisplay(scope, remember);
-      setWritten((count) => count + 1);
+      if (remember) {
+        writeStoredDisplay(scope, toRemember);
+        setWritten((count) => count + 1);
+      }
       // The default is the absence of a parameter: the address stays short.
       navigate(`${path}${withView(current, filter, changed(next, base))}`, { replace: true });
     },
-    [scope, base],
+    [scope, base, remember],
   );
 
   const setFilter = useCallback(
@@ -65,8 +75,12 @@ export function useViewState(scope: string, base: ViewDisplay = DEFAULT_DISPLAY)
     (next: ViewDisplay) => write(latest.current.filter, next, next),
     [write],
   );
+  const apply = useCallback(
+    (filter: ViewFilter, next: ViewDisplay) => write(filter, next, next),
+    [write],
+  );
   return useMemo(
-    () => ({ filter: decoded.filter, display, setFilter, setDisplay }),
-    [decoded.filter, display, setFilter, setDisplay],
+    () => ({ filter: decoded.filter, display, setFilter, setDisplay, apply }),
+    [decoded.filter, display, setFilter, setDisplay, apply],
   );
 }

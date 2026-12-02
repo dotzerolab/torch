@@ -20,6 +20,7 @@ import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { IssueApiError } from './errors.ts';
+import { hashRequest, type IdempotencyOptions, idempotentChange } from './idempotency.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -29,7 +30,8 @@ import {
 import { applyStateTimestamps } from './state-timestamps.ts';
 
 export type Failure = { ok: false } & IssueApiError;
-export type UpdateIssueResult = { ok: true; txid: number } | Failure;
+/** `replayed` is set when the answer is the stored one of an earlier request with the same `Idempotency-Key`. */
+export type UpdateIssueResult = { ok: true; txid: number; replayed?: true } | Failure;
 
 export const refuse = (
   code: IssueApiError['code'],
@@ -120,6 +122,7 @@ export async function updateIssue(
   requested: ClientActor,
   issueId: string,
   input: IssueUpdateInput,
+  opts: IdempotencyOptions = {},
 ): Promise<UpdateIssueResult> {
   // The type says "validated", the function does not rely on it: protected columns stay protected.
   const parsed = issueUpdateInput.safeParse(input);
@@ -127,89 +130,99 @@ export async function updateIssue(
   const changes = parsed.data;
   if (!isUuid(issueId)) return refuse('not_found', 404);
 
-  return orm.transaction(async (tx) => {
-    // The parent lock comes BEFORE the row lock: every writer that takes both takes them in this order, so two
-    // moves that wait for each other's row can never deadlock; the second waits here and sees the first's result.
-    if (changes.parentId) await lockParentTree(tx, requested.workspaceId);
+  return idempotentChange(
+    orm,
+    requested,
+    opts,
+    hashRequest({ op: 'issue.update', issueId, changes }),
+    async (tx) => {
+      const locked = await lockEditableIssue(tx, requested, issueId);
+      return locked.ok ? null : locked.refusal;
+    },
+    async (tx) => {
+      // The parent lock comes BEFORE the row lock: every writer that takes both takes them in this order, so two
+      // moves that wait for each other's row can never deadlock; the second waits here and sees the first's result.
+      if (changes.parentId) await lockParentTree(tx, requested.workspaceId);
 
-    const locked = await lockEditableIssue(tx, requested, issueId);
-    if (!locked.ok) return locked.refusal;
-    const { row: before, access, actor } = locked;
-    if (before.archivedAt) return refuse('issue_archived', 409);
+      const locked = await lockEditableIssue(tx, requested, issueId);
+      if (!locked.ok) return locked.refusal;
+      const { row: before, access, actor } = locked;
+      if (before.archivedAt) return refuse('issue_archived', 409);
 
-    let stateType: Awaited<ReturnType<typeof stateTypeOf>>;
-    // Only a real move reads the target state, under a shared lock (see archiveWorkflowState): a state that is
-    // being archived is not a target, and an update that keeps the state takes no state lock at all.
-    if (changes.stateId !== undefined && changes.stateId !== before.stateId) {
-      stateType = await stateTypeOf(tx, before.teamId, changes.stateId);
-      if (!stateType) return refuse('invalid_state', 400);
-    }
-    if (changes.assigneeId) {
-      const people = await membersWhoCanSeeTeam(tx, access, [changes.assigneeId]);
-      if (!people.has(changes.assigneeId)) return refuse('invalid_assignee', 400);
-    }
-    if (changes.parentId) {
-      if (changes.parentId === issueId) return refuse('parent_cycle', 422);
-      if (!(await usableParent(tx, actor, changes.parentId)))
-        return invalidReferenceFailure('parentId');
-      if (await isDescendant(tx, actor.workspaceId, issueId, changes.parentId)) {
-        return refuse('parent_cycle', 422);
+      let stateType: Awaited<ReturnType<typeof stateTypeOf>>;
+      // Only a real move reads the target state, under a shared lock (see archiveWorkflowState): a state that is
+      // being archived is not a target, and an update that keeps the state takes no state lock at all.
+      if (changes.stateId !== undefined && changes.stateId !== before.stateId) {
+        stateType = await stateTypeOf(tx, before.teamId, changes.stateId);
+        if (!stateType) return refuse('invalid_state', 400);
       }
-    }
+      if (changes.assigneeId) {
+        const people = await membersWhoCanSeeTeam(tx, access, [changes.assigneeId]);
+        if (!people.has(changes.assigneeId)) return refuse('invalid_assignee', 400);
+      }
+      if (changes.parentId) {
+        if (changes.parentId === issueId) return refuse('parent_cycle', 422);
+        if (!(await usableParent(tx, actor, changes.parentId)))
+          return invalidReferenceFailure('parentId');
+        if (await isDescendant(tx, actor.workspaceId, issueId, changes.parentId)) {
+          return refuse('parent_cycle', 422);
+        }
+      }
 
-    const adding = await usableLabels(
-      tx,
-      actor.workspaceId,
-      before.teamId,
-      changes.addLabelIds ?? [],
-    );
-    if (!adding) return invalidReferenceFailure('addLabelIds');
-    const labelChange = await planLabels(tx, issueId, adding, changes.removeLabelIds ?? []);
+      const adding = await usableLabels(
+        tx,
+        actor.workspaceId,
+        before.teamId,
+        changes.addLabelIds ?? [],
+      );
+      if (!adding) return invalidReferenceFailure('addLabelIds');
+      const labelChange = await planLabels(tx, issueId, adding, changes.removeLabelIds ?? []);
 
-    // Only the given fields, plus updated_at. clock_timestamp(), not now(): a writer that waited for the lock
-    // must not stamp the row with its (older) transaction start time.
-    const set: Partial<typeof issue.$inferInsert> = {};
-    if (changes.title !== undefined) set.title = changes.title;
-    if (changes.description !== undefined) set.description = changes.description;
-    if (changes.priority !== undefined) set.priority = changes.priority;
-    if (changes.assigneeId !== undefined) set.assigneeId = changes.assigneeId;
-    if (changes.estimate !== undefined) set.estimate = changes.estimate;
-    if (changes.dueDate !== undefined) set.dueDate = changes.dueDate;
-    if (changes.parentId !== undefined) set.parentId = changes.parentId;
-    if (changes.sortOrder !== undefined) set.sortOrder = changes.sortOrder;
-    if (changes.stateId !== undefined && stateType && changes.stateId !== before.stateId) {
-      set.stateId = changes.stateId;
-      Object.assign(set, applyStateTimestamps(stateType, before, new Date()));
-    }
-    const [after] = await tx
-      .update(issue)
-      .set({ ...set, updatedAt: sql`clock_timestamp()` })
-      .where(and(eq(issue.id, issueId), eq(issue.workspaceId, actor.workspaceId)))
-      .returning();
-    if (!after) throw new Error('issue update returned no row');
+      // Only the given fields, plus updated_at. clock_timestamp(), not now(): a writer that waited for the lock
+      // must not stamp the row with its (older) transaction start time.
+      const set: Partial<typeof issue.$inferInsert> = {};
+      if (changes.title !== undefined) set.title = changes.title;
+      if (changes.description !== undefined) set.description = changes.description;
+      if (changes.priority !== undefined) set.priority = changes.priority;
+      if (changes.assigneeId !== undefined) set.assigneeId = changes.assigneeId;
+      if (changes.estimate !== undefined) set.estimate = changes.estimate;
+      if (changes.dueDate !== undefined) set.dueDate = changes.dueDate;
+      if (changes.parentId !== undefined) set.parentId = changes.parentId;
+      if (changes.sortOrder !== undefined) set.sortOrder = changes.sortOrder;
+      if (changes.stateId !== undefined && stateType && changes.stateId !== before.stateId) {
+        set.stateId = changes.stateId;
+        Object.assign(set, applyStateTimestamps(stateType, before, new Date()));
+      }
+      const [after] = await tx
+        .update(issue)
+        .set({ ...set, updatedAt: sql`clock_timestamp()` })
+        .where(and(eq(issue.id, issueId), eq(issue.workspaceId, actor.workspaceId)))
+        .returning();
+      if (!after) throw new Error('issue update returned no row');
 
-    const where = { workspaceId: actor.workspaceId, teamId: before.teamId, issueId };
-    if (labelChange.added.length > 0) {
-      await tx
-        .insert(issueLabel)
-        .values(labelChange.added.map((labelId) => ({ ...where, labelId })));
-    }
-    if (labelChange.removed.length > 0) {
-      await tx
-        .delete(issueLabel)
-        .where(
-          and(eq(issueLabel.issueId, issueId), inArray(issueLabel.labelId, labelChange.removed)),
-        );
-    }
+      const where = { workspaceId: actor.workspaceId, teamId: before.teamId, issueId };
+      if (labelChange.added.length > 0) {
+        await tx
+          .insert(issueLabel)
+          .values(labelChange.added.map((labelId) => ({ ...where, labelId })));
+      }
+      if (labelChange.removed.length > 0) {
+        await tx
+          .delete(issueLabel)
+          .where(
+            and(eq(issueLabel.issueId, issueId), inArray(issueLabel.labelId, labelChange.removed)),
+          );
+      }
 
-    await recordIssueChange(tx, actor, { kind: 'updated', before, after });
-    if (labelChange.added.length > 0 || labelChange.removed.length > 0) {
-      await recordIssueChange(tx, actor, { kind: 'labels', issueId, ...labelChange });
-    }
+      await recordIssueChange(tx, actor, { kind: 'updated', before, after });
+      if (labelChange.added.length > 0 || labelChange.removed.length > 0) {
+        await recordIssueChange(tx, actor, { kind: 'labels', issueId, ...labelChange });
+      }
 
-    // Electric reports this id for the transaction's rows; the client waits for it (`awaitTxId`).
-    return { ok: true as const, txid: await currentTxid(tx) };
-  });
+      // Electric reports this id for the transaction's rows; the client waits for it (`awaitTxId`).
+      return { ok: true as const, txid: await currentTxid(tx) };
+    },
+  );
 }
 
 async function stateTypeOf(tx: Tx, teamId: string, stateId: string) {

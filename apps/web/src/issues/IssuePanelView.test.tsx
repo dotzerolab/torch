@@ -42,7 +42,6 @@ describe('IssuePanelView', () => {
     expect(screen.getByText('ENG-3')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /Title of ENG-3/ })).toHaveValue('Issue 3');
     expect(screen.getByTestId('issue-description')).toHaveTextContent('First line Second line');
-    expect(screen.getByTestId('issue-description')).toHaveStyle({ whiteSpace: 'pre-wrap' });
     const props = screen.getByRole('group', { name: 'Properties' });
     expect(within(props).getByRole('button', { name: /State/ })).toHaveTextContent('Todo');
     expect(within(props).getByRole('button', { name: /Priority/ })).toHaveTextContent('High');
@@ -152,5 +151,50 @@ describe('IssuePanelView', () => {
   it('a pending issue (no number yet) is read-only until the server answers', () => {
     setup({ row: { ...makeRow(0), identifier: '', pending: true } });
     expect(screen.getByRole('textbox', { name: /Title of/ })).toHaveAttribute('readonly');
+  });
+
+  describe('the description is Markdown', () => {
+    it('renders emphasis and lists as the safe renderer does', () => {
+      setup({ description: '**Bold** start\n\n- one\n- two' });
+
+      const text = screen.getByTestId('issue-description');
+      expect(within(text).getByText('Bold').tagName).toBe('STRONG');
+      expect(within(text).getAllByRole('listitem')).toHaveLength(2);
+    });
+
+    it('description renders Markdown without raw HTML: a <script> in the source is never an element and never runs', () => {
+      setup({ description: 'Before <script>window.hacked = true</script> after' });
+
+      const text = screen.getByTestId('issue-description');
+      expect(text.querySelector('script')).toBeNull();
+      expect(text.innerHTML).not.toContain('<script');
+      expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined();
+    });
+
+    it('a link opens and does not start the edit; the rest of the text does', async () => {
+      const { user } = setup({ description: 'See [the spec](https://example.test/spec) please' });
+
+      await user.click(screen.getByRole('link', { name: 'the spec' }));
+      expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('issue-description'));
+
+      expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
+    });
+
+    it('the Edit button is the key way to the editor', async () => {
+      const { user } = setup();
+
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+
+      expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(
+        'First line\nSecond line',
+      );
+    });
+
+    it('an archived issue offers no Edit', () => {
+      setup({ row: makeRow(3, { archived_at: '2026-11-20T00:00:00Z' }) });
+
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    });
   });
 });

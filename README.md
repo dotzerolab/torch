@@ -72,6 +72,8 @@ The design is in [docs/design.md](docs/design.md). Nothing below is usable yet.
   threads, and a full activity history
 - Cycles with rollover, projects with milestones, updates and a roadmap view, initiatives, a triage queue per team
 - Documents, templates, saved views, board and list layouts, teams (public or private), roles and guests
+- Create issues (also offline, with a temporary identifier), edit many at once, drag rows and cards to reorder or move
+  them, and keep a filter as a saved view that is personal or shared with the team
 
 **Handoffs**
 

@@ -5,11 +5,14 @@ import {
   canAttach,
   canChangeMemberRole,
   canComment,
+  canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssues,
+  canEditView,
   canGrantRole,
   canInvite,
   canListPrivateTeams,
@@ -24,6 +27,7 @@ import {
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
+  canSeeView,
   OBJECT_TYPES,
   type Role,
   type TeamAccess,
@@ -144,6 +148,7 @@ describe('OBJECT_TYPES', () => {
       'comment',
       'attachment',
       'document',
+      'saved_view',
     ]);
   });
 });
@@ -566,5 +571,118 @@ describe('comments, attachments and documents', () => {
 
   it('an owner is not allowed to edit another author comment', () => {
     expect(canEditComment(actor('owner', [TEAM]), team(), { authorId: OTHER })).toBe(false);
+  });
+});
+
+describe('saved views', () => {
+  const OTHER = OTHER_MEMBER;
+  type Relation = 'in team' | 'public, not in team' | 'private, not in team' | 'other workspace';
+  const RELATIONS: Relation[] = [
+    'in team',
+    'public, not in team',
+    'private, not in team',
+    'other workspace',
+  ];
+  const world = (role: Role, relation: Relation) => ({
+    actor: actor(role, relation === 'in team' || relation === 'other workspace' ? [TEAM] : []),
+    team: team({
+      private: relation === 'private, not in team',
+      workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
+    }),
+  });
+  const sees = (role: Role, relation: Relation): boolean =>
+    relation === 'in team' || (relation === 'public, not in team' && role !== 'guest');
+  const mine = { ownerId: SELF, shared: false };
+  const myShared = { ownerId: SELF, shared: true };
+  const otherPersonal = { ownerId: OTHER, shared: false };
+  const otherShared = { ownerId: OTHER, shared: true };
+
+  it('OBJECT_TYPES names the saved view', () => {
+    expect(OBJECT_TYPES).toContain('saved_view');
+  });
+
+  describe.each(ROLES)('as %s', (role) => {
+    it.each(RELATIONS)('see: my own personal view needs sight of the team (%s)', (relation) => {
+      const { actor: a, team: t } = world(role, relation);
+
+      expect(canSeeView(a, t, mine)).toBe(sees(role, relation));
+      expect(canSeeView(a, t, myShared)).toBe(sees(role, relation));
+    });
+
+    it.each(RELATIONS)("see: another person's view is only for a shared one (%s)", (relation) => {
+      const { actor: a, team: t } = world(role, relation);
+
+      expect(canSeeView(a, t, otherPersonal)).toBe(false);
+      expect(canSeeView(a, t, otherShared)).toBe(sees(role, relation));
+    });
+
+    it.each(RELATIONS)(
+      'create: personal follows the team, shared is not for a guest (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canCreateView(a, t, false)).toBe(sees(role, relation));
+        expect(canCreateView(a, t, true)).toBe(sees(role, relation) && role !== 'guest');
+      },
+    );
+
+    it.each(RELATIONS)(
+      'edit: the owner edits their own, with sight of the team (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canEditView(a, t, mine)).toBe(sees(role, relation));
+        // A guest keeps personal views only: while a view of theirs is shared they cannot edit it.
+        expect(canEditView(a, t, myShared)).toBe(sees(role, relation) && role !== 'guest');
+      },
+    );
+
+    it.each(RELATIONS)(
+      'delete: the owner deletes their own, a guest too, with sight of the team (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canDeleteView(a, t, mine)).toBe(sees(role, relation));
+        expect(canDeleteView(a, t, myShared)).toBe(sees(role, relation));
+        expect(canDeleteView(a, t, otherPersonal)).toBe(false);
+        expect(canDeleteView(a, t, otherShared)).toBe(
+          sees(role, relation) && (role === 'owner' || role === 'admin'),
+        );
+      },
+    );
+
+    it.each(RELATIONS)(
+      'edit: nobody edits the personal view of another person (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canEditView(a, t, otherPersonal)).toBe(false);
+      },
+    );
+
+    it.each(RELATIONS)(
+      'edit: an owner or admin edits a shared view of another person (%s)',
+      (relation) => {
+        const { actor: a, team: t } = world(role, relation);
+
+        expect(canEditView(a, t, otherShared)).toBe(
+          sees(role, relation) && (role === 'owner' || role === 'admin'),
+        );
+      },
+    );
+  });
+
+  it('a shared view without an owner is edited by an owner or admin only', () => {
+    const orphan = { ownerId: null, shared: true };
+
+    expect(canEditView(actor('admin', [TEAM]), team(), orphan)).toBe(true);
+    expect(canEditView(actor('member', [TEAM]), team(), orphan)).toBe(false);
+  });
+
+  it('a personal view without an owner is edited by nobody', () => {
+    const orphan = { ownerId: null, shared: false };
+
+    expect(canEditView(actor('owner', [TEAM]), team(), orphan)).toBe(false);
+    expect(canSeeView(actor('owner', [TEAM]), team(), orphan)).toBe(false);
   });
 });

@@ -5,12 +5,14 @@ import { GROUPS, type ViewDisplay } from '@torch/shared/views';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../design/components/Button.tsx';
 import { useT } from '../design/locale.tsx';
+import { BulkBar, type BulkHandlers } from './BulkBar.tsx';
 import { DisplayMenu } from './DisplayMenu.tsx';
 import type { TeamData } from './data.ts';
 import { FilterBar } from './FilterBar.tsx';
 import { IssueBoard } from './IssueBoard.tsx';
 import { IssueList } from './IssueList.tsx';
-import { buildSections, type IssueRow } from './model/engine.ts';
+import type { DropPatch } from './model/drop.ts';
+import { buildSections, type IssueRow, type Section } from './model/engine.ts';
 import { SelectionProvider } from './SelectionContext.tsx';
 import type { ViewState } from './useViewState.ts';
 
@@ -35,6 +37,12 @@ export function IssuesView({
   revealId,
   aside,
   peekOpen,
+  renderHeaderAction,
+  header,
+  toolbarExtra,
+  onBulkUpdate,
+  onBulkArchive,
+  onDropIssue,
   onOpen,
   onPeek,
   onClosePeek,
@@ -60,6 +68,17 @@ export function IssuesView({
   /** A side panel drawn beside the list (the issue preview). */
   aside?: ReactNode;
   peekOpen?: boolean;
+  /** The "+" of a section or column (an issue added to that group). */
+  renderHeaderAction?: (section: Section) => ReactNode;
+  /** What comes above the toolbar (the line of a saved view). */
+  header?: ReactNode;
+  /** What the toolbar holds after the display options ("Save view"). */
+  toolbarExtra?: ReactNode;
+  /** One change to every selected issue: both reject with the server's refusal. Without them there is no bulk bar. */
+  onBulkUpdate?: BulkHandlers['onUpdate'];
+  onBulkArchive?: BulkHandlers['onArchive'];
+  /** An issue was moved by dragging: the patch of the one write (group field and order). Without it nothing can be dragged. */
+  onDropIssue?: (row: IssueRow, patch: DropPatch) => void;
   onOpen: (row: IssueRow) => void;
   onPeek?: (row: IssueRow) => void;
   onClosePeek?: () => void;
@@ -100,6 +119,7 @@ export function IssuesView({
     [rows, display.showArchived],
   );
   const filtering = Object.keys(filter).length > 0;
+  const bulk = Boolean(onBulkUpdate && onBulkArchive);
 
   // The list and the board each keep where they were scrolled while the other is shown.
   const host = useRef<HTMLDivElement>(null);
@@ -125,38 +145,40 @@ export function IssuesView({
   }, [layout, empty]);
 
   return (
-    <section className="issues" aria-label={teamName}>
-      <div className="issues__toolbar">
-        <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
-        <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
-      </div>
-      {filtering ? (
-        <p className="issues__count" data-testid="issue-total">
-          {t('issues.total', { shown: String(shown), total: String(total) })}
-        </p>
-      ) : null}
-      {error && (
-        <p className="issues__error" role="alert" data-testid="mutation-error">
-          {error}
-        </p>
-      )}
-      <div className="issues__stage">
-        {shown === 0 ? (
-          <div className="issues__note">
-            {filtering ? (
-              <>
-                <p>{t('issues.noMatch')}</p>
-                <Button size="sm" onClick={() => view.setFilter({})}>
-                  {t('filter.clear')}
-                </Button>
-              </>
-            ) : (
-              <p>{emptyText ?? t('workspace.noIssues')}</p>
-            )}
-          </div>
-        ) : (
-          <div ref={host} className="issues__body">
-            <SelectionProvider>
+    <SelectionProvider>
+      <section className="issues" aria-label={teamName}>
+        {header}
+        <div className="issues__toolbar">
+          <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
+          <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
+          {toolbarExtra}
+        </div>
+        {filtering ? (
+          <p className="issues__count" data-testid="issue-total">
+            {t('issues.total', { shown: String(shown), total: String(total) })}
+          </p>
+        ) : null}
+        {error && (
+          <p className="issues__error" role="alert" data-testid="mutation-error">
+            {error}
+          </p>
+        )}
+        <div className="issues__stage">
+          {shown === 0 ? (
+            <div className="issues__note">
+              {filtering ? (
+                <>
+                  <p>{t('issues.noMatch')}</p>
+                  <Button size="sm" onClick={() => view.setFilter({})}>
+                    {t('filter.clear')}
+                  </Button>
+                </>
+              ) : (
+                <p>{emptyText ?? t('workspace.noIssues')}</p>
+              )}
+            </div>
+          ) : (
+            <div ref={host} className="issues__body">
               {board ? (
                 <IssueBoard
                   sections={sections}
@@ -171,6 +193,9 @@ export function IssuesView({
                   onOpen={onOpen}
                   onPeek={onPeek}
                   peekOpen={peekOpen}
+                  renderHeaderAction={renderHeaderAction}
+                  bulk={bulk}
+                  onDropIssue={onDropIssue}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
@@ -189,16 +214,29 @@ export function IssuesView({
                   onOpen={onOpen}
                   onPeek={onPeek}
                   peekOpen={peekOpen}
+                  renderHeaderAction={renderHeaderAction}
+                  bulk={bulk}
+                  onDropIssue={onDropIssue}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
                 />
               )}
-            </SelectionProvider>
-          </div>
-        )}
-        {aside}
-      </div>
-    </section>
+            </div>
+          )}
+          {aside}
+        </div>
+        {onBulkUpdate && onBulkArchive ? (
+          <BulkBar
+            rows={rows}
+            data={data}
+            meId={meId}
+            today={today}
+            onUpdate={onBulkUpdate}
+            onArchive={onBulkArchive}
+          />
+        ) : null}
+      </section>
+    </SelectionProvider>
   );
 }

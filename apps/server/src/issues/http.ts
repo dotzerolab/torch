@@ -25,6 +25,26 @@ export async function actorOf(
 export const tooLarge = () =>
   errorResponse({ code: 'invalid_input', status: 413, message: 'The request body is too large.' });
 
+const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,128}$/;
+
+/** The `Idempotency-Key` header: undefined when the request has none, its value, or the 400 to send for a malformed one. */
+export function idempotencyKeyOf(c: {
+  req: { header(name: string): string | undefined };
+}): string | undefined | Response {
+  const key = c.req.header('idempotency-key');
+  if (key === undefined) return undefined;
+  if (IDEMPOTENCY_KEY.test(key)) return key;
+  return errorResponse({
+    code: 'invalid_input',
+    status: 400,
+    message: 'Idempotency-Key must be 1 to 128 visible characters.',
+  });
+}
+
+/** The headers of an answer: never cached, and marked when it is the stored answer of an earlier request with the same key. */
+export const answerHeaders = (replayed: boolean | undefined) =>
+  replayed ? { ...NO_STORE, 'Idempotent-Replayed': 'true' } : NO_STORE;
+
 /** `{ txid, ...value }` with the given status, or the refusal body. */
 export const changeResponse = <T>(
   result: ChangeResult<T>,
@@ -34,7 +54,7 @@ export const changeResponse = <T>(
   result.ok
     ? Response.json(
         { ...(key ? { [key]: result.value } : {}), txid: result.txid },
-        { status, headers: NO_STORE },
+        { status, headers: answerHeaders(result.replayed) },
       )
     : errorResponse(result);
 

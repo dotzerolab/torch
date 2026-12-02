@@ -3,6 +3,8 @@
 // was, or the person cannot see it) is one "not found" state; one that was there and leaves closes the panel.
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AttachmentList } from '../attachments/index.ts';
+import { CommentThread } from '../comments/index.ts';
 import { useToast } from '../design/components/Toast.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { mutationErrorMessage } from '../errors.ts';
@@ -10,6 +12,7 @@ import { splitIdentifier } from '../routes.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { useShape } from '../sync/shapes.ts';
+import { createDialog } from './create-store.ts';
 import { useTeamData } from './data.ts';
 import { IssueActivity } from './IssueActivity.tsx';
 import { IssuePanelView } from './IssuePanelView.tsx';
@@ -114,7 +117,24 @@ function Loaded({
   };
   const sections = (
     <>
-      <SubIssues parent={parent} subIssues={progress.children} done={progress.done} data={data} />
+      <AttachmentList
+        workspaceId={workspaceId}
+        teamId={row.issue.team_id}
+        issueId={row.id}
+        readOnly={archived}
+      />
+      <SubIssues
+        parent={parent}
+        subIssues={progress.children}
+        done={progress.done}
+        data={data}
+        onAdd={
+          readOnly
+            ? undefined
+            : () =>
+                createDialog.open({ teamId: row.issue.team_id, parentId: row.id }, row.identifier)
+        }
+      />
       <Relations
         relations={relations}
         rows={rows}
@@ -139,6 +159,14 @@ function Loaded({
         onRemoveSelf={() => run(setSubscribed(row.issue, meId, false))}
       />
       <IssueActivity activity={detail.activity} data={data} />
+      <CommentThread
+        workspaceId={workspaceId}
+        teamId={row.issue.team_id}
+        issueId={row.id}
+        issueIdentifier={row.identifier}
+        readOnly={archived}
+        compact={variant === 'peek'}
+      />
     </>
   );
 

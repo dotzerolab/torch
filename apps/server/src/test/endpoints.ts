@@ -13,12 +13,14 @@ import {
   issueRelation,
   label,
   member,
+  savedView,
   team,
   teamMember,
   workflowState,
 } from '@torch/shared/db/schema';
 import { defaultWorkflowStates } from '@torch/shared/db/workflow-defaults';
 import type { Role } from '@torch/shared/permissions';
+import { DEFAULT_DISPLAY } from '@torch/shared/views';
 import { eq } from 'drizzle-orm';
 import { type App, createApp } from '../app.ts';
 import { createSessionActorResolver } from '../auth/resolver.ts';
@@ -99,6 +101,14 @@ export type Ids = {
   documentId: string;
   privateDocumentId: string;
   ownerOnlyDocumentId: string;
+  /**
+   * Saved views, new for the attempt: a shared view of the workspace owner in the public team and one in the private team,
+   * a personal view of the workspace owner (nobody else may see it), and a personal view of the member who makes the call.
+   */
+  sharedViewId: string;
+  privateSharedViewId: string;
+  otherPersonalViewId: string;
+  ownViewId: string;
   /** A member (role `member`) who belongs to all three teams. */
   memberId: string;
   /** A member (role `member`) who belongs to no team. */
@@ -188,6 +198,10 @@ export const PLACEHOLDER_IDS: Ids = {
   stateId: ':stateId',
   privateStateId: ':stateId',
   ownerOnlyStateId: ':stateId',
+  sharedViewId: ':viewId',
+  privateSharedViewId: ':viewId',
+  otherPersonalViewId: ':viewId',
+  ownViewId: ':viewId',
   memberId: ':memberId',
   newcomerId: ':memberId',
   adminId: ':memberId',
@@ -307,6 +321,15 @@ const TEAMS: readonly {
     editDocuments: { minRole: 'member' },
   },
 ];
+
+/** The body that creates a saved view in `teamId`, with a name no other attempt uses. */
+const viewBody = (teamId: string, shared: boolean) => ({
+  name: 'Created view',
+  teamId,
+  filters: { priority: [1] },
+  display: DEFAULT_DISPLAY,
+  shared,
+});
 
 /** Every authenticated route under `/api/w` and `/api/sync/w`. A new route appends its cases here. */
 export const ENDPOINTS: EndpointCase[] = [
@@ -737,6 +760,85 @@ export const ENDPOINTS: EndpointCase[] = [
     ],
   ),
 
+  // ---- saved views: personal ones belong to their owner, shared ones to everybody who sees the team ----
+  { name: 'views: list', method: 'GET', path: (ids) => `${api(ids)}/views`, minRole: 'guest' },
+  ...TEAMS.flatMap(({ team: key, label, see }): EndpointCase[] => [
+    {
+      name: `views: create personal (${label})`,
+      method: 'POST',
+      path: (ids) => `${api(ids)}/views`,
+      body: (ids: Ids) => viewBody(ids[key], false),
+      ...see,
+    },
+  ]),
+  {
+    name: 'views: create shared (public team)',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/views`,
+    body: (ids: Ids) => viewBody(ids.teamId, true),
+    minRole: 'member',
+  },
+  {
+    name: 'views: create shared (private team)',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/views`,
+    body: (ids: Ids) => viewBody(ids.privateTeamId, true),
+    minRole: 'owner',
+    alsoAllowed: ['member'],
+  },
+  {
+    name: 'views: update own personal view',
+    method: 'PATCH',
+    path: (ids) => `${api(ids)}/views/${ids.ownViewId}`,
+    body: { name: 'Renamed' },
+    minRole: 'guest',
+  },
+  {
+    name: "views: update another person's shared view",
+    method: 'PATCH',
+    path: (ids) => `${api(ids)}/views/${ids.sharedViewId}`,
+    body: { name: 'Renamed' },
+    minRole: 'admin',
+  },
+  {
+    name: "views: update another person's shared view (private team)",
+    method: 'PATCH',
+    path: (ids) => `${api(ids)}/views/${ids.privateSharedViewId}`,
+    body: { name: 'Renamed' },
+    minRole: 'owner',
+  },
+  {
+    name: "views: update another person's personal view",
+    method: 'PATCH',
+    path: (ids) => `${api(ids)}/views/${ids.otherPersonalViewId}`,
+    body: { name: 'Renamed' },
+    minRole: 'none',
+  },
+  {
+    name: 'views: delete own personal view',
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/views/${ids.ownViewId}`,
+    minRole: 'guest',
+  },
+  {
+    name: "views: delete another person's shared view",
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/views/${ids.sharedViewId}`,
+    minRole: 'admin',
+  },
+  {
+    name: "views: delete another person's shared view (private team)",
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/views/${ids.privateSharedViewId}`,
+    minRole: 'owner',
+  },
+  {
+    name: "views: delete another person's personal view",
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/views/${ids.otherPersonalViewId}`,
+    minRole: 'none',
+  },
+
   // ---- labels and workflow states ----
   { name: 'labels: list', method: 'GET', path: (ids) => `${api(ids)}/labels`, minRole: 'guest' },
   {
@@ -1033,6 +1135,10 @@ export async function newAttempt(
     stateId: UNUSED,
     privateStateId: UNUSED,
     ownerOnlyStateId: UNUSED,
+    sharedViewId: UNUSED,
+    privateSharedViewId: UNUSED,
+    otherPersonalViewId: UNUSED,
+    ownViewId: UNUSED,
     memberId: UNUSED,
     newcomerId: UNUSED,
     adminId: UNUSED,
@@ -1221,6 +1327,38 @@ export async function newAttempt(
     if (!row) throw new Error('document insert returned no row');
     ids[documentKey] = row.id;
   }
+
+  const viewOf = async (
+    teamName: TeamName,
+    ownerId: string,
+    shared: boolean,
+    label: string,
+  ): Promise<string> => {
+    const [row] = await orm
+      .insert(savedView)
+      .values({
+        workspaceId,
+        teamId: ws.teams[teamName],
+        ownerId,
+        name: `${label} ${uid}`,
+        filters: {},
+        display: DEFAULT_DISPLAY,
+        shared,
+      })
+      .returning({ id: savedView.id });
+    if (!row) throw new Error('saved view insert returned no row');
+    return row.id;
+  };
+  if (needs.has('sharedViewId')) {
+    ids.sharedViewId = await viewOf('eng', ws.ownerId, true, 'Shared view');
+  }
+  if (needs.has('privateSharedViewId')) {
+    ids.privateSharedViewId = await viewOf('ops', ws.ownerId, true, 'Private team view');
+  }
+  if (needs.has('otherPersonalViewId')) {
+    ids.otherPersonalViewId = await viewOf('eng', ws.ownerId, false, 'Personal view');
+  }
+  if (needs.has('ownViewId')) ids.ownViewId = await viewOf('eng', actor.id, false, 'My view');
 
   if (needs.has('memberId')) {
     const added = await addMember(orm, workspaceId, 'member', {

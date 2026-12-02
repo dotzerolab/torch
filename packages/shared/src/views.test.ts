@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DISPLAY, PROPERTY_IDS, viewDisplaySchema, viewFilterSchema } from './views.ts';
+import {
+  DEFAULT_DISPLAY,
+  PROPERTY_IDS,
+  savedViewInput,
+  savedViewUpdateInput,
+  viewDisplaySchema,
+  viewFilterSchema,
+} from './views.ts';
 
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -83,5 +90,45 @@ describe('view display', () => {
       false,
     );
     expect(viewDisplaySchema.safeParse({ ...DEFAULT_DISPLAY, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('saved view input', () => {
+  const valid = {
+    name: 'Urgent mine',
+    teamId: GUID,
+    filters: { priority: [1], assignee: ['me'] },
+    display: DEFAULT_DISPLAY,
+    shared: false,
+  };
+
+  it('accepts a complete view and trims the name', () => {
+    expect(savedViewInput.parse({ ...valid, name: '  Urgent mine  ' })).toEqual(valid);
+  });
+
+  it('refuses an empty or too long name, a missing team and a missing shared flag', () => {
+    expect(savedViewInput.safeParse({ ...valid, name: '   ' }).success).toBe(false);
+    expect(savedViewInput.safeParse({ ...valid, name: 'x'.repeat(81) }).success).toBe(false);
+    expect(savedViewInput.safeParse({ ...valid, name: 'x'.repeat(80) }).success).toBe(true);
+    const { teamId: _team, ...noTeam } = valid;
+    expect(savedViewInput.safeParse(noTeam).success).toBe(false);
+    const { shared: _shared, ...noShared } = valid;
+    expect(savedViewInput.safeParse(noShared).success).toBe(false);
+  });
+
+  it('is strict: an unknown key in the view, its filters or its display is an error', () => {
+    expect(savedViewInput.safeParse({ ...valid, ownerId: GUID }).success).toBe(false);
+    expect(savedViewInput.safeParse({ ...valid, filters: { colour: 'red' } }).success).toBe(false);
+    expect(
+      savedViewInput.safeParse({ ...valid, display: { ...DEFAULT_DISPLAY, zoom: 2 } }).success,
+    ).toBe(false);
+  });
+
+  it('update takes any of the fields except the team, and not an empty body', () => {
+    expect(savedViewUpdateInput.safeParse({ name: 'New name' }).success).toBe(true);
+    expect(savedViewUpdateInput.safeParse({ shared: true, filters: {} }).success).toBe(true);
+    expect(savedViewUpdateInput.safeParse({}).success).toBe(false);
+    expect(savedViewUpdateInput.safeParse({ teamId: GUID }).success).toBe(false);
+    expect(savedViewUpdateInput.safeParse({ name: '' }).success).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import type { PropertyId } from '@torch/shared/views';
 import { memo } from 'react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
+import { useRowDnd } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { Cell, PickerBody, type RowHandlers, shortDay, TitleCell } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
@@ -26,6 +27,8 @@ export const IssueCard = memo(function IssueCard({
   picker,
   handlers,
   setElement,
+  dragEnabled = false,
+  reorderable = true,
 }: {
   row: Row;
   data: TeamData;
@@ -39,6 +42,9 @@ export const IssueCard = memo(function IssueCard({
   picker: PickerKind | null;
   handlers: RowHandlers;
   setElement: (id: string, element: HTMLElement | null) => void;
+  /** The card can be moved by dragging; `reorderable` is false while the board is not in manual order. */
+  dragEnabled?: boolean;
+  reorderable?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -58,6 +64,7 @@ export const IssueCard = memo(function IssueCard({
     state?.type !== 'canceled';
   const identifier = row.identifier || (row.pending ? `${teamKey}-…` : '');
   const close = () => handlers.onPicker(row, null);
+  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title);
 
   return (
     <RadixPopover.Root open={picker !== null} onOpenChange={(open) => !open && close()}>
@@ -65,11 +72,15 @@ export const IssueCard = memo(function IssueCard({
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the board handles the keys of the focused card */}
         {/* biome-ignore lint/a11y/useSemanticElements: cards are absolutely positioned inside a virtual column */}
         <div
-          ref={(element) => setElement(row.id, element)}
+          ref={(element) => {
+            setElement(row.id, element);
+            dnd.setNodeRef(element);
+          }}
           role="listitem"
           className="issue-card"
           data-testid={`issue-${testKey}`}
           data-issue-id={row.id}
+          data-dragging={dnd.dragging ? 'true' : undefined}
           data-pending={row.pending ? 'true' : undefined}
           data-selected={selected ? 'true' : undefined}
           data-active={active ? 'true' : undefined}
@@ -77,8 +88,10 @@ export const IssueCard = memo(function IssueCard({
           tabIndex={active ? 0 : -1}
           onFocus={() => handlers.onFocus(row)}
           onClick={(event) => handlers.onClick(row, event)}
+          {...dnd.rowProps}
         >
           <div className="issue-card__top">
+            {dnd.handle({ active, reorderable })}
             {has('identifier') ? (
               <span
                 className="issue-row__id"

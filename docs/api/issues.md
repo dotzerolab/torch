@@ -71,10 +71,14 @@ Dates are ISO 8601 strings. `description` is in the answer to a create, and in a
 
 ### Idempotency
 
-Send `Idempotency-Key: <1 to 128 visible characters>` with `POST /issues` to make a retry safe. The same person, key and
-body answer the same 201 again, without creating a second issue or using a number, and the answer carries the header
-`Idempotent-Replayed: true`. The same key with a different body answers 422 `idempotency_key_reused`. A key is kept for
-24 hours; after that it is a new key. Keys are per person.
+Send `Idempotency-Key: <1 to 128 visible characters>` with a write to make a retry safe: `POST /issues`, `PATCH /issues/:id`,
+`POST /issues/:id/archive` and `/unarchive`, `POST` and `DELETE` of relations and links, and `PUT` and `DELETE` of
+subscribers. The same person, key and request answer the same result again (the create's 201 without a second issue or a
+number; an edit's or delete's first `txid`), write no activity row or event, and carry the header `Idempotent-Replayed:
+true`. A `DELETE` that is replayed answers the first result, not 404. The same key with a different body, or for another
+issue or operation, answers 422 `idempotency_key_reused`. A request that was refused does not keep its key, so it can be
+retried with the same one. A replay is answered only to somebody who can still make the change (404 or 403 otherwise).
+A key is kept for 24 hours; after that it is a new key. Keys are per person.
 
 ### External references
 

@@ -5,6 +5,7 @@ import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import type { ViewDisplay } from '@torch/shared/views';
 import {
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,9 +14,11 @@ import {
   useState,
 } from 'react';
 import { useT } from '../design/locale.tsx';
+import { DragLayer, useSectionDrop } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { IssueRow, type RowHandlers } from './IssueRow.tsx';
 import { StateDot } from './icons.tsx';
+import { canReorderWithin, type DropPatch, dropTarget } from './model/drop.ts';
 import type { IssueRow as Row, Section } from './model/engine.ts';
 import { useSelection } from './SelectionContext.tsx';
 import { sectionTitle } from './sections.ts';
@@ -39,6 +42,9 @@ export function IssueList({
   names,
   initialRect,
   revealId,
+  renderHeaderAction,
+  bulk = false,
+  onDropIssue,
   onOpen,
   onPeek,
   peekOpen,
@@ -58,6 +64,12 @@ export function IssueList({
   initialRect?: { width: number; height: number };
   /** Scrolls to this issue and focuses it whenever the id changes. */
   revealId?: string;
+  /** What the header of a section holds after its title (the "+" that adds an issue to it). */
+  renderHeaderAction?: (section: Section) => ReactNode;
+  /** The bulk bar is shown: s, p, a, l and d change the whole selection when there is one. */
+  bulk?: boolean;
+  /** Moving an issue by dragging it: the patch of the one write. Without it nothing can be dragged. */
+  onDropIssue?: (row: Row, patch: DropPatch) => void;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
   onPeek?: (row: Row) => void;
@@ -84,6 +96,11 @@ export function IssueList({
     [items],
   );
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  // A row that waits for the server cannot be selected: a change to it would have nothing to change yet.
+  const selectableIds = useMemo(
+    () => rows.filter((row) => !row.pending).map((row) => row.id),
+    [rows],
+  );
   const indexOfId = useMemo(() => new Map(items.map((item, index) => [item.key, index])), [items]);
 
   const virtualizer = useVirtualizer({
@@ -101,6 +118,8 @@ export function IssueList({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ id: string; kind: PickerKind } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+  const dragEnabled = onDropIssue !== undefined;
   const elements = useRef(new Map<string, HTMLElement>());
   const focusWanted = useRef<string | null>(null);
 
@@ -175,7 +194,11 @@ export function IssueList({
   const handlers = useMemo<RowHandlers>(
     () => ({
       onClick: (row, event: MouseEvent) => {
-        if (event.shiftKey) selection.range(row.id, rowIds);
+        if (row.pending) {
+          setActiveId(row.id);
+          return;
+        }
+        if (event.shiftKey) selection.range(row.id, selectableIds);
         else if (event.metaKey || event.ctrlKey) selection.toggle(row.id);
         else {
           selection.only(row.id);
@@ -184,7 +207,10 @@ export function IssueList({
         setActiveId(row.id);
       },
       onFocus: (row) => setActiveId(row.id),
-      onStartRename: (row) => setRenamingId(row.id),
+      // A row that waits for the server is read-only: it is not the server's yet, so nothing can be changed on it.
+      onStartRename: (row) => {
+        if (!row.pending) setRenamingId(row.id);
+      },
       onCommitRename: (row, title) => {
         setRenamingId(null);
         const next = title.trim();
@@ -193,16 +219,19 @@ export function IssueList({
       },
       onCancelRename: () => setRenamingId(null),
       onPicker: (row, kind) => {
+        if (row.pending) return;
         setPicker(kind ? { id: row.id, kind } : null);
         if (kind) setActiveId(row.id);
       },
-      onUpdate,
+      onUpdate: (row, patch) => {
+        if (!row.pending) onUpdate(row, patch);
+      },
     }),
-    [selection, rowIds, onOpen, onPeek, onRename, onUpdate],
+    [selection, selectableIds, onOpen, onPeek, onRename, onUpdate],
   );
 
   // The keys belong to the list only while no picker or rename has the keyboard.
-  const keysFree = picker === null && renamingId === null;
+  const keysFree = picker === null && renamingId === null && !dragActive;
   const inList = () => {
     const focused = document.activeElement;
     return !focused || focused === document.body || scroller.current?.contains(focused) === true;
@@ -211,7 +240,7 @@ export function IssueList({
     {
       next: () => moveBy(1),
       prev: () => moveBy(-1),
-      select: () => currentRow && selection.toggle(currentRow.id),
+      select: () => currentRow && !currentRow.pending && selection.toggle(currentRow.id),
       peek: () => currentRow && onPeek?.(currentRow),
       clear: () => {
         if (peekOpen) {
@@ -220,15 +249,20 @@ export function IssueList({
         }
         if (inList() && selection.ids.size > 0) selection.clear();
       },
-      rename: () => currentRow && setRenamingId(currentRow.id),
-      picker: (kind) => currentRow && setPicker({ id: currentRow.id, kind }),
+      rename: () => currentRow && !currentRow.pending && setRenamingId(currentRow.id),
+      picker: (kind) => {
+        // Several issues are selected (or one that is not the focused row): the key changes them all, in the bulk bar.
+        const others = [...selection.ids].some((id) => id !== currentRow?.id);
+        if (bulk && others) selection.openBulkPicker(kind);
+        else if (currentRow && !currentRow.pending) setPicker({ id: currentRow.id, kind });
+      },
     },
     keysFree,
   );
 
   const onListKeyDown = (event: React.KeyboardEvent) => {
     // Arrow keys and Enter work with a row focused; the letters are shortcuts (`useListKeys`).
-    if (renamingId !== null || picker !== null) return;
+    if (renamingId !== null || picker !== null || dragActive) return;
     const onRow = (event.target as HTMLElement).dataset.issueId !== undefined;
     if (event.key === 'Enter' && onRow && currentRow) {
       event.preventDefault();
@@ -242,7 +276,7 @@ export function IssueList({
     }
   };
 
-  return (
+  const list = (
     // biome-ignore lint/a11y/useSemanticElements: rows are absolutely positioned among section headers, which a list element cannot hold
     <div
       ref={scroller}
@@ -259,17 +293,11 @@ export function IssueList({
           const style = { height: virtual.size, transform: `translateY(${virtual.start}px)` };
           if (item.kind === 'section') {
             const { section } = item;
-            const ids = section.rows.map((row) => row.id);
+            const ids = section.rows.filter((row) => !row.pending).map((row) => row.id);
             const selectedCount = ids.filter((id) => selection.ids.has(id)).length;
             const title = sectionTitle(section, data, names, t);
             return (
-              <div
-                key={item.key}
-                className="issue-section"
-                role="presentation"
-                data-testid={`section-${section.key}`}
-                style={style}
-              >
+              <SectionHeader key={item.key} section={section} enabled={dragEnabled} style={style}>
                 <input
                   type="checkbox"
                   className="issue-section__check"
@@ -285,7 +313,10 @@ export function IssueList({
                   {title.text}
                   <span className="issue-section__count">{ids.length}</span>
                 </h2>
-              </div>
+                {renderHeaderAction ? (
+                  <span className="issue-section__action">{renderHeaderAction(section)}</span>
+                ) : null}
+              </SectionHeader>
             );
           }
           const { row } = item;
@@ -304,6 +335,8 @@ export function IssueList({
                 picker={picker?.id === row.id ? picker.kind : null}
                 handlers={handlers}
                 setElement={setElement}
+                dragEnabled={dragEnabled}
+                reorderable={canReorderWithin(display)}
               />
             </div>
           );
@@ -312,6 +345,55 @@ export function IssueList({
       <div className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </div>
+    </div>
+  );
+  if (!onDropIssue) return list;
+  return (
+    <DragLayer
+      sections={sections}
+      data={data}
+      names={names}
+      headerDrops="top"
+      onActiveChange={setDragActive}
+      onDrop={(row, section, at) => {
+        const patch = dropTarget(section, at, row, data.states, display);
+        if (patch) onDropIssue(row, patch);
+      }}
+      renderOverlay={(row) => (
+        <div className="drag-overlay">
+          <span className="issue-row__id">{row.identifier || `${teamKey}-…`}</span>
+          <span className="issue-row__title">{row.issue.title}</span>
+        </div>
+      )}
+    >
+      {list}
+    </DragLayer>
+  );
+}
+
+/** A section header of the list: also a place to drop a card on (it goes to the top of the section). */
+function SectionHeader({
+  section,
+  enabled,
+  style,
+  children,
+}: {
+  section: Section;
+  enabled: boolean;
+  style: React.CSSProperties;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useSectionDrop(section, enabled);
+  return (
+    <div
+      ref={setNodeRef}
+      className="issue-section"
+      role="presentation"
+      data-testid={`section-${section.key}`}
+      data-over={isOver ? 'true' : undefined}
+      style={style}
+    >
+      {children}
     </div>
   );
 }

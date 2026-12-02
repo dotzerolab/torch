@@ -8,7 +8,8 @@ import { openSessionAs } from './helpers/session.ts';
 // against the dev server (React in development mode, so these numbers are a ceiling, not a best case):
 //   local update < 100 ms, remote change < 1 s, cold start to interactive < 3 s, first remote edit after a cold load
 //   < 1 s, and on the issue views: filter change, list/board switch and peek open < 100 ms (from the click to the frame
-//   that shows the result; the median of three). `pnpm e2e:perf` runs it; `pnpm e2e` does not.
+//   that shows the result; the median of three), and a keystroke in the filter field < 100 ms (the median) while a bulk
+//   edit of 200 issues is still being sent. `pnpm e2e:perf` runs it; `pnpm e2e` does not.
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(120_000);
 
@@ -21,6 +22,9 @@ const PERF_COUNT = 10_000;
 // Seeded priorities are the issue index modulo five, so one issue in five is urgent.
 const URGENT_ISSUES = 2000;
 const SHAPES_MODULE = '/src/sync/shapes.ts';
+// The most one bulk action changes (`MAX_BULK`).
+const BULK_ROWS = 200;
+const KEYSTROKE_MS = 100;
 
 type PerfIds = { workspaceId: string; teamId: string; issues: Record<number, string> };
 let ids: PerfIds;
@@ -28,12 +32,43 @@ let ids: PerfIds;
 // Each run changes a few titles; this puts them back so a re-run starts from the seeded state.
 const EDITED = [7, 13, 19];
 
+const PERF_TEAM = `(select t.id from team t join workspace w on w.id = t.workspace_id
+                     where w.slug = 'perf' and t.key = 'PERF')`;
+
+/** How many issues of the performance team no longer have the priority the seed gave them (the index modulo five). */
+async function perfPriorityDrift(restore = false): Promise<number> {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is not set (see .env.example)');
+  const db = createDb(databaseUrl);
+  try {
+    const where = `team_id = ${PERF_TEAM} and priority <> (number - 1) % 5`;
+    if (restore) {
+      await db.pool.query(`update issue set priority = (number - 1) % 5 where ${where}`);
+      return 0;
+    }
+    const found = await db.pool.query<{ count: string }>(
+      `select count(*) from issue where ${where}`,
+    );
+    return Number(found.rows[0]?.count);
+  } finally {
+    await db.close();
+  }
+}
+
+/** A bulk edit moves 200 of them: they go back to the seed's priority. */
+const restorePerfPriorities = async (): Promise<void> => {
+  await perfPriorityDrift(true);
+};
+
+test.afterAll(restorePerfPriorities);
+
 test.beforeAll(async () => {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is not set (see .env.example)');
   const db = createDb(databaseUrl);
   try {
     await seedPerf(db.orm);
+    await restorePerfPriorities();
     await db.pool.query(
       `update issue set title = 'PERF issue ' || number
         where team_id = (select t.id from team t join workspace w on w.id = t.workspace_id
@@ -281,5 +316,91 @@ test('@perf filter change, list/board switch and peek open < 100 ms on 10,000 is
   }
   report('peek-open', median(peeks));
   expect(median(peeks)).toBeLessThan(VIEW_ACTION_MS);
+  await context.close();
+});
+
+/**
+ * Starts timing every keystroke in the field: from the key going down to the first frame drawn after the field took it.
+ * `window.__keystrokes` collects the milliseconds, one per key.
+ */
+function timeKeystrokes(page: Page, selector: string): Promise<void> {
+  return page.evaluate((selector) => {
+    const field = document.querySelector<HTMLInputElement>(selector);
+    if (!field) throw new Error('the field is not on the page');
+    const taken: number[] = [];
+    (window as unknown as { __keystrokes: number[] }).__keystrokes = taken;
+    let started = 0;
+    field.addEventListener(
+      'keydown',
+      () => {
+        started = performance.now();
+      },
+      { capture: true },
+    );
+    field.addEventListener('input', () => {
+      const from = started;
+      requestAnimationFrame(() => taken.push(performance.now() - from));
+    });
+  }, selector);
+}
+
+const keystrokesTimed = (page: Page): Promise<number[]> =>
+  page.evaluate(() => (window as unknown as { __keystrokes: number[] }).__keystrokes.slice());
+
+test('@perf a keystroke in the filter field < 100 ms while a 200-issue bulk edit is still being sent', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  await page.waitForTimeout(5000);
+  await page.waitForFunction(`${LIST_FULL}`);
+
+  // Select 200 rows from the keyboard, then give them all one priority from the bar.
+  for (let row = 0; row < BULK_ROWS; row += 1) {
+    await page.keyboard.press('j');
+    await page.keyboard.press('x');
+  }
+  const bar = page.getByRole('toolbar', { name: 'Change the selected issues' });
+  await expect(bar).toContainText(`${BULK_ROWS} selected`);
+
+  let sent = 0;
+  page.on('response', (response) => {
+    if (response.request().method() === 'PATCH' && response.url().includes('/issues/')) sent += 1;
+  });
+  await bar.getByRole('button', { name: 'Priority', exact: true }).click();
+  await page.getByRole('option', { name: 'Urgent' }).click();
+
+  // The writes are on their way (the queue is not empty yet) while the person types in the filter.
+  await page.keyboard.press('/');
+  await timeKeystrokes(page, '.filter-bar__text');
+  const text = 'PERF 4';
+  for (const character of text) await page.keyboard.press(character === ' ' ? 'Space' : character);
+  await expect.poll(() => keystrokesTimed(page).then((taken) => taken.length)).toBe(text.length);
+  const keystrokes = await keystrokesTimed(page);
+  const sentWhileTyping = sent;
+  report('filter-keystroke', median(keystrokes));
+  report('filter-keystroke-max', Math.max(...keystrokes));
+  expect(sentWhileTyping, 'the queue was already empty: nothing was being sent').toBeLessThan(
+    BULK_ROWS,
+  );
+  expect(median(keystrokes)).toBeLessThan(KEYSTROKE_MS);
+
+  // Every write still gets there.
+  // Every write that changes something gets there (an issue that already had the priority is not written), and each
+  // one is a changed row.
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const stable = sent === last;
+        last = sent;
+        return stable && sent > 0;
+      },
+      { intervals: [2000], timeout: 60_000 },
+    )
+    .toBe(true);
+  expect(sent).toBeGreaterThanOrEqual(BULK_ROWS * 0.7);
+  expect(await perfPriorityDrift()).toBe(sent);
   await context.close();
 });

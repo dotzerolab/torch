@@ -12,6 +12,9 @@ import {
 
 export type Selection = {
   ids: ReadonlySet<string>;
+  /** The picker of the bulk bar that is open (a key such as `p` opens it for the whole selection), or null. */
+  bulkPicker: PickerKind | null;
+  openBulkPicker: (kind: PickerKind | null) => void;
   /** Adds the issue, or takes it off when it is selected. */
   toggle: (id: string) => void;
   /** The selection is this issue alone. */
@@ -23,10 +26,13 @@ export type Selection = {
   clear: () => void;
 };
 
+import type { PickerKind } from './useListKeys.ts';
+
 const SelectionContext = createContext<Selection | undefined>(undefined);
 
 export function SelectionProvider({ children }: { children: ReactNode }) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+  const [bulkPicker, openBulkPicker] = useState<PickerKind | null>(null);
   const anchor = useRef<string | null>(null);
 
   const toggle = useCallback((id: string) => {
@@ -70,11 +76,12 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(() => {
     anchor.current = null;
     setIds(new Set());
+    openBulkPicker(null);
   }, []);
 
   const value = useMemo(
-    () => ({ ids, toggle, only, range, setMany, clear }),
-    [ids, toggle, only, range, setMany, clear],
+    () => ({ ids, bulkPicker, openBulkPicker, toggle, only, range, setMany, clear }),
+    [ids, bulkPicker, toggle, only, range, setMany, clear],
   );
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 }

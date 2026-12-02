@@ -3,6 +3,7 @@
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import { Link2, MoreHorizontal, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { MarkdownContent } from '../comments/index.ts';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
@@ -357,24 +358,29 @@ export function IssuePanelView({
               {t('issue.description.add')}
             </button>
           )
-        ) : readOnly ? (
-          <div
-            className="issue-panel__description"
-            data-testid="issue-description"
-            style={{ whiteSpace: 'pre-wrap' }}
-          >
-            {description}
-          </div>
         ) : (
-          <button
-            type="button"
-            className="issue-panel__description"
-            data-testid="issue-description"
-            style={{ whiteSpace: 'pre-wrap' }}
-            onClick={startEditing}
-          >
-            {description}
-          </button>
+          <div className="issue-panel__description-view">
+            {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: clicking the text is the pointer way to the Edit button, which is the key way */}
+            <div
+              className="issue-panel__description"
+              data-testid="issue-description"
+              onClick={
+                readOnly
+                  ? undefined
+                  : (event) => {
+                      // A link in the text opens; the rest of the text edits.
+                      if (!(event.target as HTMLElement).closest('a')) startEditing();
+                    }
+              }
+            >
+              <MarkdownContent source={description} />
+            </div>
+            {readOnly ? null : (
+              <Button size="sm" variant="ghost" onClick={startEditing}>
+                {t('issue.description.edit')}
+              </Button>
+            )}
+          </div>
         )}
       </section>
       {sections}

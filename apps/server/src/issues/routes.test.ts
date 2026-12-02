@@ -188,3 +188,142 @@ describe.skipIf(!databaseUrl)('POST /api/w/:workspaceId/issues', () => {
     });
   });
 });
+
+describe.skipIf(!databaseUrl)('Idempotency-Key on the edit and delete routes', () => {
+  async function setup(db: Parameters<Parameters<typeof withTempDatabase>[0]>[0]) {
+    const f = await createWorkspaceFixture(db.orm);
+    const t = createAuthTestApp(db);
+    const cookie = (await openSession(db.orm, f.workspaceId, f.members.member.id)).cookie;
+    const issues = `/api/w/${f.workspaceId}/issues`;
+    const made = async (title: string) => {
+      const res = await t.post(issues, { teamId: f.teams.eng.id, title }, { cookie });
+      return ((await res.json()) as Created).issue;
+    };
+    return { f, t, cookie, issues, made };
+  }
+
+  const replayed = (res: Response) => res.headers.get('idempotent-replayed');
+
+  it('PATCH with the same key and body answers the same txid and says it is a replay', async () => {
+    await withTempDatabase(async (db) => {
+      const { t, cookie, issues, made } = await setup(db);
+      const one = await made('Edit me');
+      const headers = { 'idempotency-key': 'patch-key' };
+
+      const first = await t.request(
+        'PATCH',
+        `${issues}/${one.id}`,
+        { priority: 3 },
+        { cookie, headers },
+      );
+      const second = await t.request(
+        'PATCH',
+        `${issues}/${one.id}`,
+        { priority: 3 },
+        { cookie, headers },
+      );
+
+      expect(first.status).toBe(200);
+      expect(replayed(first)).toBeNull();
+      expect(second.status).toBe(200);
+      expect(replayed(second)).toBe('true');
+      expect(await second.json()).toEqual(await first.json());
+    });
+  });
+
+  it('the same key with another body is 422 idempotency_key_reused', async () => {
+    await withTempDatabase(async (db) => {
+      const { t, cookie, issues, made } = await setup(db);
+      const one = await made('Edit me');
+      const headers = { 'idempotency-key': 'patch-key-2' };
+      await t.request('PATCH', `${issues}/${one.id}`, { priority: 3 }, { cookie, headers });
+
+      const other = await t.request(
+        'PATCH',
+        `${issues}/${one.id}`,
+        { priority: 2 },
+        { cookie, headers },
+      );
+
+      expect(other.status).toBe(422);
+      expect(await other.json()).toMatchObject({ error: 'idempotency_key_reused' });
+    });
+  });
+
+  it('a key that is empty or has spaces is 400 on PATCH, like on create', async () => {
+    await withTempDatabase(async (db) => {
+      const { t, cookie, issues, made } = await setup(db);
+      const one = await made('Edit me');
+
+      for (const bad of ['', 'has space', 'x'.repeat(129)]) {
+        const res = await t.request(
+          'PATCH',
+          `${issues}/${one.id}`,
+          { priority: 3 },
+          { cookie, headers: { 'idempotency-key': bad } },
+        );
+        expect(res.status, JSON.stringify(bad)).toBe(400);
+      }
+    });
+  });
+
+  it('archive, relation delete and subscriber delete replay with the header', async () => {
+    await withTempDatabase(async (db) => {
+      const { f, t, cookie, issues, made } = await setup(db);
+      const one = await made('One');
+      const two = await made('Two');
+      const added = (await (
+        await t.post(
+          `${issues}/${one.id}/relations`,
+          { relatedIssueId: two.id, type: 'related' },
+          { cookie },
+        )
+      ).json()) as { relation: { id: string } };
+      const call = (method: string, path: string, key: string) =>
+        t.request(method, path, undefined, { cookie, headers: { 'idempotency-key': key } });
+
+      const relationPath = `${issues}/${one.id}/relations/${added.relation.id}`;
+      const delete1 = await call('DELETE', relationPath, 'k-relation');
+      const delete2 = await call('DELETE', relationPath, 'k-relation');
+      const subscriberPath = `${issues}/${two.id}/subscribers/${f.members.member.id}`;
+      const unsub1 = await call('DELETE', subscriberPath, 'k-unsub');
+      const unsub2 = await call('DELETE', subscriberPath, 'k-unsub');
+      const archivePath = `${issues}/${one.id}/archive`;
+      const archive1 = await call('POST', archivePath, 'k-archive');
+      const archive2 = await call('POST', archivePath, 'k-archive');
+
+      for (const [first, second] of [
+        [archive1, archive2],
+        [delete1, delete2],
+        [unsub1, unsub2],
+      ] as const) {
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+        expect(replayed(first)).toBeNull();
+        expect(replayed(second)).toBe('true');
+      }
+    });
+  });
+
+  it('without a key a second relation delete is 404, as before', async () => {
+    await withTempDatabase(async (db) => {
+      const { t, cookie, issues, made } = await setup(db);
+      const one = await made('One');
+      const two = await made('Two');
+      const added = (await (
+        await t.post(
+          `${issues}/${one.id}/relations`,
+          { relatedIssueId: two.id, type: 'related' },
+          { cookie },
+        )
+      ).json()) as { relation: { id: string } };
+      const path = `${issues}/${one.id}/relations/${added.relation.id}`;
+
+      const first = await t.request('DELETE', path, undefined, { cookie });
+      const second = await t.request('DELETE', path, undefined, { cookie });
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(404);
+    });
+  });
+});

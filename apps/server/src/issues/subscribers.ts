@@ -7,6 +7,7 @@ import { recordIssueChange } from '../activity/record.ts';
 import type { Orm, Tx } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
+import type { IdempotencyOptions } from './idempotency.ts';
 import { type ChangeResult, changeIssueJoin } from './join-changes.ts';
 import { membersWhoCanSeeTeam } from './references.ts';
 import { invalidReferenceFailure, refuse } from './update-issue.ts';
@@ -41,41 +42,49 @@ export async function addSubscriber(
   requested: ClientActor,
   issueId: string,
   memberId: string,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<{ memberId: string }>> {
   if (!isUuid(memberId)) return refuse('invalid_input', 400);
-  return changeIssueJoin(orm, requested, issueId, needFor(requested, memberId), async (context) => {
-    const { tx, actor, access, row } = context;
-    if (!(await memberExists(tx, actor, memberId, true))) return refuse('not_found', 404);
-    const people = await membersWhoCanSeeTeam(tx, access, [memberId]);
-    if (!people.has(memberId)) return invalidReferenceFailure('memberId');
-    if (memberId !== actor.memberId && actor.role === 'guest') {
-      const shared = await tx
-        .select({ teamId: teamMember.teamId })
-        .from(teamMember)
-        .where(
-          and(
-            eq(teamMember.workspaceId, actor.workspaceId),
-            eq(teamMember.memberId, memberId),
-            inArray(teamMember.teamId, [...actor.teamIds]),
-          ),
-        );
-      if (shared.length === 0) return invalidReferenceFailure('memberId');
-    }
-    const inserted = await tx
-      .insert(issueSubscriber)
-      .values({ workspaceId: actor.workspaceId, teamId: row.teamId, issueId, memberId })
-      .onConflictDoNothing()
-      .returning({ memberId: issueSubscriber.memberId });
-    if (inserted.length > 0) {
-      await recordIssueChange(tx, actor, {
-        kind: 'subscriber',
-        issueId,
-        op: 'added',
-        data: { memberId },
-      });
-    }
-    return { value: { memberId }, changed: inserted.length > 0 };
-  });
+  return changeIssueJoin(
+    orm,
+    requested,
+    issueId,
+    needFor(requested, memberId),
+    async (context) => {
+      const { tx, actor, access, row } = context;
+      if (!(await memberExists(tx, actor, memberId, true))) return refuse('not_found', 404);
+      const people = await membersWhoCanSeeTeam(tx, access, [memberId]);
+      if (!people.has(memberId)) return invalidReferenceFailure('memberId');
+      if (memberId !== actor.memberId && actor.role === 'guest') {
+        const shared = await tx
+          .select({ teamId: teamMember.teamId })
+          .from(teamMember)
+          .where(
+            and(
+              eq(teamMember.workspaceId, actor.workspaceId),
+              eq(teamMember.memberId, memberId),
+              inArray(teamMember.teamId, [...actor.teamIds]),
+            ),
+          );
+        if (shared.length === 0) return invalidReferenceFailure('memberId');
+      }
+      const inserted = await tx
+        .insert(issueSubscriber)
+        .values({ workspaceId: actor.workspaceId, teamId: row.teamId, issueId, memberId })
+        .onConflictDoNothing()
+        .returning({ memberId: issueSubscriber.memberId });
+      if (inserted.length > 0) {
+        await recordIssueChange(tx, actor, {
+          kind: 'subscriber',
+          issueId,
+          op: 'added',
+          data: { memberId },
+        });
+      }
+      return { value: { memberId }, changed: inserted.length > 0 };
+    },
+    { key: opts.idempotencyKey, request: { op: 'subscriber.add', memberId } },
+  );
 }
 
 /** Removes a subscriber; a member who is not subscribed is a no-op. */
@@ -84,6 +93,7 @@ export async function removeSubscriber(
   requested: ClientActor,
   issueId: string,
   memberId: string,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<null>> {
   if (!isUuid(memberId)) return refuse('invalid_input', 400);
   return changeIssueJoin(
@@ -107,5 +117,6 @@ export async function removeSubscriber(
       }
       return { value: null, changed: removed.length > 0 };
     },
+    { key: opts.idempotencyKey, request: { op: 'subscriber.remove', memberId } },
   );
 }

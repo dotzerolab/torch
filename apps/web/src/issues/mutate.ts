@@ -2,16 +2,19 @@
 // rolls it back); labels have no column on the issue, so a label edit goes through the outbox and the label snapshot is
 // read again once the server has it. Either way a refusal rejects with the server's code (`mutationErrorMessage`).
 import {
+  type IssueCreateInput,
   type IssueUpdateInput,
+  issueCreateInput,
   issueLinkInput,
   issueUpdateInput,
   type RELATION_INPUT_TYPES,
 } from '@torch/shared/mutations/issue';
 import { ApiError } from '../api.ts';
-import type { SyncedIssue } from '../sync/collections.ts';
+import { awaitSynced, type SyncedIssue } from '../sync/collections.ts';
 import { enqueueWrite, type OutboxWrite } from '../sync/outbox.ts';
+import { syncRegistry } from '../sync/shapes.ts';
 import { snapshotWatch } from '../sync/snapshot-hooks.ts';
-import { recentLabelEdits } from './model/pending.ts';
+import { recentLabelEdits, settlingCreates } from './model/pending.ts';
 
 /** What `updateIssue` needs of the issues collection: an optimistic update that settles or fails. */
 export type IssuesCollection = {
@@ -226,4 +229,62 @@ export async function removeLink(
     idempotencyKey: crypto.randomUUID(),
   });
   deps.refresh(issue.workspace_id, issue.team_id, ['issueLinks']);
+}
+
+// ---- creating an issue ----
+
+export type CreateDeps = {
+  enqueue: (write: OutboxWrite) => Promise<{ txid: number }>;
+  /** Waits until the issues shape of the team has the transaction (it may also give up: the write is done either way). */
+  awaitIssues: (workspaceId: string, teamId: string, txid: number) => Promise<void>;
+  settling: { add: (write: OutboxWrite) => void; done: (idempotencyKey: string) => void };
+  newKey: () => string;
+};
+
+const createDeps: CreateDeps = {
+  enqueue: enqueueWrite,
+  awaitIssues: (workspaceId, teamId, txid) =>
+    awaitSynced(syncRegistry.get({ kind: 'issues', workspaceId, teamId }), txid),
+  settling: settlingCreates,
+  newKey: () => crypto.randomUUID(),
+};
+
+/**
+ * Makes an issue. The write is queued on the device (it survives a reload and a lost connection) and sent with its key, so
+ * a replay cannot make the issue twice; until the server numbers it the screens show it as a waiting row (`pendingCreates`).
+ * Resolves when the server has accepted it and the issues shape holds the row; rejects with the server's refusal.
+ */
+export async function createIssue(
+  workspaceId: string,
+  draft: IssueCreateInput,
+  deps: CreateDeps = createDeps,
+): Promise<{ txid: number }> {
+  // `externalRef` is for imports: a screen never sets it.
+  const { externalRef: _imported, ...input } = draft;
+  const parsed = issueCreateInput.safeParse(input);
+  if (!parsed.success) {
+    throw new ApiError(
+      400,
+      'invalid_input',
+      parsed.error.issues[0]?.message ?? 'The issue is not valid.',
+    );
+  }
+  const write: OutboxWrite = {
+    workspaceId,
+    teamId: parsed.data.teamId,
+    method: 'POST',
+    path: `/api/w/${workspaceId}/issues`,
+    body: parsed.data,
+    idempotencyKey: deps.newKey(),
+    meta: { kind: 'issue.create', teamId: parsed.data.teamId, draft: parsed.data },
+  };
+  // Listed before it is queued and until the shape has it: the issue never blinks out between "sent" and "in the list".
+  deps.settling.add(write);
+  try {
+    const { txid } = await deps.enqueue(write);
+    await deps.awaitIssues(workspaceId, parsed.data.teamId, txid);
+    return { txid };
+  } finally {
+    deps.settling.done(write.idempotencyKey);
+  }
 }

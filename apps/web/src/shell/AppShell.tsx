@@ -7,6 +7,7 @@ import { ToastProvider } from '../design/components/Toast.tsx';
 import { LocaleProvider, useT } from '../design/locale.tsx';
 import { useTheme } from '../design/theme.ts';
 import { useMediaQuery } from '../design/useMediaQuery.ts';
+import { CreateIssueHost } from '../issues/CreateIssueHost.tsx';
 import { ShortcutHelp } from '../keys/ShortcutHelp.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { navigate, useLocation } from '../navigation.ts';
@@ -119,6 +120,7 @@ function ShellFrame({
           {sidebar(() => setDrawerOpen(false))}
         </Dialog>
       ) : null}
+      <CreateIssueHost />
       <ShortcutHelp />
     </ShellContext.Provider>
   );

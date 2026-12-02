@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { DEFAULT_DISPLAY } from '@torch/shared/views';
 import { createDb } from '../../server/src/db.ts';
+import { restoreDemoIssuesNow } from './helpers/demo-layout.ts';
 import { startRename } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 import { shapesInFlight } from './helpers/shapes-in-flight.ts';
@@ -130,7 +132,55 @@ async function engIssueId(number: number): Promise<string> {
   }
 }
 
-const VIEWS: { name: string; path: string; ready: (page: Page) => Locator }[] = [
+/** A view the demo owner saved in the team ENG (urgent issues only); `restoreDemoIssuesNow` removes it. */
+async function saveUrgentView(page: Page): Promise<string> {
+  const workspaceId = process.env.E2E_DEMO_WORKSPACE_ID as string;
+  const teamId = await engTeamId();
+  const created = await page.evaluate(
+    async ({ workspaceId, teamId, display }) => {
+      const res = await fetch(`/api/w/${workspaceId}/views`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Budget view',
+          teamId,
+          filters: { priority: [1] },
+          display,
+          shared: false,
+        }),
+      });
+      return { status: res.status, view: (await res.json()) as { view: { id: string } } };
+    },
+    { workspaceId, teamId, display: DEFAULT_DISPLAY },
+  );
+  expect(created.status).toBe(201);
+  return `/teams/ENG/views/${created.view.view.id}`;
+}
+
+async function engTeamId(): Promise<string> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  try {
+    const found = await db.pool.query<{ id: string }>(
+      `select id from team where workspace_id = $1 and key = 'ENG'`,
+      [process.env.E2E_DEMO_WORKSPACE_ID],
+    );
+    return (found.rows[0] as { id: string }).id;
+  } finally {
+    await db.close();
+  }
+}
+
+type View = {
+  name: string;
+  path: string;
+  ready: (page: Page) => Locator;
+  /** Makes the view's own state before the page opens (a saved view needs a record); gives the path to open. */
+  prepare?: (page: Page) => Promise<string>;
+  /** What the person does once the view is on screen, and what shows when it is done. */
+  enter?: (page: Page) => Promise<void>;
+};
+
+const VIEWS: View[] = [
   { name: 'the list', path: '/teams/ENG', ready: (page) => page.getByTestId('issue-title-3') },
   {
     name: 'the board',
@@ -143,9 +193,49 @@ const VIEWS: { name: string; path: string; ready: (page: Page) => Locator }[] = 
     ready: (page) => page.getByTestId('issue-peek'),
   },
   {
+    name: 'the peek with the comment thread open',
+    path: '/teams/ENG?peek=ENG-3',
+    ready: (page) => page.getByTestId('issue-peek'),
+    enter: async (page) => {
+      const peek = page.getByTestId('issue-peek');
+      await expect(peek.getByTestId('comment-thread')).toBeVisible();
+      await peek.getByRole('button', { name: 'Add a comment…' }).click();
+      await expect(peek.getByRole('textbox').last()).toBeVisible();
+    },
+  },
+  {
     name: 'the issue page',
     path: '/issues/ENG-3',
     ready: (page) => page.getByRole('main').getByText('ENG issue 3').first(),
+  },
+  {
+    name: 'the list with the create dialog open',
+    path: '/teams/ENG',
+    ready: (page) => page.getByTestId('issue-title-3'),
+    enter: async (page) => {
+      await page.keyboard.press('c');
+      await expect(page.getByRole('dialog', { name: 'New issue in Engineering' })).toBeVisible();
+    },
+  },
+  {
+    name: 'the list with the bulk bar shown',
+    path: '/teams/ENG',
+    ready: (page) => page.getByTestId('issue-title-3'),
+    enter: async (page) => {
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press('j');
+        await page.keyboard.press('x');
+      }
+      await expect(page.getByRole('toolbar', { name: 'Change the selected issues' })).toContainText(
+        '3 selected',
+      );
+    },
+  },
+  {
+    name: 'a saved view',
+    path: '',
+    ready: (page) => page.getByTestId('view-bar'),
+    prepare: saveUrgentView,
   },
   {
     name: 'My Issues',
@@ -164,6 +254,8 @@ const VIEWS: { name: string; path: string; ready: (page: Page) => Locator }[] = 
   },
 ];
 
+test.afterAll(restoreDemoIssuesNow);
+
 for (const view of VIEWS) {
   test(`${view.name} keeps at most four shapes open for three seconds, and a title write is quick`, async ({
     browser,
@@ -174,8 +266,14 @@ for (const view of VIEWS) {
     const page = await context.newPage();
     const shapes = shapesInFlight(page);
 
-    await page.goto(view.path);
+    // A view that needs a record first is made in the page, so it is the same session the page opens with.
+    if (view.prepare) {
+      await page.goto('/');
+      await expect(page.getByTestId('issue-title-3')).toBeVisible();
+    }
+    await page.goto(view.prepare ? await view.prepare(page) : view.path);
     await expect(view.ready(page)).toBeVisible();
+    await view.enter?.(page);
     // The first copies of a new device are not what the view keeps open: they are done when the requests go quiet.
     await shapes.settle();
     const peak = await shapes.watch(WATCH_MS);

@@ -149,3 +149,102 @@ describe('updateIssue', () => {
     expect((error as ApiError).code).toBe('invalid_input');
   });
 });
+
+describe('createIssue', () => {
+  const TEAM = '11111111-1111-4111-8111-111111111111';
+  const draft = { teamId: TEAM, title: 'Brand new', priority: 2 };
+
+  const setup = () => {
+    const order: string[] = [];
+    const added: string[] = [];
+    const done: string[] = [];
+    return {
+      order,
+      added,
+      done,
+      deps: {
+        enqueue: vi.fn(async (write: { idempotencyKey: string }) => {
+          order.push(`enqueue:${added.length}`);
+          void write;
+          return { txid: 9 };
+        }),
+        awaitIssues: vi.fn(async () => {
+          order.push('await');
+        }),
+        settling: {
+          add: (write: { idempotencyKey: string }) => {
+            order.push('settling-add');
+            added.push(write.idempotencyKey);
+          },
+          done: (key: string) => {
+            order.push('settling-done');
+            done.push(key);
+          },
+        },
+        newKey: () => 'key-1',
+      },
+    };
+  };
+
+  it('queues a POST of the draft with a fresh key and the draft as meta, and waits for the shape', async () => {
+    const { createIssue } = await import('./mutate.ts');
+    const { deps: d, order } = setup();
+
+    const result = await createIssue('ws1', draft, d);
+
+    expect(result).toEqual({ txid: 9 });
+    expect(d.enqueue).toHaveBeenCalledWith({
+      workspaceId: 'ws1',
+      teamId: TEAM,
+      method: 'POST',
+      path: '/api/w/ws1/issues',
+      body: draft,
+      idempotencyKey: 'key-1',
+      meta: { kind: 'issue.create', teamId: TEAM, draft },
+    });
+    expect(d.awaitIssues).toHaveBeenCalledWith('ws1', TEAM, 9);
+    // The row is listed before the write is queued and taken off only once the shape has it: it never blinks out.
+    expect(order).toEqual(['settling-add', 'enqueue:1', 'await', 'settling-done']);
+  });
+
+  it('refuses an empty title before anything is queued', async () => {
+    const { createIssue } = await import('./mutate.ts');
+    const { deps: d, added } = setup();
+
+    await expect(createIssue('ws1', { teamId: TEAM, title: '   ' }, d)).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_input',
+    });
+    await expect(
+      createIssue('ws1', { teamId: TEAM, title: 'x'.repeat(256) }, d),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(d.enqueue).not.toHaveBeenCalled();
+    expect(added).toEqual([]);
+  });
+
+  it('a refused create leaves the list at once and rejects with the refusal', async () => {
+    const { createIssue } = await import('./mutate.ts');
+    const { deps: d, done } = setup();
+    d.enqueue.mockRejectedValueOnce(new WriteDropped('rejected', 422, 'invalid_reference', 'No.'));
+
+    await expect(createIssue('ws1', draft, d)).rejects.toMatchObject({ status: 422 });
+
+    expect(done).toEqual(['key-1']);
+    expect(d.awaitIssues).not.toHaveBeenCalled();
+  });
+
+  it('does not send an external reference, whatever the draft holds', async () => {
+    const { createIssue } = await import('./mutate.ts');
+    const { deps: d } = setup();
+
+    await createIssue(
+      'ws1',
+      { ...draft, externalRef: { source: 'import', id: '1' } } as typeof draft,
+      d,
+    );
+
+    const sent = d.enqueue.mock.calls[0]?.[0] as unknown as { body: Record<string, unknown> };
+    expect(sent.body.externalRef).toBeUndefined();
+  });
+});

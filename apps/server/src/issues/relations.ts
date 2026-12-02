@@ -11,6 +11,7 @@ import type { Orm } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { isUuid } from '../util/uuid.ts';
+import type { IdempotencyOptions } from './idempotency.ts';
 import { type ChangeResult, changeIssueJoin } from './join-changes.ts';
 import { visibleIssue } from './references.ts';
 import { type Failure, invalidReferenceFailure, refuse } from './update-issue.ts';
@@ -33,66 +34,74 @@ export async function addRelation(
   requested: ClientActor,
   issueId: string,
   input: IssueRelationInput,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<{ id: string; type: RelationType; issueId: string }>> {
   const parsed = issueRelationInput.safeParse(input);
   if (!parsed.success) return refuse('invalid_input', 400);
   const data = parsed.data;
   try {
-    return await changeIssueJoin(orm, requested, issueId, 'edit', async ({ tx, actor, row }) => {
-      if (data.relatedIssueId === issueId) return invalidReferenceFailure('relatedIssueId');
-      const other = await visibleIssue(tx, actor, data.relatedIssueId);
-      if (!other) return refuse('not_found', 404);
+    return await changeIssueJoin(
+      orm,
+      requested,
+      issueId,
+      'edit',
+      async ({ tx, actor, row }) => {
+        if (data.relatedIssueId === issueId) return invalidReferenceFailure('relatedIssueId');
+        const other = await visibleIssue(tx, actor, data.relatedIssueId);
+        if (!other) return refuse('not_found', 404);
 
-      const reversed = data.type === 'blocked_by';
-      const stored = data.type === 'blocked_by' ? 'blocks' : data.type;
-      const here = { id: issueId, teamId: row.teamId };
-      let [from, to] = reversed ? [other, here] : [here, other];
-      // `related` has no direction: it is stored with the lower id first, so the unique key sees both ends as one row.
-      if (stored === 'related' && from.id > to.id) [from, to] = [to, from];
-      const forward = and(
-        eq(issueRelation.issueId, from.id),
-        eq(issueRelation.relatedIssueId, to.id),
-      );
-      const backward = and(
-        eq(issueRelation.issueId, to.id),
-        eq(issueRelation.relatedIssueId, from.id),
-      );
-      const [existing] = await tx
-        .select({ id: issueRelation.id })
-        .from(issueRelation)
-        .where(
-          and(
-            eq(issueRelation.workspaceId, actor.workspaceId),
-            eq(issueRelation.type, stored),
-            SYMMETRIC.has(stored) ? or(forward, backward) : forward,
-          ),
+        const reversed = data.type === 'blocked_by';
+        const stored = data.type === 'blocked_by' ? 'blocks' : data.type;
+        const here = { id: issueId, teamId: row.teamId };
+        let [from, to] = reversed ? [other, here] : [here, other];
+        // `related` has no direction: it is stored with the lower id first, so the unique key sees both ends as one row.
+        if (stored === 'related' && from.id > to.id) [from, to] = [to, from];
+        const forward = and(
+          eq(issueRelation.issueId, from.id),
+          eq(issueRelation.relatedIssueId, to.id),
         );
-      if (existing) return refuse('relation_exists', 409);
+        const backward = and(
+          eq(issueRelation.issueId, to.id),
+          eq(issueRelation.relatedIssueId, from.id),
+        );
+        const [existing] = await tx
+          .select({ id: issueRelation.id })
+          .from(issueRelation)
+          .where(
+            and(
+              eq(issueRelation.workspaceId, actor.workspaceId),
+              eq(issueRelation.type, stored),
+              SYMMETRIC.has(stored) ? or(forward, backward) : forward,
+            ),
+          );
+        if (existing) return refuse('relation_exists', 409);
 
-      const [created] = await tx
-        .insert(issueRelation)
-        .values({
-          workspaceId: actor.workspaceId,
-          teamId: from.teamId,
-          issueId: from.id,
-          relatedTeamId: to.teamId,
-          relatedIssueId: to.id,
-          type: stored,
-          createdBy: actor.memberId,
-        })
-        .returning({ id: issueRelation.id });
-      if (!created) throw new Error('relation insert returned no row');
-      await recordIssueChange(tx, actor, {
-        kind: 'relation',
-        issueId,
-        op: 'added',
-        data: { relationId: created.id, type: data.type, relatedIssueId: data.relatedIssueId },
-      });
-      return {
-        value: { id: created.id, type: data.type, issueId: data.relatedIssueId },
-        changed: true,
-      };
-    });
+        const [created] = await tx
+          .insert(issueRelation)
+          .values({
+            workspaceId: actor.workspaceId,
+            teamId: from.teamId,
+            issueId: from.id,
+            relatedTeamId: to.teamId,
+            relatedIssueId: to.id,
+            type: stored,
+            createdBy: actor.memberId,
+          })
+          .returning({ id: issueRelation.id });
+        if (!created) throw new Error('relation insert returned no row');
+        await recordIssueChange(tx, actor, {
+          kind: 'relation',
+          issueId,
+          op: 'added',
+          data: { relationId: created.id, type: data.type, relatedIssueId: data.relatedIssueId },
+        });
+        return {
+          value: { id: created.id, type: data.type, issueId: data.relatedIssueId },
+          changed: true,
+        };
+      },
+      { key: opts.idempotencyKey, request: { op: 'relation.add', ...data } },
+    );
   } catch (error) {
     // Two identical requests raced past the check above: the unique key lets one of them in.
     if (
@@ -110,35 +119,43 @@ export async function removeRelation(
   requested: ClientActor,
   issueId: string,
   relationId: string,
+  opts: IdempotencyOptions = {},
 ): Promise<ChangeResult<null>> {
   if (!isUuid(relationId)) return refuse('not_found', 404);
-  return changeIssueJoin(orm, requested, issueId, 'edit', async ({ tx, actor }) => {
-    const [found] = await tx
-      .select()
-      .from(issueRelation)
-      .where(
-        and(
-          eq(issueRelation.workspaceId, actor.workspaceId),
-          eq(issueRelation.id, relationId),
-          or(eq(issueRelation.issueId, issueId), eq(issueRelation.relatedIssueId, issueId)),
-        ),
-      )
-      .for('update');
-    if (!found) return refuse('not_found', 404);
-    await tx.delete(issueRelation).where(eq(issueRelation.id, relationId));
-    const outgoing = found.issueId === issueId;
-    await recordIssueChange(tx, actor, {
-      kind: 'relation',
-      issueId,
-      op: 'removed',
-      data: {
-        relationId,
-        type: outgoing || found.type !== 'blocks' ? found.type : 'blocked_by',
-        relatedIssueId: outgoing ? found.relatedIssueId : found.issueId,
-      },
-    });
-    return { value: null, changed: true };
-  });
+  return changeIssueJoin(
+    orm,
+    requested,
+    issueId,
+    'edit',
+    async ({ tx, actor }) => {
+      const [found] = await tx
+        .select()
+        .from(issueRelation)
+        .where(
+          and(
+            eq(issueRelation.workspaceId, actor.workspaceId),
+            eq(issueRelation.id, relationId),
+            or(eq(issueRelation.issueId, issueId), eq(issueRelation.relatedIssueId, issueId)),
+          ),
+        )
+        .for('update');
+      if (!found) return refuse('not_found', 404);
+      await tx.delete(issueRelation).where(eq(issueRelation.id, relationId));
+      const outgoing = found.issueId === issueId;
+      await recordIssueChange(tx, actor, {
+        kind: 'relation',
+        issueId,
+        op: 'removed',
+        data: {
+          relationId,
+          type: outgoing || found.type !== 'blocks' ? found.type : 'blocked_by',
+          relatedIssueId: outgoing ? found.relatedIssueId : found.issueId,
+        },
+      });
+      return { value: null, changed: true };
+    },
+    { key: opts.idempotencyKey, request: { op: 'relation.remove', relationId } },
+  );
 }
 
 /** The relations of an issue the actor can see; the other end's identifier and title only where its team is visible. */

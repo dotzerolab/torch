@@ -1,4 +1,5 @@
 // The sub-issues of an issue (rows of the team's loaded issues whose parent it is), how far they are, and the parent.
+import { Button } from '../design/components/Button.tsx';
 import { useT } from '../design/locale.tsx';
 import { navigate } from '../navigation.ts';
 import type { TeamData } from './data.ts';
@@ -12,14 +13,17 @@ export function SubIssues({
   subIssues,
   done,
   data,
+  onAdd,
 }: {
   parent: IssueRow | undefined;
   subIssues: IssueRow[];
   done: number;
   data: Pick<TeamData, 'statesById'>;
+  /** Opens the new-issue dialog with this issue as its parent; absent where nothing can be added (archived, waiting). */
+  onAdd?: () => void;
 }) {
   const t = useT();
-  if (!parent && subIssues.length === 0) return null;
+  if (!parent && subIssues.length === 0 && !onAdd) return null;
   const link = (row: IssueRow) => (
     <button type="button" className="issue-link" onClick={() => open(row)}>
       <span className="issue-row__id">{row.identifier}</span> {row.issue.title}
@@ -54,6 +58,11 @@ export function SubIssues({
             ))}
           </ul>
         </>
+      ) : null}
+      {onAdd ? (
+        <Button size="sm" variant="ghost" onClick={onAdd}>
+          {t('issue.subIssues.add')}
+        </Button>
       ) : null}
     </section>
   );

@@ -6,6 +6,7 @@ import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
 import { useT } from '../design/locale.tsx';
 import type { ResolvedTheme } from '../design/theme.ts';
+import { SavedViews } from '../issues/SavedViews.tsx';
 import { navigate, usePathname } from '../navigation.ts';
 import { parseRoute } from '../routes.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
@@ -121,6 +122,14 @@ export function Sidebar({
                 </span>
                 {team.name}
               </a>
+              {team.key === activeTeamKey ? (
+                <SavedViews
+                  workspaceId={workspace.id}
+                  team={team}
+                  activeViewId={route.name === 'teamView' ? route.viewId : null}
+                  onNavigate={onNavigate}
+                />
+              ) : null}
             </li>
           );
         })}

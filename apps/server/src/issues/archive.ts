@@ -7,6 +7,7 @@ import type { Orm } from '../db.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
+import { hashRequest, type IdempotencyOptions, idempotentChange } from './idempotency.ts';
 import { lockEditableIssue, refuse, type UpdateIssueResult } from './update-issue.ts';
 
 async function setArchived(
@@ -14,31 +15,53 @@ async function setArchived(
   requested: ClientActor,
   issueId: string,
   archive: boolean,
+  opts: IdempotencyOptions,
 ): Promise<UpdateIssueResult> {
   if (!isUuid(issueId)) return refuse('not_found', 404);
-  return orm.transaction(async (tx) => {
-    const locked = await lockEditableIssue(tx, requested, issueId);
-    if (!locked.ok) return locked.refusal;
-    const { row, actor } = locked;
-    if ((row.archivedAt !== null) === archive)
-      return { ok: true as const, txid: await currentTxid(tx) };
+  return idempotentChange(
+    orm,
+    requested,
+    opts,
+    hashRequest({ op: archive ? 'issue.archive' : 'issue.unarchive', issueId }),
+    async (tx) => {
+      const locked = await lockEditableIssue(tx, requested, issueId);
+      return locked.ok ? null : locked.refusal;
+    },
+    async (tx) => {
+      const locked = await lockEditableIssue(tx, requested, issueId);
+      if (!locked.ok) return locked.refusal;
+      const { row, actor } = locked;
+      if ((row.archivedAt !== null) === archive)
+        return { ok: true as const, txid: await currentTxid(tx) };
 
-    const [after] = await tx
-      .update(issue)
-      .set({
-        archivedAt: archive ? sql`clock_timestamp()` : null,
-        updatedAt: sql`clock_timestamp()`,
-      })
-      .where(and(eq(issue.id, issueId), eq(issue.workspaceId, actor.workspaceId)))
-      .returning();
-    if (!after) throw new Error('issue update returned no row');
-    await recordIssueChange(tx, actor, { kind: archive ? 'archived' : 'unarchived', issue: after });
-    return { ok: true as const, txid: await currentTxid(tx) };
-  });
+      const [after] = await tx
+        .update(issue)
+        .set({
+          archivedAt: archive ? sql`clock_timestamp()` : null,
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(and(eq(issue.id, issueId), eq(issue.workspaceId, actor.workspaceId)))
+        .returning();
+      if (!after) throw new Error('issue update returned no row');
+      await recordIssueChange(tx, actor, {
+        kind: archive ? 'archived' : 'unarchived',
+        issue: after,
+      });
+      return { ok: true as const, txid: await currentTxid(tx) };
+    },
+  );
 }
 
-export const archiveIssue = (orm: Orm, actor: ClientActor, issueId: string) =>
-  setArchived(orm, actor, issueId, true);
+export const archiveIssue = (
+  orm: Orm,
+  actor: ClientActor,
+  issueId: string,
+  opts: IdempotencyOptions = {},
+) => setArchived(orm, actor, issueId, true, opts);
 
-export const unarchiveIssue = (orm: Orm, actor: ClientActor, issueId: string) =>
-  setArchived(orm, actor, issueId, false);
+export const unarchiveIssue = (
+  orm: Orm,
+  actor: ClientActor,
+  issueId: string,
+  opts: IdempotencyOptions = {},
+) => setArchived(orm, actor, issueId, false, opts);

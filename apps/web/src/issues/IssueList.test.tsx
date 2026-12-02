@@ -2,12 +2,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_DISPLAY, type ViewDisplay } from '@torch/shared/views';
+import type { ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../design/locale.tsx';
 import type { SyncedIssue, SyncedWorkflowState } from '../sync/collections.ts';
 import type { TeamData } from './data.ts';
 import { IssueList } from './IssueList.tsx';
-import { buildSections, type IssueRow } from './model/engine.ts';
+import { buildSections, type IssueRow, type Section } from './model/engine.ts';
 import { SelectionProvider, useSelection } from './SelectionContext.tsx';
 
 const STATES: SyncedWorkflowState[] = [
@@ -83,6 +84,9 @@ function Harness({
   peekOpen?: boolean;
   onClosePeek?: () => void;
   onRename?: (row: IssueRow, title: string) => void;
+  onUpdate?: (row: IssueRow, patch: unknown) => void;
+  onDropIssue?: (row: IssueRow, patch: unknown) => void;
+  renderHeaderAction?: (section: Section) => ReactNode;
   revealId?: string;
 }) {
   const sections = buildSections(rows, {}, display, ctx);
@@ -103,7 +107,9 @@ function Harness({
           peekOpen={props.peekOpen}
           onClosePeek={props.onClosePeek}
           onRename={props.onRename ?? (() => {})}
-          onUpdate={() => {}}
+          onUpdate={props.onUpdate ?? (() => {})}
+          renderHeaderAction={props.renderHeaderAction}
+          onDropIssue={props.onDropIssue}
           revealId={props.revealId}
         />
       </SelectionProvider>
@@ -299,6 +305,104 @@ describe('IssueList', () => {
     const pending = screen.getByTestId('issue-tmp');
     expect(within(pending).getByText('ENG-…')).toBeInTheDocument();
     expect(pending).toHaveAttribute('data-pending', 'true');
+  });
+
+  describe('a row that waits for the server', () => {
+    const waiting = () => [row(1), row(2), row(0, { number: 0, id: 'tmp', title: 'Queued' }, true)];
+    const flat = { ...DEFAULT_DISPLAY, group: 'none' as const };
+
+    it('says it is waiting to sync, on the row', () => {
+      render(<Harness rows={waiting()} display={flat} />);
+
+      expect(
+        within(screen.getByTestId('issue-tmp')).getByTitle('Waiting to sync'),
+      ).toBeInTheDocument();
+    });
+
+    it('cannot be renamed, by key or by double click', async () => {
+      const onRename = vi.fn();
+      render(<Harness rows={waiting()} display={flat} onRename={onRename} />);
+
+      await userEvent.dblClick(screen.getByTestId('issue-title-tmp'));
+      expect(screen.queryByTestId('issue-title-input-tmp')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByTestId('issue-tmp'));
+      await userEvent.keyboard('{F2}');
+
+      expect(screen.queryByTestId('issue-title-input-tmp')).not.toBeInTheDocument();
+      expect(onRename).not.toHaveBeenCalled();
+    });
+
+    it('opens no picker, from a click or from a key', async () => {
+      render(<Harness rows={waiting()} display={flat} />);
+
+      await userEvent.click(
+        within(screen.getByTestId('issue-tmp')).getByRole('button', { name: /Priority/ }),
+      );
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByTestId('issue-tmp'));
+      await userEvent.keyboard('p');
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+  });
+
+  it('draws what the screen puts in the header of a section, and nothing when it puts nothing', () => {
+    render(
+      <Harness
+        rows={many(3)}
+        renderHeaderAction={(section) => <button type="button">Add to {section.id}</button>}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Add to s1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to s2' })).toBeInTheDocument();
+  });
+
+  describe('moving by dragging', () => {
+    const waiting = () => [row(1), row(2), row(0, { number: 0, id: 'tmp', title: 'Queued' }, true)];
+    const flat = { ...DEFAULT_DISPLAY, group: 'none' as const };
+
+    it('every row has a handle named after it, once the screen takes drops', () => {
+      render(<Harness rows={many(3)} display={flat} onDropIssue={() => {}} />);
+
+      expect(screen.getByRole('button', { name: 'Move ENG-1' })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Move ENG-/ })).toHaveLength(3);
+    });
+
+    it('without a drop handler there is no handle', () => {
+      render(<Harness rows={many(3)} display={flat} />);
+
+      expect(screen.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+    });
+
+    it('a row that waits for the server has no handle: it cannot be moved yet', () => {
+      render(<Harness rows={waiting()} display={flat} onDropIssue={() => {}} />);
+
+      const queued = screen.getByTestId('issue-tmp');
+      expect(within(queued).queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Move ENG-/ })).toHaveLength(2);
+    });
+
+    it('only the handle of the current row is a tab stop', () => {
+      render(<Harness rows={many(3)} display={flat} onDropIssue={() => {}} />);
+
+      const stops = screen
+        .getAllByRole('button', { name: /^Move ENG-/ })
+        .filter((handle) => handle.tabIndex === 0);
+      expect(stops).toHaveLength(1);
+      expect(stops[0]).toHaveAccessibleName('Move ENG-1');
+    });
+
+    it('with another order than manual the handle says why a row cannot be put in order', () => {
+      render(
+        <Harness rows={many(3)} display={{ ...flat, order: 'priority' }} onDropIssue={() => {}} />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Move ENG-1' })).toHaveAttribute(
+        'title',
+        expect.stringContaining('manual order'),
+      );
+    });
   });
 
   it('shows the properties the display asks for, and only those', () => {

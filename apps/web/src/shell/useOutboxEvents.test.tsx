@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../design/locale.tsx';
+import { createDialog } from '../issues/create-store.ts';
 
 const box = vi.hoisted(() => ({
   resume: vi.fn(async () => {}),
@@ -61,5 +62,43 @@ describe('useOutboxEvents', () => {
     expect(show).toHaveBeenCalledTimes(1);
     box.listener?.({}, { kind: 'rejected', code: 'invalid', message: 'dev text' }, true);
     expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a refused create', () => {
+    const draft = { teamId: 't1', title: 'Offline A', priority: 2 };
+    const create = {
+      workspaceId: 'w1',
+      method: 'POST',
+      path: '/api/w/w1/issues',
+      idempotencyKey: 'k1',
+      meta: { kind: 'issue.create', teamId: 't1', draft },
+    };
+
+    it('is told with the title and the reason, even when a screen waited on it, and "Edit again" reopens the draft', () => {
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+
+      box.listener?.(create, { kind: 'rejected', code: 'invalid_reference', message: 'x' }, true);
+
+      expect(show).toHaveBeenCalledTimes(1);
+      const toast = show.mock.calls[0]?.[0];
+      expect(toast).toMatchObject({ tone: 'error', actionLabel: 'Edit again' });
+      expect(toast.message).toContain('Offline A');
+      toast.onAction();
+      expect(createDialog.get()?.defaults).toEqual({
+        title: 'Offline A',
+        priority: 2,
+        teamId: 't1',
+      });
+      createDialog.close();
+    });
+
+    it('a create lost with its team is told without "Edit again": there is no team to edit it in', () => {
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+
+      box.listener?.(create, { kind: 'lost-access', code: 'not_found', message: 'x' }, false);
+
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(show.mock.calls[0]?.[0].actionLabel).toBeUndefined();
+    });
   });
 });

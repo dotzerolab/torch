@@ -23,6 +23,7 @@ import { type ClientActor, loadClientActor } from '../permissions/load-actor.ts'
 import { createWorkspaceFixture, type WorkspaceFixture } from '../test/fixtures.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createIssue } from './create-issue.ts';
+import { hashRequest } from './idempotency.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -285,6 +286,22 @@ describe.skipIf(!databaseUrl)('createIssue', () => {
     // The next create without a key takes number 2: the replay consumed none.
     const next = await ok(createIssue(db.orm, actor, { teamId: t.team.id, title: 'Next' }));
     expect(next.body.issue.number).toBe(2);
+  });
+
+  it('the stored key names the operation, like every other write', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const t = await freshTeam(db, f, 'OPT');
+    const actor = await actorOf(db, f, 'member');
+    const input = { teamId: t.team.id, title: 'Tagged' };
+
+    await ok(createIssue(db.orm, actor, input, { idempotencyKey: 'key-op' }));
+
+    const [stored] = await db.orm
+      .select()
+      .from(idempotencyKey)
+      .where(eq(idempotencyKey.workspaceId, f.workspaceId));
+    expect(stored?.requestHash).toBe(hashRequest({ op: 'issue.create', ...input }));
   });
 
   it('a replay passes the current visibility check and keeps no copy of the description', async () => {
