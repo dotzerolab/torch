@@ -271,6 +271,8 @@ export function createOutbox(options: OutboxOptions) {
   const draining = new Set<string>();
   // Writes that ended (sent or dropped) and whose record is not deleted yet: reading the store must not bring them back.
   const over = new Set<string>();
+  // Workspaces whose queue this tab wiped (sign-out): its database is deleted next, and a read would create it again.
+  const wiped = new Set<string>();
   // Owners whose lock is awaited: when it is free the owner is gone and its records are adopted.
   const watching = new Set<string>();
   const channels = new Map<string, BroadcastChannel>();
@@ -367,6 +369,8 @@ export function createOutbox(options: OutboxOptions) {
    */
   function reconcile(workspaceId: string, adoptUnknown = false): Promise<void> {
     return afterSaves(workspaceId, async () => {
+      // A tab that let go of the device (closed) or wiped it must not open the database again: that creates it.
+      if (closed || wiped.has(workspaceId)) return;
       const records = await storage.load(workspaceId).catch(() => null);
       if (!records) return;
       // A browser without Web Locks cannot say which tabs are open: the records found when the page opens are adopted (as
@@ -597,6 +601,7 @@ export function createOutbox(options: OutboxOptions) {
 
   /** Forgets every queued write of the workspace, for good (sign-out, after the person agreed). */
   async function wipe(workspaceId: string) {
+    wiped.add(workspaceId);
     queues.set(workspaceId, []);
     foreign.set(workspaceId, []);
     hydrating.set(workspaceId, Promise.resolve());

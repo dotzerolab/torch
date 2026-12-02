@@ -115,6 +115,11 @@ for (const signingOutTab of ['leader', 'follower'] as const) {
     const mine = (name: string) => name.startsWith(`ws-${workspaceId()}-`);
     expect(after.opfs.filter(mine)).toEqual([]);
     expect(after.indexedDb.filter(mine)).toEqual([]);
+    // Nothing may come back: a tab that kept listening opened the outbox database again a moment after it was deleted.
+    await out.waitForTimeout(1000);
+    const later = await storageNames(out);
+    expect(later.opfs.filter(mine)).toEqual([]);
+    expect(later.indexedDb.filter(mine)).toEqual([]);
     await closeContext(context);
   });
 }

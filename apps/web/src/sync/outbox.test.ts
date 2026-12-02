@@ -11,7 +11,7 @@ import {
   WriteDropped,
 } from './outbox.ts';
 import { LOCAL_SCHEMA_VERSION } from './persistence.ts';
-import { runSignOut } from './sign-out.ts';
+import { letGoOfDevice, runSignOut } from './sign-out.ts';
 import type { TabPlatform } from './tabs.ts';
 
 /** The tests that are not about several tabs run on a browser without Web Locks and channels. */
@@ -373,6 +373,97 @@ describe('outbox', () => {
 });
 
 describe('sign-out', () => {
+  /** The tabs of one browser: a message posted on a channel reaches the open channels of the other tabs. */
+  function tabsHub() {
+    const open = new Set<{ onmessage: ((event: { data: unknown }) => void) | null }>();
+    return (_name: string) => {
+      const channel = {
+        onmessage: null as ((event: { data: unknown }) => void) | null,
+        postMessage(data: unknown) {
+          for (const other of [...open]) if (other !== channel) other.onmessage?.({ data });
+        },
+        close() {
+          open.delete(channel);
+        },
+      };
+      open.add(channel);
+      return channel as unknown as BroadcastChannel;
+    };
+  }
+
+  /** A device whose outbox database can be deleted, and that notes which tab reads it again after that (an open creates it). */
+  function deletableDevice() {
+    const base = memoryStorage();
+    const state = { deleted: false, recreatedBy: [] as string[] };
+    const storageOf = (tab: string): OutboxStorage => ({
+      ...base,
+      load: async (id) => {
+        // The read of a tab that heard the message is on its way: it opens the database a moment later.
+        await flush();
+        await flush();
+        if (state.deleted) state.recreatedBy.push(tab);
+        return base.load(id);
+      },
+    });
+    return { storageOf, state };
+  }
+
+  it('a tab that let go of the device does not open the outbox database again after the wipe deleted it', async () => {
+    const { storageOf, state } = deletableDevice();
+    const channel = tabsHub();
+    const platform: TabPlatform = { locks: undefined, channel };
+    const signingOut = createOutbox({ storage: storageOf('signing-out'), platform });
+    const other = createOutbox({ storage: storageOf('other'), platform });
+    await signingOut.resume(WS);
+    await other.resume(WS);
+
+    // The other tab answers the first message of the sign-out, then the signing tab wipes and deletes.
+    await letGoOfDevice({
+      markSigningOut: () => {},
+      closeStores: async () => {},
+      closeOutbox: () => other.close(),
+    });
+    await runSignOut({
+      workspaceIds: [WS],
+      pendingCount: async () => 0,
+      confirm: async () => true,
+      logout: async () => {},
+      wipeWorkspace: async (id) => {
+        await signingOut.wipe(id);
+        state.deleted = true;
+      },
+      navigate: () => {},
+    });
+    await flush();
+    await flush();
+    await flush();
+    expect(state.recreatedBy).toEqual([]);
+  });
+
+  it('the tab that signed out does not read the device again either once it wiped', async () => {
+    const { storageOf, state } = deletableDevice();
+    const channel = tabsHub();
+    const platform: TabPlatform = { locks: undefined, channel };
+    const offline = network();
+    const signingOut = createOutbox({ storage: storageOf('signing-out'), platform });
+    const other = createOutbox({
+      storage: storageOf('other'),
+      platform,
+      send: offline.send,
+      sleep: offline.sleep,
+    });
+    await signingOut.resume(WS);
+    await other.resume(WS);
+    await signingOut.wipe(WS);
+    state.deleted = true;
+    // Another tab that is still open queues a write: the signed-out tab hears it.
+    void other.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    await flush();
+    await flush();
+    expect(state.recreatedBy).not.toContain('signing-out');
+  });
+
   const deps = (pending: number, confirm: (n: number) => Promise<boolean>) => {
     const calls: string[] = [];
     return {

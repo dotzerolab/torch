@@ -3,7 +3,7 @@
 // person is told how many first and may stay signed in.
 import { signOut as endSession } from '../auth/useSession.ts';
 import { outbox } from './outbox.ts';
-import { wipeWorkspaceStore } from './persistence.ts';
+import { closeAllStores, wipeWorkspaceStore } from './persistence.ts';
 import { markSigningOut } from './signing-out.ts';
 import { announceSignedOut, announceSignOut } from './tabs.ts';
 
@@ -23,6 +23,31 @@ export type SignOutDeps = {
   /** Tells the other tabs the sign-out is over: they leave too. */
   announceDone?: () => void;
 };
+
+/** What a tab that did not sign out lets go of when another tab does (the first thing it answers). */
+export type LetGoDeps = {
+  markSigningOut: () => void;
+  closeStores: () => Promise<void>;
+  /** The outbox keeps reading the device when another tab says its queue changed: after the delete that would create the database again. */
+  closeOutbox: () => void;
+};
+
+/**
+ * Another tab of this browser signs out: this tab closes its device store and its outbox (the files cannot be removed
+ * under them, and an outbox that is still listening would open its database again once it was deleted). A shape answering
+ * 401 must not send the tab away before the wipe is done.
+ */
+export async function letGoOfDevice(
+  deps: LetGoDeps = {
+    markSigningOut,
+    closeStores: closeAllStores,
+    closeOutbox: () => outbox.close(),
+  },
+): Promise<void> {
+  deps.markSigningOut();
+  deps.closeOutbox();
+  await deps.closeStores();
+}
 
 export async function runSignOut(deps: SignOutDeps): Promise<'signed-out' | 'cancelled'> {
   const counts = await Promise.all(deps.workspaceIds.map((id) => deps.pendingCount(id)));
