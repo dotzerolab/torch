@@ -109,4 +109,38 @@ describe('useViewState', () => {
     act(() => result.current.setFilter({ priority: [1] }));
     expect(window.location.search).toBe('?tab=created&priority=1');
   });
+
+  describe('for a saved view (remember: false)', () => {
+    it('ignores what this device used last, and writes nothing to it', () => {
+      const first = renderHook(() => useViewState('t1'));
+      act(() => first.result.current.setDisplay({ ...DEFAULT_DISPLAY, group: 'assignee' }));
+      first.unmount();
+      window.history.replaceState({}, '', '/teams/ENG/views/v1');
+
+      const { result } = renderHook(() => useViewState('t1', DEFAULT_DISPLAY, { remember: false }));
+      expect(result.current.display).toEqual(DEFAULT_DISPLAY);
+      act(() => result.current.setDisplay({ ...DEFAULT_DISPLAY, layout: 'board' }));
+
+      expect(window.location.search).toBe('?layout=board');
+      expect(JSON.parse(window.localStorage.getItem('view-display:t1') ?? '{}').layout).not.toBe(
+        'board',
+      );
+    });
+
+    it('apply puts a filter and the display options in the address together', () => {
+      window.history.replaceState({}, '', '/teams/ENG/views/v1');
+      const { result } = renderHook(() => useViewState('t1', DEFAULT_DISPLAY, { remember: false }));
+
+      act(() =>
+        result.current.apply(
+          { priority: [1] },
+          { ...DEFAULT_DISPLAY, layout: 'board', group: 'priority' },
+        ),
+      );
+
+      expect(result.current.filter).toEqual({ priority: [1] });
+      expect(result.current.display).toMatchObject({ layout: 'board', group: 'priority' });
+      expect(window.location.pathname).toBe('/teams/ENG/views/v1');
+    });
+  });
 });

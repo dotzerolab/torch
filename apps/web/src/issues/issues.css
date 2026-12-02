@@ -895,3 +895,63 @@ button.issue-panel__description,
 .bulk-bar__spacer {
   flex: 1;
 }
+
+/* ---- saved views ---- */
+.sidebar__views {
+  margin: 0;
+  padding: 0 0 0 var(--space-5);
+  list-style: none;
+}
+.sidebar__item--view {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.sidebar__view-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.view-bar__name {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.view-bar__modified {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.view-bar__spacer {
+  flex: 1;
+}
+.save-view {
+  display: grid;
+  gap: var(--space-3);
+}
+.save-view__field {
+  display: grid;
+  gap: var(--space-1);
+}
+.save-view__share {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.save-view__share small {
+  display: block;
+  color: var(--fg-subtle);
+}

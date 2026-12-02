@@ -9,6 +9,7 @@ import type {
   WorkflowStateUpdateInput,
 } from '@torch/shared/mutations/workflow';
 import type { Role } from '@torch/shared/permissions';
+import type { SavedViewDto, SavedViewInput, SavedViewUpdateInput } from '@torch/shared/views';
 import { apiFetch } from '../api.ts';
 
 /** A row of `GET /members` (owners and admins only): the synced profile plus the email. */
@@ -137,6 +138,16 @@ export const adminApi = {
       `${base(ws)}/labels/${labelId}/archive`,
       send('POST'),
     ),
+
+  // Saved views of the issue screens: read over REST (not synced), online writes.
+  views: (ws: string, teamId: string) =>
+    apiFetch<{ views: SavedViewDto[] }>(`${base(ws)}/views?teamId=${encodeURIComponent(teamId)}`),
+  createView: (ws: string, input: SavedViewInput) =>
+    apiFetch<{ view: SavedViewDto }>(`${base(ws)}/views`, send('POST', input)),
+  updateView: (ws: string, viewId: string, patch: SavedViewUpdateInput) =>
+    apiFetch<{ view: SavedViewDto }>(`${base(ws)}/views/${viewId}`, send('PATCH', patch)),
+  deleteView: (ws: string, viewId: string) =>
+    apiFetch<{ id: string }>(`${base(ws)}/views/${viewId}`, send('DELETE')),
 
   // The two calls of the invitation page: the link holder is not signed in, so no workspace in the path.
   previewInvite: (token: string) =>

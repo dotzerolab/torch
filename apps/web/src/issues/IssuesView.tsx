@@ -37,6 +37,8 @@ export function IssuesView({
   aside,
   peekOpen,
   renderHeaderAction,
+  header,
+  toolbarExtra,
   onBulkUpdate,
   onBulkArchive,
   onOpen,
@@ -66,6 +68,10 @@ export function IssuesView({
   peekOpen?: boolean;
   /** The "+" of a section or column (an issue added to that group). */
   renderHeaderAction?: (section: Section) => ReactNode;
+  /** What comes above the toolbar (the line of a saved view). */
+  header?: ReactNode;
+  /** What the toolbar holds after the display options ("Save view"). */
+  toolbarExtra?: ReactNode;
   /** One change to every selected issue: both reject with the server's refusal. Without them there is no bulk bar. */
   onBulkUpdate?: BulkHandlers['onUpdate'];
   onBulkArchive?: BulkHandlers['onArchive'];
@@ -137,9 +143,11 @@ export function IssuesView({
   return (
     <SelectionProvider>
       <section className="issues" aria-label={teamName}>
+        {header}
         <div className="issues__toolbar">
           <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
           <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
+          {toolbarExtra}
         </div>
         {filtering ? (
           <p className="issues__count" data-testid="issue-total">
