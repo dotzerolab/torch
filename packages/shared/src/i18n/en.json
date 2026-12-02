@@ -572,5 +572,12 @@
   "issues.quickAdd.placeholder": "Issue title, Enter to add",
   "issues.pendingHint": "Waiting to sync",
   "shortcuts.issues.create": "Create issue",
-  "issue.subIssues.add": "Add sub-issue"
+  "issue.subIssues.add": "Add sub-issue",
+  "bulk.label": "Change the selected issues",
+  "bulk.selected": "{count} selected",
+  "bulk.archive": "Archive",
+  "bulk.clear": "Clear selection",
+  "bulk.tooMany": "Select at most {max} issues to change them together.",
+  "bulk.result": "Changed {ok} of {total}",
+  "bulk.showRefused": "Show refused"
 }

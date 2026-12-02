@@ -2,6 +2,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../design/components/Toast.tsx';
 import { LocaleProvider } from '../design/locale.tsx';
 import type { SyncedTeam } from '../sync/collections.ts';
 import type { IssueRow } from './model/engine.ts';
@@ -56,7 +57,9 @@ const ROWS = [
 function Screen() {
   return (
     <LocaleProvider locale="en">
-      <MyIssuesScreen workspaceId="w" memberId="me" teams={TEAMS} />
+      <ToastProvider>
+        <MyIssuesScreen workspaceId="w" memberId="me" teams={TEAMS} />
+      </ToastProvider>
     </LocaleProvider>
   );
 }

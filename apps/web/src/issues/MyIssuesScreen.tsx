@@ -14,7 +14,7 @@ import { IssuesView } from './IssuesView.tsx';
 import { localDay } from './model/day.ts';
 import type { IssueRow } from './model/engine.ts';
 import { MY_ISSUES_DISPLAY, MY_TABS, rowsOfTab, tabOf, withTab } from './model/my-issues.ts';
-import { updateIssue } from './mutate.ts';
+import { setArchived, updateIssue } from './mutate.ts';
 import { useMyIssues } from './useMyIssues.ts';
 import { useViewState } from './useViewState.ts';
 
@@ -49,6 +49,15 @@ export function MyIssuesScreen({
     [mine, locale],
   );
   const rename = useCallback((row: IssueRow, title: string) => update(row, { title }), [update]);
+  // The bulk bar changes the selected issues one write each and counts the answers itself.
+  const bulkUpdate = useCallback(
+    (row: IssueRow, patch: IssueUpdateInput) => updateIssue(mine, row.issue, patch),
+    [mine],
+  );
+  const bulkArchive = useCallback(
+    (row: IssueRow, archived: boolean) => setArchived(row.issue, archived),
+    [],
+  );
   // A queued issue has no number to open yet.
   const open = useCallback((row: IssueRow) => {
     if (row.identifier) navigate(`/issues/${row.identifier}`);
@@ -96,6 +105,8 @@ export function MyIssuesScreen({
         onOpen={open}
         onRename={rename}
         onUpdate={update}
+        onBulkUpdate={bulkUpdate}
+        onBulkArchive={bulkArchive}
       />
     </div>
   );

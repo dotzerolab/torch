@@ -17,7 +17,7 @@ import { MyIssuesScreen } from './MyIssuesScreen.tsx';
 import { localDay } from './model/day.ts';
 import type { IssueRow, Section } from './model/engine.ts';
 import { quickAddDefaults } from './model/quick-add.ts';
-import { createIssue, updateIssue } from './mutate.ts';
+import { createIssue, setArchived, updateIssue } from './mutate.ts';
 import { QuickAdd } from './QuickAdd.tsx';
 import { sectionTitle } from './sections.ts';
 import { useViewState } from './useViewState.ts';
@@ -53,6 +53,15 @@ function TeamIssues({
     [issues, locale],
   );
   const rename = useCallback((row: IssueRow, title: string) => update(row, { title }), [update]);
+  // The bulk bar changes the selected issues one write each and counts the answers itself.
+  const bulkUpdate = useCallback(
+    (row: IssueRow, patch: IssueUpdateInput) => updateIssue(issues, row.issue, patch),
+    [issues],
+  );
+  const bulkArchive = useCallback(
+    (row: IssueRow, archived: boolean) => setArchived(row.issue, archived),
+    [],
+  );
   const { pathname, search } = useLocation();
   const peeked = new URLSearchParams(search).get('peek');
   const peek = useCallback(
@@ -126,6 +135,8 @@ function TeamIssues({
       }
       onRename={rename}
       onUpdate={update}
+      onBulkUpdate={bulkUpdate}
+      onBulkArchive={bulkArchive}
     />
   );
 }

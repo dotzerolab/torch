@@ -34,6 +34,7 @@ export function IssueBoard({
   initialRect,
   revealId,
   renderHeaderAction,
+  bulk = false,
   onOpen,
   onPeek,
   peekOpen,
@@ -52,6 +53,8 @@ export function IssueBoard({
   revealId?: string;
   /** What the header of a column holds after its title (the "+" that adds an issue to it). */
   renderHeaderAction?: (section: Section) => ReactNode;
+  /** The bulk bar is shown: s, p, a, l and d change the whole selection when there is one. */
+  bulk?: boolean;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
   onPeek?: (row: Row) => void;
@@ -65,6 +68,11 @@ export function IssueBoard({
   const selection = useSelection();
   const rows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  // A row that waits for the server cannot be selected: a change to it would have nothing to change yet.
+  const selectableIds = useMemo(
+    () => rows.filter((row) => !row.pending).map((row) => row.id),
+    [rows],
+  );
   const where = useMemo(() => {
     const map = new Map<string, { column: number; index: number }>();
     sections.forEach((section, column) => {
@@ -169,7 +177,11 @@ export function IssueBoard({
   const handlers = useMemo<RowHandlers>(
     () => ({
       onClick: (row, event: MouseEvent) => {
-        if (event.shiftKey) selection.range(row.id, rowIds);
+        if (row.pending) {
+          setActiveId(row.id);
+          return;
+        }
+        if (event.shiftKey) selection.range(row.id, selectableIds);
         else if (event.metaKey || event.ctrlKey) selection.toggle(row.id);
         else {
           selection.only(row.id);
@@ -197,7 +209,7 @@ export function IssueBoard({
         if (!row.pending) onUpdate(row, patch);
       },
     }),
-    [selection, rowIds, onOpen, onPeek, onRename, onUpdate],
+    [selection, selectableIds, onOpen, onPeek, onRename, onUpdate],
   );
 
   const host = useRef<HTMLDivElement>(null);
@@ -210,7 +222,7 @@ export function IssueBoard({
     {
       next: () => moveBy(1),
       prev: () => moveBy(-1),
-      select: () => currentRow && selection.toggle(currentRow.id),
+      select: () => currentRow && !currentRow.pending && selection.toggle(currentRow.id),
       peek: () => currentRow && onPeek?.(currentRow),
       clear: () => {
         if (peekOpen) {
@@ -220,7 +232,12 @@ export function IssueBoard({
         if (inBoard() && selection.ids.size > 0) selection.clear();
       },
       rename: () => currentRow && !currentRow.pending && setRenamingId(currentRow.id),
-      picker: (kind) => currentRow && !currentRow.pending && setPicker({ id: currentRow.id, kind }),
+      picker: (kind) => {
+        // Several issues are selected (or one that is not the focused row): the key changes them all, in the bulk bar.
+        const others = [...selection.ids].some((id) => id !== currentRow?.id);
+        if (bulk && others) selection.openBulkPicker(kind);
+        else if (currentRow && !currentRow.pending) setPicker({ id: currentRow.id, kind });
+      },
     },
     keysFree,
   );

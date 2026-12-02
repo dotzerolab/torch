@@ -5,6 +5,7 @@ import { GROUPS, type ViewDisplay } from '@torch/shared/views';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../design/components/Button.tsx';
 import { useT } from '../design/locale.tsx';
+import { BulkBar, type BulkHandlers } from './BulkBar.tsx';
 import { DisplayMenu } from './DisplayMenu.tsx';
 import type { TeamData } from './data.ts';
 import { FilterBar } from './FilterBar.tsx';
@@ -36,6 +37,8 @@ export function IssuesView({
   aside,
   peekOpen,
   renderHeaderAction,
+  onBulkUpdate,
+  onBulkArchive,
   onOpen,
   onPeek,
   onClosePeek,
@@ -63,6 +66,9 @@ export function IssuesView({
   peekOpen?: boolean;
   /** The "+" of a section or column (an issue added to that group). */
   renderHeaderAction?: (section: Section) => ReactNode;
+  /** One change to every selected issue: both reject with the server's refusal. Without them there is no bulk bar. */
+  onBulkUpdate?: BulkHandlers['onUpdate'];
+  onBulkArchive?: BulkHandlers['onArchive'];
   onOpen: (row: IssueRow) => void;
   onPeek?: (row: IssueRow) => void;
   onClosePeek?: () => void;
@@ -103,6 +109,7 @@ export function IssuesView({
     [rows, display.showArchived],
   );
   const filtering = Object.keys(filter).length > 0;
+  const bulk = Boolean(onBulkUpdate && onBulkArchive);
 
   // The list and the board each keep where they were scrolled while the other is shown.
   const host = useRef<HTMLDivElement>(null);
@@ -128,38 +135,38 @@ export function IssuesView({
   }, [layout, empty]);
 
   return (
-    <section className="issues" aria-label={teamName}>
-      <div className="issues__toolbar">
-        <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
-        <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
-      </div>
-      {filtering ? (
-        <p className="issues__count" data-testid="issue-total">
-          {t('issues.total', { shown: String(shown), total: String(total) })}
-        </p>
-      ) : null}
-      {error && (
-        <p className="issues__error" role="alert" data-testid="mutation-error">
-          {error}
-        </p>
-      )}
-      <div className="issues__stage">
-        {shown === 0 ? (
-          <div className="issues__note">
-            {filtering ? (
-              <>
-                <p>{t('issues.noMatch')}</p>
-                <Button size="sm" onClick={() => view.setFilter({})}>
-                  {t('filter.clear')}
-                </Button>
-              </>
-            ) : (
-              <p>{emptyText ?? t('workspace.noIssues')}</p>
-            )}
-          </div>
-        ) : (
-          <div ref={host} className="issues__body">
-            <SelectionProvider>
+    <SelectionProvider>
+      <section className="issues" aria-label={teamName}>
+        <div className="issues__toolbar">
+          <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
+          <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
+        </div>
+        {filtering ? (
+          <p className="issues__count" data-testid="issue-total">
+            {t('issues.total', { shown: String(shown), total: String(total) })}
+          </p>
+        ) : null}
+        {error && (
+          <p className="issues__error" role="alert" data-testid="mutation-error">
+            {error}
+          </p>
+        )}
+        <div className="issues__stage">
+          {shown === 0 ? (
+            <div className="issues__note">
+              {filtering ? (
+                <>
+                  <p>{t('issues.noMatch')}</p>
+                  <Button size="sm" onClick={() => view.setFilter({})}>
+                    {t('filter.clear')}
+                  </Button>
+                </>
+              ) : (
+                <p>{emptyText ?? t('workspace.noIssues')}</p>
+              )}
+            </div>
+          ) : (
+            <div ref={host} className="issues__body">
               {board ? (
                 <IssueBoard
                   sections={sections}
@@ -175,6 +182,7 @@ export function IssuesView({
                   onPeek={onPeek}
                   peekOpen={peekOpen}
                   renderHeaderAction={renderHeaderAction}
+                  bulk={bulk}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
@@ -194,16 +202,27 @@ export function IssuesView({
                   onPeek={onPeek}
                   peekOpen={peekOpen}
                   renderHeaderAction={renderHeaderAction}
+                  bulk={bulk}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
                 />
               )}
-            </SelectionProvider>
-          </div>
-        )}
-        {aside}
-      </div>
-    </section>
+            </div>
+          )}
+          {aside}
+        </div>
+        {onBulkUpdate && onBulkArchive ? (
+          <BulkBar
+            rows={rows}
+            data={data}
+            meId={meId}
+            today={today}
+            onUpdate={onBulkUpdate}
+            onArchive={onBulkArchive}
+          />
+        ) : null}
+      </section>
+    </SelectionProvider>
   );
 }

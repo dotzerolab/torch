@@ -91,6 +91,24 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
     await client.query(
       `update team set issue_counter = ${SEEDED_ISSUES} where workspace_id = ${demo} and key in ('ENG', 'OPS')`,
     );
+    // The priority and assignee `seedDev` gave each issue (see its `insertIssues`), for the specs that change them.
+    for (const [key, assignable] of [
+      ['ENG', ['owner', 'admin', 'member']],
+      ['OPS', ['owner', 'member']],
+    ] as const) {
+      await client.query(
+        `update issue i
+            set priority = (i.number - 1) % 5,
+                assignee_id = case when (i.number - 1) % 4 = 0 then null else
+                  (select m.id from member m
+                    where m.workspace_id = i.workspace_id
+                      and m.email = ($2::text[])[((i.number - 1) % $3) + 1]) end
+          where i.workspace_id = ${demo}
+            and i.team_id = (select id from team where workspace_id = ${demo} and key = $1)
+            and i.number <= ${SEEDED_ISSUES}`,
+        [key, assignable.map((role) => `${role}@example.test`), assignable.length],
+      );
+    }
     await client.query(`delete from idempotency_key where workspace_id = ${demo}`);
     await client.query(`delete from saved_view where workspace_id = ${demo}`);
     await client.query(

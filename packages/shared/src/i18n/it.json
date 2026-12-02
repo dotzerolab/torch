@@ -572,5 +572,12 @@
   "issues.quickAdd.placeholder": "Titolo della issue, Invio per aggiungere",
   "issues.pendingHint": "In attesa di sincronizzazione",
   "shortcuts.issues.create": "Crea issue",
-  "issue.subIssues.add": "Aggiungi sotto-issue"
+  "issue.subIssues.add": "Aggiungi sotto-issue",
+  "bulk.label": "Modifica le issue selezionate",
+  "bulk.selected": "{count} selezionate",
+  "bulk.archive": "Archivia",
+  "bulk.clear": "Deseleziona tutto",
+  "bulk.tooMany": "Seleziona al massimo {max} issue per modificarle insieme.",
+  "bulk.result": "Modificate {ok} su {total}",
+  "bulk.showRefused": "Mostra rifiutate"
 }
