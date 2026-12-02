@@ -110,3 +110,44 @@ export const DEFAULT_DISPLAY: ViewDisplay = {
   showEmptyGroups: false,
   showArchived: false,
 };
+
+/** The longest name of a saved view, in characters. */
+export const MAX_VIEW_NAME_LENGTH = 80;
+
+const viewName = z.string().trim().min(1).max(MAX_VIEW_NAME_LENGTH);
+
+/** A saved view to create. A view belongs to one team in P1; `shared` makes it visible to everyone who sees the team. */
+export const savedViewInput = z.strictObject({
+  name: viewName,
+  teamId: id,
+  filters: viewFilterSchema,
+  display: viewDisplaySchema,
+  shared: z.boolean(),
+});
+export type SavedViewInput = z.infer<typeof savedViewInput>;
+
+/** A change to a saved view: any of the fields but the team (a view does not move between teams), at least one. */
+export const savedViewUpdateInput = z
+  .strictObject({
+    name: viewName.optional(),
+    filters: viewFilterSchema.optional(),
+    display: viewDisplaySchema.optional(),
+    shared: z.boolean().optional(),
+  })
+  .refine((change) => Object.values(change).some((value) => value !== undefined), {
+    message: 'Nothing to change.',
+  });
+export type SavedViewUpdateInput = z.infer<typeof savedViewUpdateInput>;
+
+/** What the API sends for a saved view. */
+export type SavedViewDto = {
+  id: string;
+  teamId: string;
+  ownerId: string | null;
+  name: string;
+  filters: ViewFilter;
+  display: ViewDisplay;
+  shared: boolean;
+  createdAt: string;
+  updatedAt: string;
+};

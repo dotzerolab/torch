@@ -25,6 +25,7 @@ export const OBJECT_TYPES = [
   'comment',
   'attachment',
   'document',
+  'saved_view',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -247,4 +248,34 @@ export function canReadDocuments(actor: Actor, team: TeamAccess): boolean {
 /** Create, edit and archive documents: anybody but a guest who can see the team. Guests read. */
 export function canEditDocuments(actor: Actor, team: TeamAccess): boolean {
   return canSeeTeam(actor, team) && actor.role !== 'guest';
+}
+
+// ---- Saved views (P1f) ----
+
+/** A saved view as the rules see it: who made it and whether the team shares it. `ownerId` is null for a view whose owner is gone. */
+export type SavedViewAccess = { ownerId: string | null; shared: boolean };
+
+const ownsView = (actor: Actor, view: SavedViewAccess): boolean =>
+  view.ownerId !== null && view.ownerId === actor.memberId;
+
+/**
+ * Read a saved view: the team must be visible, and the view must be shared or the actor's own. A personal view is
+ * never listed to anybody else, an owner or admin included; one whose team the actor no longer sees is gone for them.
+ */
+export function canSeeView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
+  return canSeeTeam(actor, team) && (view.shared || ownsView(actor, view));
+}
+
+/** Create a view in a team the actor can see. A guest creates personal views only (a shared view is a team's). */
+export function canCreateView(actor: Actor, team: TeamAccess, shared: boolean): boolean {
+  return canSeeTeam(actor, team) && (!shared || actor.role !== 'guest');
+}
+
+/**
+ * Edit or delete a view the actor can see: its owner, or an owner or admin for a shared view. The personal view of
+ * another person is not theirs to touch, whatever the role.
+ */
+export function canEditView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
+  if (!canSeeView(actor, team, view)) return false;
+  return ownsView(actor, view) || (view.shared && isOwnerOrAdmin(actor));
 }
