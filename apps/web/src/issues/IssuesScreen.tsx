@@ -85,6 +85,11 @@ function TeamIssues({
     [issues, locale],
   );
   const rename = useCallback((row: IssueRow, title: string) => update(row, { title }), [update]);
+  // A card dropped somewhere: the group field and the order in one change, so one write.
+  const drop = useCallback(
+    (row: IssueRow, patch: IssueUpdateInput) => update(row, patch),
+    [update],
+  );
   // The bulk bar changes the selected issues one write each and counts the answers itself.
   const bulkUpdate = useCallback(
     (row: IssueRow, patch: IssueUpdateInput) => updateIssue(issues, row.issue, patch),
@@ -215,6 +220,7 @@ function TeamIssues({
       onUpdate={update}
       onBulkUpdate={bulkUpdate}
       onBulkArchive={bulkArchive}
+      onDropIssue={drop}
     />
   );
 }

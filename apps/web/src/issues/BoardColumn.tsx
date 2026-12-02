@@ -2,6 +2,7 @@
 // drawn only where they are in view.
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { useSectionDrop } from './DragLayer.tsx';
 import { StateDot } from './icons.tsx';
 import type { IssueRow, Section } from './model/engine.ts';
 
@@ -15,6 +16,7 @@ export function BoardColumn({
   action,
   initialRect,
   register,
+  dropEnabled = false,
   renderCard,
 }: {
   section: Section;
@@ -24,9 +26,12 @@ export function BoardColumn({
   initialRect?: { width: number; height: number };
   /** Hands the scrolling element to the board, which scrolls a card into view before it focuses it. */
   register: (key: string, element: HTMLElement | null) => void;
+  /** A card can be dropped on the column (it goes to the end of it). */
+  dropEnabled?: boolean;
   renderCard: (row: IssueRow) => ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const { setNodeRef, isOver } = useSectionDrop(section, dropEnabled);
   const { rows } = section;
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -42,7 +47,13 @@ export function BoardColumn({
   }, [register, section.key]);
 
   return (
-    <section className="board-column" data-testid={`column-${section.key}`} aria-label={title}>
+    <section
+      ref={setNodeRef}
+      className="board-column"
+      data-testid={`column-${section.key}`}
+      data-over={isOver ? 'true' : undefined}
+      aria-label={title}
+    >
       <header className="board-column__header">
         {color ? <StateDot color={color} /> : null}
         <h2 className="board-column__title">

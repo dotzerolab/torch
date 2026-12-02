@@ -15,9 +15,11 @@ import {
 } from 'react';
 import { useT } from '../design/locale.tsx';
 import { BoardColumn, CARD_HEIGHT } from './BoardColumn.tsx';
+import { DragLayer } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { IssueCard } from './IssueCard.tsx';
 import type { RowHandlers } from './IssueRow.tsx';
+import { canReorderWithin, type DropPatch, dropTarget } from './model/drop.ts';
 import type { IssueRow as Row, Section } from './model/engine.ts';
 import { useSelection } from './SelectionContext.tsx';
 import { sectionTitle } from './sections.ts';
@@ -35,6 +37,7 @@ export function IssueBoard({
   revealId,
   renderHeaderAction,
   bulk = false,
+  onDropIssue,
   onOpen,
   onPeek,
   peekOpen,
@@ -55,6 +58,8 @@ export function IssueBoard({
   renderHeaderAction?: (section: Section) => ReactNode;
   /** The bulk bar is shown: s, p, a, l and d change the whole selection when there is one. */
   bulk?: boolean;
+  /** Moving a card by dragging it: the patch of the one write. Without it nothing can be dragged. */
+  onDropIssue?: (row: Row, patch: DropPatch) => void;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
   onPeek?: (row: Row) => void;
@@ -85,6 +90,8 @@ export function IssueBoard({
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const current = (activeId && where.has(activeId) ? activeId : rowIds[0]) ?? null;
+  const [dragActive, setDragActive] = useState(false);
+  const dragEnabled = onDropIssue !== undefined;
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ id: string; kind: PickerKind } | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -213,7 +220,7 @@ export function IssueBoard({
   );
 
   const host = useRef<HTMLDivElement>(null);
-  const keysFree = picker === null && renamingId === null;
+  const keysFree = picker === null && renamingId === null && !dragActive;
   const inBoard = () => {
     const focused = document.activeElement;
     return !focused || focused === document.body || host.current?.contains(focused) === true;
@@ -243,7 +250,7 @@ export function IssueBoard({
   );
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (renamingId !== null || picker !== null) return;
+    if (renamingId !== null || picker !== null || dragActive) return;
     const onCard = (event.target as HTMLElement).dataset.issueId !== undefined;
     if (!onCard) return;
     if (event.key === 'Enter' && currentRow) {
@@ -264,7 +271,7 @@ export function IssueBoard({
     }
   };
 
-  return (
+  const board = (
     // biome-ignore lint/a11y/useSemanticElements: a row of scrolling columns; a fieldset would add a border and a legend
     <div
       ref={host}
@@ -285,6 +292,7 @@ export function IssueBoard({
             action={renderHeaderAction?.(section)}
             initialRect={initialRect}
             register={register}
+            dropEnabled={dragEnabled}
             renderCard={(row) => (
               <IssueCard
                 row={row}
@@ -299,6 +307,8 @@ export function IssueBoard({
                 picker={picker?.id === row.id ? picker.kind : null}
                 handlers={handlers}
                 setElement={setElement}
+                dragEnabled={dragEnabled}
+                reorderable={canReorderWithin(display)}
               />
             )}
           />
@@ -308,5 +318,27 @@ export function IssueBoard({
         {announcement}
       </div>
     </div>
+  );
+  if (!onDropIssue) return board;
+  return (
+    <DragLayer
+      sections={sections}
+      data={data}
+      names={names}
+      headerDrops="end"
+      onActiveChange={setDragActive}
+      onDrop={(row, section, at) => {
+        const patch = dropTarget(section, at, row, data.states, display);
+        if (patch) onDropIssue(row, patch);
+      }}
+      renderOverlay={(row) => (
+        <div className="drag-overlay drag-overlay--card">
+          <span className="issue-row__id">{row.identifier || `${teamKey}-…`}</span>
+          <span className="issue-row__title">{row.issue.title}</span>
+        </div>
+      )}
+    >
+      {board}
+    </DragLayer>
   );
 }

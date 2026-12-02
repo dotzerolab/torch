@@ -601,5 +601,12 @@
   "views.unavailable": "Vista non disponibile",
   "views.unavailable.body": "Questa vista non esiste più, oppure non puoi più vederla.",
   "views.backToTeam": "Torna a {team}",
-  "views.loading": "Caricamento della vista…"
+  "views.loading": "Caricamento della vista…",
+  "dnd.handle": "Sposta {name}",
+  "dnd.manualOnly": "Passa all'ordine manuale per ordinare le issue dentro un gruppo",
+  "dnd.instructions": "Per spostare una issue, seleziona la sua maniglia e premi Spazio. Le frecce la spostano, Spazio la lascia, Esc la rimette al suo posto.",
+  "dnd.pickedUp": "Hai preso {name}.",
+  "dnd.over": "{name} è sopra {target}.",
+  "dnd.dropped": "{name} è stata lasciata in {target}.",
+  "dnd.cancelled": "{name} è tornata dov'era."
 }

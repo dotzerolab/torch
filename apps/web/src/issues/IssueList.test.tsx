@@ -85,6 +85,7 @@ function Harness({
   onClosePeek?: () => void;
   onRename?: (row: IssueRow, title: string) => void;
   onUpdate?: (row: IssueRow, patch: unknown) => void;
+  onDropIssue?: (row: IssueRow, patch: unknown) => void;
   renderHeaderAction?: (section: Section) => ReactNode;
   revealId?: string;
 }) {
@@ -108,6 +109,7 @@ function Harness({
           onRename={props.onRename ?? (() => {})}
           onUpdate={props.onUpdate ?? (() => {})}
           renderHeaderAction={props.renderHeaderAction}
+          onDropIssue={props.onDropIssue}
           revealId={props.revealId}
         />
       </SelectionProvider>
@@ -354,6 +356,53 @@ describe('IssueList', () => {
 
     expect(screen.getByRole('button', { name: 'Add to s1' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add to s2' })).toBeInTheDocument();
+  });
+
+  describe('moving by dragging', () => {
+    const waiting = () => [row(1), row(2), row(0, { number: 0, id: 'tmp', title: 'Queued' }, true)];
+    const flat = { ...DEFAULT_DISPLAY, group: 'none' as const };
+
+    it('every row has a handle named after it, once the screen takes drops', () => {
+      render(<Harness rows={many(3)} display={flat} onDropIssue={() => {}} />);
+
+      expect(screen.getByRole('button', { name: 'Move ENG-1' })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Move ENG-/ })).toHaveLength(3);
+    });
+
+    it('without a drop handler there is no handle', () => {
+      render(<Harness rows={many(3)} display={flat} />);
+
+      expect(screen.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+    });
+
+    it('a row that waits for the server has no handle: it cannot be moved yet', () => {
+      render(<Harness rows={waiting()} display={flat} onDropIssue={() => {}} />);
+
+      const queued = screen.getByTestId('issue-tmp');
+      expect(within(queued).queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Move ENG-/ })).toHaveLength(2);
+    });
+
+    it('only the handle of the current row is a tab stop', () => {
+      render(<Harness rows={many(3)} display={flat} onDropIssue={() => {}} />);
+
+      const stops = screen
+        .getAllByRole('button', { name: /^Move ENG-/ })
+        .filter((handle) => handle.tabIndex === 0);
+      expect(stops).toHaveLength(1);
+      expect(stops[0]).toHaveAccessibleName('Move ENG-1');
+    });
+
+    it('with another order than manual the handle says why a row cannot be put in order', () => {
+      render(
+        <Harness rows={many(3)} display={{ ...flat, order: 'priority' }} onDropIssue={() => {}} />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Move ENG-1' })).toHaveAttribute(
+        'title',
+        expect.stringContaining('manual order'),
+      );
+    });
   });
 
   it('shows the properties the display asks for, and only those', () => {

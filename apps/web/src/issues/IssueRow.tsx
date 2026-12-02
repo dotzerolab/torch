@@ -7,6 +7,7 @@ import { Clock } from 'lucide-react';
 import { type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
+import { useRowDnd } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { PriorityIcon, StateDot } from './icons.tsx';
 import type { IssueRow as Row } from './model/engine.ts';
@@ -228,6 +229,8 @@ export const IssueRow = memo(function IssueRow({
   picker,
   handlers,
   setElement,
+  dragEnabled = false,
+  reorderable = true,
 }: {
   row: Row;
   data: TeamData;
@@ -241,6 +244,9 @@ export const IssueRow = memo(function IssueRow({
   picker: PickerKind | null;
   handlers: RowHandlers;
   setElement: (id: string, element: HTMLElement | null) => void;
+  /** The row can be moved by dragging; `reorderable` is false while the list is not in manual order. */
+  dragEnabled?: boolean;
+  reorderable?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -260,6 +266,7 @@ export const IssueRow = memo(function IssueRow({
     state?.type !== 'canceled';
   const identifier = row.identifier || (row.pending ? `${teamKey}-…` : '');
   const close = () => handlers.onPicker(row, null);
+  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title);
 
   return (
     <RadixPopover.Root open={picker !== null} onOpenChange={(open) => !open && close()}>
@@ -267,11 +274,15 @@ export const IssueRow = memo(function IssueRow({
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the list container handles the keys of the focused row */}
         {/* biome-ignore lint/a11y/useSemanticElements: rows are absolutely positioned among section headers, which a list element cannot hold */}
         <div
-          ref={(element) => setElement(row.id, element)}
+          ref={(element) => {
+            setElement(row.id, element);
+            dnd.setNodeRef(element);
+          }}
           role="listitem"
           className="issue-row"
           data-testid={`issue-${testKey}`}
           data-issue-id={row.id}
+          data-dragging={dnd.dragging ? 'true' : undefined}
           data-pending={row.pending ? 'true' : undefined}
           data-selected={selected ? 'true' : undefined}
           data-active={active ? 'true' : undefined}
@@ -279,7 +290,9 @@ export const IssueRow = memo(function IssueRow({
           tabIndex={active ? 0 : -1}
           onFocus={() => handlers.onFocus(row)}
           onClick={(event) => handlers.onClick(row, event)}
+          {...dnd.rowProps}
         >
+          {dnd.handle({ active, reorderable })}
           {has('priority') ? (
             <Cell
               label={t('picker.priority')}

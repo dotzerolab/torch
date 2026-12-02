@@ -91,14 +91,19 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
     await client.query(
       `update team set issue_counter = ${SEEDED_ISSUES} where workspace_id = ${demo} and key in ('ENG', 'OPS')`,
     );
-    // The priority and assignee `seedDev` gave each issue (see its `insertIssues`), for the specs that change them.
+    // The state, priority, assignee and order `seedDev` gave each issue (see its `insertIssues`), for the specs that change them.
     for (const [key, assignable] of [
       ['ENG', ['owner', 'admin', 'member']],
       ['OPS', ['owner', 'member']],
     ] as const) {
       await client.query(
         `update issue i
-            set priority = (i.number - 1) % 5,
+            set sort_order = 0,
+                state_id = (select s.id from workflow_state s
+                             where s.team_id = i.team_id and s.archived_at is null
+                               and s.type = (array['backlog', 'unstarted', 'started', 'completed', 'canceled'])[((i.number - 1) % 5) + 1]::workflow_state_type
+                             order by s.position limit 1),
+                priority = (i.number - 1) % 5,
                 assignee_id = case when (i.number - 1) % 4 = 0 then null else
                   (select m.id from member m
                     where m.workspace_id = i.workspace_id

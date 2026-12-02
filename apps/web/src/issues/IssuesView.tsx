@@ -11,6 +11,7 @@ import type { TeamData } from './data.ts';
 import { FilterBar } from './FilterBar.tsx';
 import { IssueBoard } from './IssueBoard.tsx';
 import { IssueList } from './IssueList.tsx';
+import type { DropPatch } from './model/drop.ts';
 import { buildSections, type IssueRow, type Section } from './model/engine.ts';
 import { SelectionProvider } from './SelectionContext.tsx';
 import type { ViewState } from './useViewState.ts';
@@ -41,6 +42,7 @@ export function IssuesView({
   toolbarExtra,
   onBulkUpdate,
   onBulkArchive,
+  onDropIssue,
   onOpen,
   onPeek,
   onClosePeek,
@@ -75,6 +77,8 @@ export function IssuesView({
   /** One change to every selected issue: both reject with the server's refusal. Without them there is no bulk bar. */
   onBulkUpdate?: BulkHandlers['onUpdate'];
   onBulkArchive?: BulkHandlers['onArchive'];
+  /** An issue was moved by dragging: the patch of the one write (group field and order). Without it nothing can be dragged. */
+  onDropIssue?: (row: IssueRow, patch: DropPatch) => void;
   onOpen: (row: IssueRow) => void;
   onPeek?: (row: IssueRow) => void;
   onClosePeek?: () => void;
@@ -191,6 +195,7 @@ export function IssuesView({
                   peekOpen={peekOpen}
                   renderHeaderAction={renderHeaderAction}
                   bulk={bulk}
+                  onDropIssue={onDropIssue}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
@@ -211,6 +216,7 @@ export function IssuesView({
                   peekOpen={peekOpen}
                   renderHeaderAction={renderHeaderAction}
                   bulk={bulk}
+                  onDropIssue={onDropIssue}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}

@@ -14,9 +14,11 @@ import {
   useState,
 } from 'react';
 import { useT } from '../design/locale.tsx';
+import { DragLayer, useSectionDrop } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { IssueRow, type RowHandlers } from './IssueRow.tsx';
 import { StateDot } from './icons.tsx';
+import { canReorderWithin, type DropPatch, dropTarget } from './model/drop.ts';
 import type { IssueRow as Row, Section } from './model/engine.ts';
 import { useSelection } from './SelectionContext.tsx';
 import { sectionTitle } from './sections.ts';
@@ -42,6 +44,7 @@ export function IssueList({
   revealId,
   renderHeaderAction,
   bulk = false,
+  onDropIssue,
   onOpen,
   onPeek,
   peekOpen,
@@ -65,6 +68,8 @@ export function IssueList({
   renderHeaderAction?: (section: Section) => ReactNode;
   /** The bulk bar is shown: s, p, a, l and d change the whole selection when there is one. */
   bulk?: boolean;
+  /** Moving an issue by dragging it: the patch of the one write. Without it nothing can be dragged. */
+  onDropIssue?: (row: Row, patch: DropPatch) => void;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
   onPeek?: (row: Row) => void;
@@ -113,6 +118,8 @@ export function IssueList({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ id: string; kind: PickerKind } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+  const dragEnabled = onDropIssue !== undefined;
   const elements = useRef(new Map<string, HTMLElement>());
   const focusWanted = useRef<string | null>(null);
 
@@ -224,7 +231,7 @@ export function IssueList({
   );
 
   // The keys belong to the list only while no picker or rename has the keyboard.
-  const keysFree = picker === null && renamingId === null;
+  const keysFree = picker === null && renamingId === null && !dragActive;
   const inList = () => {
     const focused = document.activeElement;
     return !focused || focused === document.body || scroller.current?.contains(focused) === true;
@@ -255,7 +262,7 @@ export function IssueList({
 
   const onListKeyDown = (event: React.KeyboardEvent) => {
     // Arrow keys and Enter work with a row focused; the letters are shortcuts (`useListKeys`).
-    if (renamingId !== null || picker !== null) return;
+    if (renamingId !== null || picker !== null || dragActive) return;
     const onRow = (event.target as HTMLElement).dataset.issueId !== undefined;
     if (event.key === 'Enter' && onRow && currentRow) {
       event.preventDefault();
@@ -269,7 +276,7 @@ export function IssueList({
     }
   };
 
-  return (
+  const list = (
     // biome-ignore lint/a11y/useSemanticElements: rows are absolutely positioned among section headers, which a list element cannot hold
     <div
       ref={scroller}
@@ -290,13 +297,7 @@ export function IssueList({
             const selectedCount = ids.filter((id) => selection.ids.has(id)).length;
             const title = sectionTitle(section, data, names, t);
             return (
-              <div
-                key={item.key}
-                className="issue-section"
-                role="presentation"
-                data-testid={`section-${section.key}`}
-                style={style}
-              >
+              <SectionHeader key={item.key} section={section} enabled={dragEnabled} style={style}>
                 <input
                   type="checkbox"
                   className="issue-section__check"
@@ -315,7 +316,7 @@ export function IssueList({
                 {renderHeaderAction ? (
                   <span className="issue-section__action">{renderHeaderAction(section)}</span>
                 ) : null}
-              </div>
+              </SectionHeader>
             );
           }
           const { row } = item;
@@ -334,6 +335,8 @@ export function IssueList({
                 picker={picker?.id === row.id ? picker.kind : null}
                 handlers={handlers}
                 setElement={setElement}
+                dragEnabled={dragEnabled}
+                reorderable={canReorderWithin(display)}
               />
             </div>
           );
@@ -342,6 +345,55 @@ export function IssueList({
       <div className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </div>
+    </div>
+  );
+  if (!onDropIssue) return list;
+  return (
+    <DragLayer
+      sections={sections}
+      data={data}
+      names={names}
+      headerDrops="top"
+      onActiveChange={setDragActive}
+      onDrop={(row, section, at) => {
+        const patch = dropTarget(section, at, row, data.states, display);
+        if (patch) onDropIssue(row, patch);
+      }}
+      renderOverlay={(row) => (
+        <div className="drag-overlay">
+          <span className="issue-row__id">{row.identifier || `${teamKey}-…`}</span>
+          <span className="issue-row__title">{row.issue.title}</span>
+        </div>
+      )}
+    >
+      {list}
+    </DragLayer>
+  );
+}
+
+/** A section header of the list: also a place to drop a card on (it goes to the top of the section). */
+function SectionHeader({
+  section,
+  enabled,
+  style,
+  children,
+}: {
+  section: Section;
+  enabled: boolean;
+  style: React.CSSProperties;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useSectionDrop(section, enabled);
+  return (
+    <div
+      ref={setNodeRef}
+      className="issue-section"
+      role="presentation"
+      data-testid={`section-${section.key}`}
+      data-over={isOver ? 'true' : undefined}
+      style={style}
+    >
+      {children}
     </div>
   );
 }
