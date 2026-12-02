@@ -608,5 +608,6 @@
   "dnd.pickedUp": "Picked up {name}.",
   "dnd.over": "{name} is over {target}.",
   "dnd.dropped": "{name} was dropped in {target}.",
-  "dnd.cancelled": "{name} was put back where it was."
+  "dnd.cancelled": "{name} was put back where it was.",
+  "issue.description.edit": "Edit"
 }

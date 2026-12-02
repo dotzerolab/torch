@@ -3,6 +3,8 @@
 // was, or the person cannot see it) is one "not found" state; one that was there and leaves closes the panel.
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AttachmentList } from '../attachments/index.ts';
+import { CommentThread } from '../comments/index.ts';
 import { useToast } from '../design/components/Toast.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { mutationErrorMessage } from '../errors.ts';
@@ -115,6 +117,12 @@ function Loaded({
   };
   const sections = (
     <>
+      <AttachmentList
+        workspaceId={workspaceId}
+        teamId={row.issue.team_id}
+        issueId={row.id}
+        readOnly={archived}
+      />
       <SubIssues
         parent={parent}
         subIssues={progress.children}
@@ -151,6 +159,14 @@ function Loaded({
         onRemoveSelf={() => run(setSubscribed(row.issue, meId, false))}
       />
       <IssueActivity activity={detail.activity} data={data} />
+      <CommentThread
+        workspaceId={workspaceId}
+        teamId={row.issue.team_id}
+        issueId={row.id}
+        issueIdentifier={row.identifier}
+        readOnly={archived}
+        compact={variant === 'peek'}
+      />
     </>
   );
 

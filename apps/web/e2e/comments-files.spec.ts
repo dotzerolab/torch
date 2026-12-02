@@ -129,7 +129,7 @@ test.describe
       await aliceThread.getByRole('button', { name: 'More actions' }).click();
       await alice.page.getByRole('menuitem', { name: 'Edit' }).click();
       await alice.page.getByRole('textbox', { name: 'Edit' }).fill(edited);
-      await alice.page.getByRole('button', { name: 'Save' }).click();
+      await alice.page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(alice.page.getByText(edited)).toBeVisible();
       await expect(bruno.page.getByText(edited)).toBeVisible(PROPAGATION);
       await aliceThread.getByRole('button', { name: /edited/ }).click();

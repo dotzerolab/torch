@@ -46,6 +46,22 @@ vi.mock('./data.ts', async () => {
 vi.mock('./useIssueDetail.ts', () => ({ useIssueDetail: () => hub.detail }));
 vi.mock('../sync/shapes.ts', () => ({ useShape: () => ({ stub: true }) }));
 vi.mock('./mutate.ts', () => mocks);
+// The thread and the files belong to their own screens (and their own tests): here only what the panel hands them matters.
+vi.mock('../comments/index.ts', async () => {
+  const actual =
+    await vi.importActual<typeof import('../comments/index.ts')>('../comments/index.ts');
+  return {
+    ...actual,
+    CommentThread: (props: Record<string, unknown>) => (
+      <div data-testid="comment-thread" data-props={JSON.stringify(props)} />
+    ),
+  };
+});
+vi.mock('../attachments/index.ts', () => ({
+  AttachmentList: (props: Record<string, unknown>) => (
+    <div data-testid="attachment-list" data-props={JSON.stringify(props)} />
+  ),
+}));
 
 const team = { id: 't', key: 'ENG', name: 'Engineering' } as SyncedTeam;
 const shell = {
@@ -323,5 +339,69 @@ describe('IssueDetail', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/teams/ENG'));
     void act;
     void (null as IssueRow | null);
+  });
+
+  describe('comments and files of the issue', () => {
+    const props = (id: string) =>
+      JSON.parse(screen.getByTestId(id).getAttribute('data-props') ?? '{}') as Record<
+        string,
+        unknown
+      >;
+
+    it('peek shows the comment thread and attachment list for the issue', () => {
+      hub.rows = [makeRow(3)];
+      render(wrap(<IssuePeek workspaceId="w" team={team} identifier="ENG-3" onClose={() => {}} />));
+
+      expect(props('comment-thread')).toMatchObject({
+        workspaceId: 'w',
+        teamId: 't',
+        issueId: 'i3',
+        issueIdentifier: 'ENG-3',
+        readOnly: false,
+        compact: true,
+      });
+      expect(props('attachment-list')).toMatchObject({
+        workspaceId: 'w',
+        teamId: 't',
+        issueId: 'i3',
+        readOnly: false,
+      });
+    });
+
+    it('the page of the issue has the full thread, not the compact one', () => {
+      hub.rows = [makeRow(3)];
+      render(
+        wrap(
+          <IssuePanel
+            workspaceId="w"
+            team={team}
+            identifier="ENG-3"
+            variant="page"
+            onClose={() => {}}
+          />,
+        ),
+      );
+
+      expect(props('comment-thread').compact).toBe(false);
+    });
+
+    it('archived issue passes readOnly to both', () => {
+      hub.rows = [makeRow(3, { archived_at: '2026-11-20T00:00:00Z' })];
+      render(wrap(<IssuePeek workspaceId="w" team={team} identifier="ENG-3" onClose={() => {}} />));
+
+      expect(props('comment-thread').readOnly).toBe(true);
+      expect(props('attachment-list').readOnly).toBe(true);
+    });
+
+    it('the files come right after the description, the thread after the activity', () => {
+      hub.rows = [makeRow(3)];
+      render(wrap(<IssuePeek workspaceId="w" team={team} identifier="ENG-3" onClose={() => {}} />));
+
+      const order = [
+        ...document.querySelectorAll('[data-testid], .issue-panel__description-block'),
+      ].map((element) => element.getAttribute('data-testid') ?? 'description');
+      expect(order.indexOf('attachment-list')).toBeGreaterThan(order.indexOf('issue-description'));
+      expect(order.indexOf('comment-thread')).toBeGreaterThan(order.indexOf('attachment-list'));
+    });
   });
 });

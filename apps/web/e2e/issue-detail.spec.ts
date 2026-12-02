@@ -161,7 +161,7 @@ test('Escape closes the peek, the page for an unknown issue says so, and the des
     const saved = page.waitForResponse(
       (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
     );
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await saved;
     await expect(page.getByTestId('issue-description')).toContainText('second line');
     await page.reload();
@@ -174,7 +174,7 @@ test('Escape closes the peek, the page for an unknown issue says so, and the des
       (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
     );
     await box.fill(original);
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await restored;
   }
   await page.keyboard.press('Escape');
@@ -250,4 +250,37 @@ test('a relation to an issue of a team the guest cannot see names no issue', asy
     );
     await db.close();
   }
+});
+
+test('a comment posted from the peek shows for a second browser within 3 seconds, and the files and the thread are in the panel', async ({
+  browser,
+  baseURL,
+}) => {
+  const author = await browser.newContext({ baseURL });
+  await openSessionAs(author, baseURL, 'member');
+  const mine = await author.newPage();
+  await mine.goto('/teams/ENG?peek=ENG-6');
+  await expect(mine.getByTestId('issue-peek')).toBeVisible();
+  // The thread is under the activity, the files under the description.
+  await expect(mine.getByTestId('comment-thread')).toBeVisible();
+  await expect(mine.getByTestId('file-input')).toBeAttached();
+  await expect(mine.getByText(/Loading comments/)).toBeHidden();
+
+  const other = await browser.newContext({ baseURL });
+  await openSessionAs(other, baseURL, 'admin');
+  const theirs = await other.newPage();
+  await theirs.goto('/issues/ENG-6');
+  await expect(theirs.getByTestId('comment-thread')).toBeVisible();
+  await expect(theirs.getByText(/Loading comments/)).toBeHidden();
+
+  const text = `From the peek ${crypto.randomUUID().slice(0, 8)}`;
+  // In the peek the composer is one line until it is opened.
+  await mine.getByRole('button', { name: 'Add a comment…' }).click();
+  await mine.getByRole('textbox', { name: 'Write a comment' }).fill(text);
+  await mine.keyboard.press('Control+Enter');
+
+  await expect(theirs.getByText(text)).toBeVisible({ timeout: 3000 });
+  await expect(mine.getByText(text)).toBeVisible();
+  await author.close();
+  await other.close();
 });

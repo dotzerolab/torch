@@ -608,5 +608,6 @@
   "dnd.pickedUp": "Hai preso {name}.",
   "dnd.over": "{name} è sopra {target}.",
   "dnd.dropped": "{name} è stata lasciata in {target}.",
-  "dnd.cancelled": "{name} è tornata dov'era."
+  "dnd.cancelled": "{name} è tornata dov'era.",
+  "issue.description.edit": "Modifica"
 }
