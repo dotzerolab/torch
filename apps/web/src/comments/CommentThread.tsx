@@ -2,6 +2,7 @@ import { canComment, canDeleteComment, canEditComment } from '@torch/shared/perm
 import { useMemo, useState } from 'react';
 import './comments.css';
 import { Button, Skeleton, useLocale, useT } from '../design/index.ts';
+import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { Comment } from './Comment.tsx';
 import { Composer } from './Composer.tsx';
 import { commentErrorMessage } from './errors.ts';
@@ -44,15 +45,13 @@ export function CommentThread({
   const locale = useLocale();
   const { actor, team } = useActor(teamId);
   const { comments, ready } = useIssueComments(workspaceId, teamId, issueId);
-  const { members, byId, nameOf } = useMembers(workspaceId);
+  const { byId, nameOf } = useMembers(workspaceId);
   const [error, setError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
-  const mentions = useMemo(
-    () => new Set(members.filter((m) => !m.deactivated_at).map((m) => m.handle.toLowerCase())),
-    [members],
-  );
+  // Only a person the team may see is highlighted, which is who the server offers for it, not every member of the workspace.
+  const { handles: mentions } = useMentionCandidates(workspaceId, teamId);
   const { threads } = useMemo(() => {
     const ids = new Set(comments.map((comment) => comment.id));
     const replies = new Map<string, CommentView[]>();
@@ -89,6 +88,7 @@ export function CommentThread({
         key={comment.id}
         comment={comment}
         workspaceId={workspaceId}
+        teamId={teamId}
         members={byId}
         nameOf={nameOf}
         mentions={mentions}
@@ -219,6 +219,8 @@ export function CommentThread({
                     {replyTo === top.id && writable ? (
                       <div className="thread__reply">
                         <Composer
+                          workspaceId={workspaceId}
+                          teamId={teamId}
                           scope={`${issueId}:${top.id}`}
                           label={t('comments.composer.replyLabel', {
                             name: nameOf(top.author_id),
@@ -244,6 +246,8 @@ export function CommentThread({
 
       <div className="comments__composer">
         <Composer
+          workspaceId={workspaceId}
+          teamId={teamId}
           scope={issueId}
           label={t('comments.composer.label')}
           placeholder={compact ? t('comments.composer.expand') : t('comments.composer.placeholder')}

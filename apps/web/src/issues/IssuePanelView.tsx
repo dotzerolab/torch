@@ -4,13 +4,15 @@ import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import { Link2, MoreHorizontal, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { MarkdownContent } from '../comments/index.ts';
+import { useIssueKeys } from '../comments/useIssueKeys.ts';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
 import { Menu } from '../design/components/Menu.tsx';
 import { Popover } from '../design/components/Popover.tsx';
-import { Textarea } from '../design/components/Textarea.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
+import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
+import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { mutationErrorMessage } from '../errors.ts';
 import { navigate } from '../navigation.ts';
 import type { TeamData } from './data.ts';
@@ -99,6 +101,8 @@ export function IssuePanelView({
   };
 
   // ---- description ----
+  const people = useMentionCandidates(issue.workspace_id, issue.team_id);
+  const issueKeys = useIssueKeys();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -322,13 +326,15 @@ export function IssuePanelView({
       <section className="issue-panel__description-block">
         {editing ? (
           <>
-            <Textarea
-              aria-label={t('issue.description')}
+            <MarkdownEditor
+              label={t('issue.description')}
               value={draft}
               maxLength={MAX_DESCRIPTION}
               rows={8}
               autoFocus
-              onChange={(event) => setDraft(event.target.value)}
+              workspaceId={issue.workspace_id}
+              teamId={issue.team_id}
+              onChange={setDraft}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   event.stopPropagation();
@@ -373,7 +379,11 @@ export function IssuePanelView({
                     }
               }
             >
-              <MarkdownContent source={description} />
+              <MarkdownContent
+                source={description}
+                mentions={people.handles}
+                issueKeys={issueKeys}
+              />
             </div>
             {readOnly ? null : (
               <Button size="sm" variant="ghost" onClick={startEditing}>

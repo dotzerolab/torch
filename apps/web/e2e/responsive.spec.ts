@@ -135,3 +135,28 @@ test('the palette is a sheet that opens from the header, scrolls inside itself a
   await expect(page).toHaveURL(/\/issues\/[A-Z]+-\d+$/);
   await context.close();
 });
+
+test('the editor menu of the create dialog sits inside the phone screen, with rows tall enough to tap', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await phonePage(browser, baseURL);
+  await page.goto('/teams/ENG');
+  await expect(page.getByTestId('issue-title-3')).toBeVisible();
+  await page.getByTestId('create-issue').click();
+  const dialog = page.getByRole('dialog', { name: 'New issue in Engineering' });
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole('textbox', { name: 'Description' }).click();
+  await page.keyboard.type('/');
+
+  const menu = page.getByRole('listbox', { name: 'Suggestions' });
+  await expect(menu).toBeVisible();
+  const box = await menu.boundingBox();
+  expect(box?.x).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  const row = await menu.getByRole('option').first().boundingBox();
+  expect(row?.height).toBeGreaterThanOrEqual(44);
+  await expectNoSidewaysPage(page);
+  await context.close();
+});

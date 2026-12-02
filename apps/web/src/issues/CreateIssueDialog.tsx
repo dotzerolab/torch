@@ -1,4 +1,4 @@
-// The "new issue" dialog: a title, a description in plain text, and the properties through the same pickers the issue
+// The "new issue" dialog: a title, a description in Markdown, and the properties through the same pickers the issue
 // panel uses. It only collects the draft; what happens next (queue it, show it as waiting, tell if the server refuses) is
 // `createIssue`, so the issue appears in the list at once, offline too, and the dialog never waits for the server.
 import { type IssueCreateInput, MAX_DESCRIPTION_LENGTH } from '@torch/shared/mutations/issue';
@@ -7,8 +7,8 @@ import { Avatar } from '../design/components/Avatar.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
 import { Popover } from '../design/components/Popover.tsx';
-import { Textarea } from '../design/components/Textarea.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
+import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import type { CreateDefaults } from './create-store.ts';
 import type { TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
@@ -208,15 +208,15 @@ export function CreateIssueDialog({
             {problem}
           </p>
         ) : null}
-        <Textarea
-          aria-label={t('issues.create.descriptionLabel')}
+        <MarkdownEditor
+          label={t('issues.create.descriptionLabel')}
           placeholder={t('issues.create.descriptionPlaceholder')}
           value={draft.description ?? ''}
           maxLength={MAX_DESCRIPTION_LENGTH}
           rows={5}
-          onChange={(event) =>
-            setDraft((current) => ({ ...current, description: event.target.value }))
-          }
+          workspaceId={team.workspaceId}
+          teamId={team.id}
+          onChange={(description) => setDraft((current) => ({ ...current, description }))}
         />
         <fieldset className="issue-panel__properties create-issue__properties">
           <legend>{t('issue.properties')}</legend>

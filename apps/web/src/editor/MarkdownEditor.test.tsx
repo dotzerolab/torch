@@ -51,6 +51,7 @@ type HarnessProps = {
   onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   disabled?: boolean;
   label?: string;
+  tabs?: boolean;
 };
 
 function Harness({
@@ -59,6 +60,7 @@ function Harness({
   onKeyDown,
   disabled,
   label = 'Description',
+  tabs,
 }: HarnessProps) {
   const [value, setValue] = useState(initial);
   return (
@@ -72,6 +74,7 @@ function Harness({
         teamId="t1"
         {...(onKeyDown ? { onKeyDown } : {})}
         {...(disabled ? { disabled } : {})}
+        {...(tabs === undefined ? {} : { tabs })}
       />
       <output data-testid="value">{value}</output>
     </>
@@ -336,6 +339,19 @@ describe('Write and Preview', () => {
 
     expect(screen.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
     expect(menu()).toBeNull();
+  });
+});
+
+describe('without tabs', () => {
+  it('draws no tab pair when the host has its own, and still edits and opens its menus', async () => {
+    const user = userEvent.setup();
+    render(<Harness tabs={false} />);
+
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(field()).toBeVisible();
+    await user.type(field(), '/');
+    expect(menu()).not.toBeNull();
   });
 });
 

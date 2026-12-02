@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { CreateIssueDialog } from './CreateIssueDialog.tsx';
 import type { CreateDefaults } from './create-store.ts';
 import { makeData } from './testing.ts';
+
+vi.mock('../settings/admin-api.ts', () => ({
+  adminApi: { mentionCandidates: vi.fn(async () => ({ members: [] })) },
+}));
+vi.mock('../palette/search-api.ts', () => ({
+  fetchSearch: vi.fn(async () => {
+    throw new ApiError(0, 'network', 'offline');
+  }),
+}));
 
 const TEAM = { id: 't', workspaceId: 'w', key: 'ENG', name: 'Engineering' };
 
@@ -170,5 +180,72 @@ describe('CreateIssueDialog', () => {
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Refused one');
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Text');
     expect(screen.getByRole('button', { name: /Labels/ })).toHaveTextContent('Bug');
+  });
+});
+
+describe('CreateIssueDialog: the description is the Markdown editor', () => {
+  const description = () => screen.getByRole('textbox', { name: 'Description' });
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+  });
+
+  it('opens the slash menu, and what is chosen goes to the create', async () => {
+    const { user, onCreate, title } = setup();
+
+    await user.type(title(), 'Plan');
+    await user.type(description(), '/che');
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Enter}step one');
+    await user.click(screen.getByRole('button', { name: 'Create issue' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Plan', description: '- [ ] step one' }),
+    );
+  });
+
+  it('Escape with the menu open keeps the dialog open, and a second Escape closes it', async () => {
+    const { user, onClose } = setup();
+    await user.type(description(), '/che');
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('Mod+Enter creates the issue even while the menu is open', async () => {
+    const { user, onCreate, title } = setup();
+    await user.type(title(), 'Quick');
+    await user.type(description(), '/che{Control>}{Enter}{/Control}');
+
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Quick' }));
+  });
+
+  it('holds a description of 100,000 characters and edits it', async () => {
+    const { user, onCreate, title } = setup({ title: 'Long', description: 'x'.repeat(99_999) });
+
+    expect(description()).toHaveValue('x'.repeat(99_999));
+    await user.type(description(), 'y');
+    await user.type(description(), 'z');
+    await user.click(screen.getByRole('button', { name: 'Create issue' }));
+
+    expect(title()).toBeInTheDocument();
+    const sent = onCreate.mock.calls[0]?.[0] as { description: string };
+    expect(sent.description).toHaveLength(100_000);
+    expect(sent.description.endsWith('xy')).toBe(true);
+  });
+
+  it('still types offline, and the # menu says it needs a connection', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const { user } = setup();
+
+    await user.type(description(), 'see #cr');
+
+    expect(await screen.findByText('This menu needs a connection.')).toBeInTheDocument();
+    expect(description()).toHaveValue('see #cr');
   });
 });

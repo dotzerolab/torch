@@ -40,6 +40,8 @@ export type MarkdownEditorProps = {
   id?: string;
   ref?: Ref<HTMLTextAreaElement>;
   className?: string;
+  /** False when the host has tabs of its own (the document editor): no tab pair here, and no preview. Default true. */
+  tabs?: boolean;
   /** Called for every key the editor does not use itself, Cmd or Ctrl+Enter included. */
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onBlur?: () => void;
@@ -85,6 +87,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     id,
     ref,
     className,
+    tabs = true,
     onKeyDown,
     onBlur,
   } = props;
@@ -318,33 +321,35 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
 
   return (
     <div className={className ? `md-editor ${className}` : 'md-editor'}>
-      <div role="tablist" aria-label={t('editor.tabs')} className="md-editor__tabs">
-        {(['write', 'preview'] as const).map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={tabId(name)}
-            aria-selected={view === name}
-            aria-controls={panelId}
-            className="md-editor__tab"
-            onClick={() => {
-              returning.current = name === 'write' && view === 'preview';
-              show(name);
-            }}
-          >
-            {t(name === 'write' ? 'editor.write' : 'editor.preview')}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={panelId} aria-labelledby={tabId(view)}>
+      {tabs ? (
+        <div role="tablist" aria-label={t('editor.tabs')} className="md-editor__tabs">
+          {(['write', 'preview'] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              id={tabId(name)}
+              aria-selected={view === name}
+              aria-controls={panelId}
+              className="md-editor__tab"
+              onClick={() => {
+                returning.current = name === 'write' && view === 'preview';
+                show(name);
+              }}
+            >
+              {t(name === 'write' ? 'editor.write' : 'editor.preview')}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div {...(tabs ? { role: 'tabpanel', id: panelId, 'aria-labelledby': tabId(view) } : {})}>
         <div className="md-editor__field" hidden={view !== 'write'}>
           <Textarea
             ref={setField}
             {...(id ? { id } : {})}
             aria-label={label}
             aria-autocomplete="list"
-            {...(open
+            {...(choosing
               ? {
                   'aria-controls': menuId,
                   'aria-activedescendant': entries[active]

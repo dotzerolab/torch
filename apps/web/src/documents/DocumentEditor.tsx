@@ -3,8 +3,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError } from '../api.ts';
 import { MarkdownContent } from '../comments/MarkdownContent.tsx';
 import { documentContentKey, refreshAfterWrite } from '../comments/refresh.ts';
+import { useIssueKeys } from '../comments/useIssueKeys.ts';
 import { cx } from '../design/cx.ts';
-import { Button, Input, Textarea, useLocale, useT } from '../design/index.ts';
+import { Button, Input, useLocale, useT } from '../design/index.ts';
+import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
+import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { enqueueWrite, pendingCount, subscribePending } from '../sync/outbox.ts';
 import { documentErrorMessage } from './errors.ts';
 
@@ -47,6 +50,8 @@ export function DocumentEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const people = useMentionCandidates(workspaceId, teamId);
+  const issueKeys = useIssueKeys();
   const waiting = useSyncExternalStore(
     subscribePending,
     () => pendingCount(workspaceId),
@@ -124,7 +129,7 @@ export function DocumentEditor({
         {body.trim() === '' ? (
           <p className="doc-editor__empty">{t('documents.previewEmpty')}</p>
         ) : (
-          <MarkdownContent source={body} />
+          <MarkdownContent source={body} mentions={people.handles} issueKeys={issueKeys} />
         )}
       </div>
     );
@@ -166,19 +171,22 @@ export function DocumentEditor({
         ))}
       </div>
       {tab === 'write' ? (
-        <Textarea
-          aria-label={t('documents.bodyLabel')}
+        <MarkdownEditor
+          tabs={false}
+          label={t('documents.bodyLabel')}
           value={draft.body}
           rows={16}
           maxLength={MAX_DOCUMENT_LENGTH}
-          onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+          workspaceId={workspaceId}
+          teamId={teamId}
+          onChange={(body) => setDraft({ ...draft, body })}
           onKeyDown={saveOnShortcut}
           onBlur={save}
         />
       ) : draft.body.trim() === '' ? (
         <p className="doc-editor__empty">{t('documents.previewEmpty')}</p>
       ) : (
-        <MarkdownContent source={draft.body} />
+        <MarkdownContent source={draft.body} mentions={people.handles} issueKeys={issueKeys} />
       )}
       <div className="doc-editor__bar">
         {error ? (

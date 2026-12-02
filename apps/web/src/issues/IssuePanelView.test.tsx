@@ -36,6 +36,10 @@ function setup(extra: Partial<Parameters<typeof IssuePanelView>[0]> = {}) {
   return { user, props };
 }
 
+vi.mock('../settings/admin-api.ts', () => ({
+  adminApi: { mentionCandidates: vi.fn(async () => ({ members: [] })) },
+}));
+
 describe('IssuePanelView', () => {
   it('shows the issue: identifier, title, description kept in lines, and its properties', () => {
     setup();
@@ -196,5 +200,34 @@ describe('IssuePanelView', () => {
 
       expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('IssuePanelView: the description editor', () => {
+  it('edits in the Markdown editor: "/" opens the menu, and Escape closes the menu before the edit', async () => {
+    const { user, props } = setup({ description: 'Start' });
+    await user.click(screen.getByTestId('issue-description'));
+    const box = screen.getByRole('textbox', { name: 'Description' });
+
+    await user.type(box, '\n/che');
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
+    expect(props.onSaveDescription).not.toHaveBeenCalled();
+  });
+
+  it('saves what the menu inserted', async () => {
+    const { user, props } = setup({ description: 'Start' });
+    await user.click(screen.getByTestId('issue-description'));
+    const box = screen.getByRole('textbox', { name: 'Description' });
+
+    await user.type(box, '\n/quo{Enter}said');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(props.onSaveDescription).toHaveBeenCalledWith('Start\n> said');
   });
 });
