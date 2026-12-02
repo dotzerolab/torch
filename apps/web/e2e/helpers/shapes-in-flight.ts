@@ -1,8 +1,8 @@
 import type { BrowserContext, Page, Request } from '@playwright/test';
 
-/** The snapshot shapes: tables read once and then closed (labels, states, links, an issue's detail). */
+/** The snapshot shapes: tables read once and then closed (labels, states, links, an issue's detail, comments and files). */
 const SNAPSHOT_SHAPE =
-  /\/(workflow-states|labels|issue-labels|issue-relations|issue-links|issue-subscribers|workspace-labels)$|\/issues\/[^/]+\/(detail|activity)$/;
+  /\/(workflow-states|labels|issue-labels|issue-relations|issue-links|issue-subscribers|workspace-labels)$|\/issues\/[^/]+\/(detail|activity|comments|attachments)$/;
 
 /** Does a sync path name a snapshot shape (one short request, no connection kept open)? */
 export const isSnapshotShape = (pathname: string): boolean => SNAPSHOT_SHAPE.test(pathname);
