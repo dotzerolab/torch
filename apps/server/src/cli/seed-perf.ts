@@ -138,6 +138,9 @@ async function enrich(tx: Tx, workspaceId: string, teamId: string): Promise<void
       from issue parent
      where child.team_id = ${teamId} and child.number % 50 = 0 and child.parent_id is null
        and parent.team_id = child.team_id and parent.number = child.number - 1`);
+  // The planner's statistics, as autovacuum has them a minute after a bulk load: a search measured right after the seed
+  // must not be measured on a table the planner has never looked at.
+  await tx.execute(sql`analyze issue`);
 }
 
 export async function seedPerf(
