@@ -247,22 +247,13 @@ describe('body limits of the routes that take large bodies', () => {
     ['PATCH', `/api/w/${ws}/comments/${id}`],
     ['POST', `/api/w/${ws}/teams/${id}/documents`],
     ['PATCH', `/api/w/${ws}/documents/${id}`],
+    ['POST', `/api/w/${ws}/templates`],
+    ['PATCH', `/api/w/${ws}/templates/${id}`],
   ])('%s %s takes a 100 KiB body to the route', async (method, path) => {
     const res = await send(path, method, 100 * 1024);
 
     expect(res.status).toBe(401);
   });
-
-  it.each([
-    ['POST', `/api/w/${ws}/templates`],
-    ['PATCH', `/api/w/${ws}/templates/${id}`],
-  ])(
-    '%s %s takes a 40 KiB body to the route, and refuses 100 KiB there with 413',
-    async (method, path) => {
-      expect((await send(path, method, 40 * 1024)).status).toBe(401);
-      expect((await send(path, method, 100 * 1024)).status).toBe(413);
-    },
-  );
 
   it.each([
     ['POST', `/api/w/${ws}/members`],

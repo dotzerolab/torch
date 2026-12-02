@@ -2,10 +2,11 @@ import type { TemplateDto } from '@torch/shared/templates';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { WRITES_PER_MINUTE } from '../issues/http.ts';
+import { ISSUE_BODY_LIMIT } from '../issues/routes.ts';
 import { createWorkspaceFixture, type WorkspaceFixture } from '../test/fixtures.ts';
 import { headerActorResolver, TEST_MEMBER_HEADER } from '../test/header-actor-resolver.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
-import { createTemplateRoutes, TEMPLATE_BODY_LIMIT } from './routes.ts';
+import { createTemplateRoutes } from './routes.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -218,22 +219,32 @@ describe.skipIf(!databaseUrl)('template routes', () => {
   });
 
   describe('body size', () => {
-    it('takes a body of 40 KiB and refuses one past 64 KiB with 413', async () => {
+    it('saves a description of 100,000 multi-byte characters, and refuses a body past the issue limit with 413', async () => {
       const { f, as } = await setup();
-      expect(TEMPLATE_BODY_LIMIT).toBe(64 * 1024);
+      const description = '€'.repeat(100_000);
+      expect(new TextEncoder().encode(description).length).toBeGreaterThan(64 * 1024);
 
       const fits = await as('owner', 'POST', '', {
-        name: 'Big',
+        name: 'Long',
         teamId: f.teams.eng.id,
-        fields: { description: 'x'.repeat(40 * 1024) },
+        fields: { description },
       });
+      const patched = await as(
+        'owner',
+        'PATCH',
+        `/${((await fits.json()) as { template: TemplateDto }).template.id}`,
+        {
+          fields: { description },
+        },
+      );
       const over = await as('owner', 'POST', '', {
         name: 'Huge',
         teamId: f.teams.eng.id,
-        fields: { description: 'x'.repeat(70 * 1024) },
+        fields: { description: 'x'.repeat(ISSUE_BODY_LIMIT + 1) },
       });
 
       expect(fits.status).toBe(201);
+      expect(patched.status).toBe(200);
       expect(over.status).toBe(413);
       expect(((await over.json()) as { error: string }).error).toBe('invalid_input');
     });

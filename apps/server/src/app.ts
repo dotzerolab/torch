@@ -86,7 +86,7 @@ export function listRoutes(app: App): RouteInfo[] {
 const MAX_BODY_BYTES = 16 * 1024;
 
 // The issue, comment and document routes take texts of up to 100000 characters, so each carries its own, larger limit
-// (and sits behind the session check before it reads a byte of it); a template carries a description too, with a limit of 64 KiB.
+// (and sits behind the session check before it reads a byte of it); a template carries a description too, with the limit of an issue.
 const LARGE_BODY_PATH =
   /^\/api\/w\/[^/]+\/(issues|comments|documents|templates|teams\/[^/]+\/documents)(\/|$)/;
 

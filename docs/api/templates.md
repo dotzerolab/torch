@@ -20,7 +20,7 @@ writes). Everything is checked against the caller's permissions, see [permission
   left) stays in the template; whoever uses it fills what is still there.
 - A person who cannot see the assignee of a template (a guest who shares no team with them) receives the template
   **without** `assigneeId`.
-- A body is at most 64 KiB (413 past it). **One person writes at most 60 times a minute** (create, edit and delete
+- A body is at most 512 KiB, the limit of an issue (413 past it): a description of 100,000 characters can be 400 KB. **One person writes at most 60 times a minute** (create, edit and delete
   together, the same budget as saved views and comments; reads are not counted). More is 429 `rate_limited` with a
   `Retry-After` header in seconds.
 - Nothing is cached: every answer is `Cache-Control: no-store`.
@@ -81,5 +81,5 @@ An unknown field, or one outside these rules, is 400 `invalid_input`.
 | 403    | `forbidden`      | The person sees the team but may not write its templates.                                    |
 | 404    | `not_found`      | A malformed id, or a template or team the person cannot see or that does not exist.          |
 | 409    | `template_limit` | The team already keeps 50 templates.                                                         |
-| 413    | `invalid_input`  | The body is larger than 64 KiB.                                                              |
+| 413    | `invalid_input`  | The body is larger than 512 KiB.                                                             |
 | 429    | `rate_limited`   | More than 60 writes in a minute (see `Retry-After`).                                         |

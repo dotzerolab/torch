@@ -2,7 +2,8 @@
 // `PATCH /w/:ws/templates/:templateId` -> `{ template }`; `DELETE /w/:ws/templates/:templateId` -> `{ id }`. Refusals are
 // `{ error, message }`: 404 for a template or team the actor cannot see, 403 for one they see but may not change, 400 for a
 // body that is not a template or names an id the team cannot use, 409 `template_limit` past 50 in a team, 413 for a body
-// over 64 KiB, 429 `rate_limited` past 60 writes a minute by one member. Every answer is private: `Cache-Control: no-store`.
+// over 512 KiB (the limit of an issue: a description of 100,000 characters is up to ~400 KB), 429 `rate_limited` past
+// 60 writes a minute by one member. Every answer is private: `Cache-Control: no-store`.
 
 import { templateInput, templateUpdateInput } from '@torch/shared/templates';
 import { Hono } from 'hono';
@@ -18,13 +19,11 @@ import {
   WRITE_WINDOW_MS,
   WRITES_PER_MINUTE,
 } from '../issues/http.ts';
+import { ISSUE_BODY_LIMIT } from '../issues/routes.ts';
 import type { ActorResolver } from '../permissions/load-actor.ts';
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from './service.ts';
 
 export type TemplateRouteDeps = { orm: Orm; auth: ActorResolver; now?: () => Date };
-
-/** The largest body a template write takes: a name and a few fields, a description of a few pages at most. */
-export const TEMPLATE_BODY_LIMIT = 64 * 1024;
 
 export function createTemplateRoutes(deps: TemplateRouteDeps): Hono {
   const routes = new Hono();
@@ -47,7 +46,7 @@ export function createTemplateRoutes(deps: TemplateRouteDeps): Hono {
 
   routes.post(
     '/w/:workspaceId/templates',
-    bodyLimit({ maxSize: TEMPLATE_BODY_LIMIT, onError: tooLarge }),
+    bodyLimit({ maxSize: ISSUE_BODY_LIMIT, onError: tooLarge }),
     async (c) => {
       const actor = await actorOf(c, deps.auth);
       if (actor instanceof Response) return actor;
@@ -64,7 +63,7 @@ export function createTemplateRoutes(deps: TemplateRouteDeps): Hono {
 
   routes.patch(
     '/w/:workspaceId/templates/:templateId',
-    bodyLimit({ maxSize: TEMPLATE_BODY_LIMIT, onError: tooLarge }),
+    bodyLimit({ maxSize: ISSUE_BODY_LIMIT, onError: tooLarge }),
     async (c) => {
       const actor = await actorOf(c, deps.auth);
       if (actor instanceof Response) return actor;
