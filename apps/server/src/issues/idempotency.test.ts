@@ -9,7 +9,7 @@ import {
   teamMember,
 } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, freshTeam, makeIssue, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -18,6 +18,17 @@ import { addLink, removeLink } from './links.ts';
 import { addRelation, removeRelation } from './relations.ts';
 import { addSubscriber, removeSubscriber } from './subscribers.ts';
 import { updateIssue } from './update-issue.ts';
+
+// `canEditIssues` is true for everybody who sees the team today; a test turns it off to stand for a role that reads only.
+const editing = vi.hoisted(() => ({ denied: false }));
+vi.mock('@torch/shared/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@torch/shared/permissions')>();
+  return {
+    ...actual,
+    canEditIssues: (...args: Parameters<typeof actual.canEditIssues>) =>
+      !editing.denied && actual.canEditIssues(...args),
+  };
+});
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -225,6 +236,29 @@ describe.skipIf(!databaseUrl)('idempotent edits and deletes', () => {
       );
 
       expect(refused(replay).status).toBe(404);
+    });
+
+    it('a replay by somebody who still sees the issue but can no longer edit it is 403, not the stored answer', async () => {
+      const { db, first, as } = await world();
+      const actor = await as('member');
+      got(
+        await updateIssue(db.orm, actor, first.id, { priority: 3 }, { idempotencyKey: 'patch-7' }),
+      );
+      // Today anybody who sees a team edits its issues; this stands for the day a read-only role exists.
+      editing.denied = true;
+      try {
+        const replay = await updateIssue(
+          db.orm,
+          actor,
+          first.id,
+          { priority: 3 },
+          { idempotencyKey: 'patch-7' },
+        );
+
+        expect(refused(replay).status).toBe(403);
+      } finally {
+        editing.denied = false;
+      }
     });
 
     it('two requests with the same key at once make one change', async () => {

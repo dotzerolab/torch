@@ -86,7 +86,7 @@ async function createInTransaction(
     tx,
     requested,
     idempotencyKeyValue,
-    hashRequest(data),
+    hashRequest({ op: 'issue.create', ...data }),
     async () => {
       created = await createRows(tx, requested, data);
       return { status: 201, body: { issueId: created.issue.id, txid: created.txid } };
