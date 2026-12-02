@@ -200,7 +200,7 @@ describe.skipIf(!databaseUrl)('search route', () => {
       const spy = spyOnPool(getDb().pool, {
         // A real cancellation: the connection sleeps past the transaction's own statement timeout.
         before: async (text, run) => {
-          if (text.includes('with page as')) await run('select pg_sleep(1)');
+          if (text.includes('with candidates as')) await run('select pg_sleep(1)');
         },
       });
       try {

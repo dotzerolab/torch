@@ -71,6 +71,12 @@ Answers `{ hits }`, best first:
   `teamId` is given, and is an ordinary word otherwise.
 - Order: the exact identifier, then the hits that match in the title, then the rank of the text, then the most recently
   changed. Text that holds no letters or digits (only punctuation or emoji) finds nothing, without an error.
+- **A broad query reads the text of at most 200 matches.** The search takes the best 200 matches by identifier, then
+  title, then most recent change, and only those are ranked by their text and cut to `limit`. With 200 matches or fewer
+  nothing changes; past that, the identifier and title hits are always among the 200, and a hit that matches in the
+  description alone competes by recency. A query that is more specific narrows the matches.
+- A snippet is cut from the first 20,000 characters of a description. A word further in still finds the issue
+  (`match: "description"`), with `snippet: null`.
 
 ## Errors
 

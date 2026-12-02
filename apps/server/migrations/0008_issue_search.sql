@@ -9,5 +9,7 @@ AS $$
   SELECT setweight(to_tsvector('simple', coalesce(title, '')), 'A')
       || setweight(to_tsvector('simple', coalesce(left(description, 100000), '')), 'B')
 $$;--> statement-breakpoint
-CREATE INDEX issue_search_vector_idx ON issue USING gin (issue_search_vector(title, description));--> statement-breakpoint
-CREATE INDEX issue_title_trgm_idx ON issue USING gin (title gin_trgm_ops);
+-- fastupdate = off: a write updates the index at once. With the default pending list the planner prices every unflushed
+-- entry into each search and falls back to filtering by team, which recomputes the vector of every row on each keystroke.
+CREATE INDEX issue_search_vector_idx ON issue USING gin (issue_search_vector(title, description)) WITH (fastupdate = off);--> statement-breakpoint
+CREATE INDEX issue_title_trgm_idx ON issue USING gin (title gin_trgm_ops) WITH (fastupdate = off);

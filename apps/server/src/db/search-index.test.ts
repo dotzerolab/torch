@@ -82,6 +82,18 @@ describe.skipIf(!databaseUrl)('issue search index', () => {
     expect(result.rows).toHaveLength(1);
   });
 
+  it('both indexes update at once, with no pending list', async () => {
+    const { rows } = await getDb().pool.query<{ relname: string; reloptions: string[] }>(
+      `select relname, reloptions from pg_class
+       where relname in ('issue_search_vector_idx', 'issue_title_trgm_idx') order by relname`,
+    );
+
+    expect(rows.map((row) => [row.relname, row.reloptions])).toEqual([
+      ['issue_search_vector_idx', ['fastupdate=off']],
+      ['issue_title_trgm_idx', ['fastupdate=off']],
+    ]);
+  });
+
   it('the issue table has no tsvector column', async () => {
     const { rows } = await getDb().pool.query(
       `select column_name from information_schema.columns

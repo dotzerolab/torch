@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorkspaceFixture, type WorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, makeIssue, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
-import { buildSearchStatement, searchIssues } from './service.ts';
+import { buildSearchStatement, CANDIDATE_CAP, searchIssues } from './service.ts';
 import { searchTerms } from './terms.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -384,6 +384,17 @@ describe.skipIf(!databaseUrl)('issue search service', () => {
       expect(title?.snippet).toBeNull();
     });
 
+    it('finds a word past the 20,000 characters a snippet reads, and gives no snippet for it', async () => {
+      const { f, issue, hits } = await world();
+      await issue(f.teams.eng.id, 'Long case', `${'filler '.repeat(4000)}farawayword`);
+
+      const [hit] = await hits('owner', 'farawayword', { teamId: f.teams.eng.id });
+
+      expect(hit?.title).toBe('Long case');
+      expect(hit?.match).toBe('description');
+      expect(hit?.snippet).toBeNull();
+    });
+
     it('carries nothing of the issue but the contract (no description, no vector)', async () => {
       const { hits } = await world();
 
@@ -404,6 +415,29 @@ describe.skipIf(!databaseUrl)('issue search service', () => {
           'updatedAt',
         ].sort(),
       );
+    });
+  });
+
+  describe('a broad query', () => {
+    it('still puts the identifier and the title hits before more description hits than the candidate cap', async () => {
+      const { db, f, issue, hits } = await world();
+      await issue(f.teams.eng.id, 'Eng 1 title hit', '');
+      // Newer than the title hit, and more of them than the second stage reads.
+      await db.pool.query(
+        `insert into issue (workspace_id, team_id, number, title, description, state_id, creator_id)
+         select $1, $2, 2000 + n, 'Unrelated ' || n, 'eng 1 notes ' || n, $3, $4
+         from generate_series(1, ${CANDIDATE_CAP + 50}) as n`,
+        [f.workspaceId, f.teams.eng.id, f.states.eng.backlog.id, f.members.owner.id],
+      );
+
+      const found = await hits('owner', 'eng-1', { teamId: f.teams.eng.id, limit: '50' });
+
+      expect(found).toHaveLength(50);
+      expect(found[0]?.identifier).toBe('ENG-1');
+      expect(found[0]?.match).toBe('identifier');
+      expect(found[1]?.title).toBe('Eng 1 title hit');
+      expect(found[1]?.match).toBe('title');
+      expect(found.slice(2).every((hit) => hit.match === 'description')).toBe(true);
     });
   });
 
@@ -429,10 +463,6 @@ describe.skipIf(!databaseUrl)('issue search service', () => {
           [f.workspaceId, teamId, stateId, f.members.owner.id],
         );
       }
-      // Flush the pending entries of the GIN indexes (autovacuum does it on a live table): the planner prices them in.
-      await db.pool.query(
-        "select gin_clean_pending_list('issue_search_vector_idx'), gin_clean_pending_list('issue_title_trgm_idx')",
-      );
       await db.pool.query('analyze issue');
       const statement = buildSearchStatement(searchTerms('needle'), {
         workspaceId: f.workspaceId,
