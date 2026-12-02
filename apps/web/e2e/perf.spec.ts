@@ -416,7 +416,7 @@ test('@perf a keystroke in the filter field < 100 ms while a 200-issue bulk edit
 const SEARCH_QUERIES = [
   ...[101, 2024, 4242, 7777, 9876].map((number) => `issue ${number}`),
   ...['retry', 'webhook', 'invoice', 'latency', 'rollback'],
-  ...['migra', 'notif', 'perm', 'sched', 'repo'],
+  ...['migra', 'notif', 'perm', 'schem', 'repo'],
   ...[101, 2024, 4242, 7777, 9876].map((number) => `isue ${number}`),
   ...[101, 2024, 4242, 7777, 9876].map((number) => `PERF-${number}`),
   // Two letters: the prefix of every title, of every description word that starts with it.
