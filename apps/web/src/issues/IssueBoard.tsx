@@ -50,7 +50,7 @@ export function IssueBoard({
   names?: ReadonlyMap<string, string>;
   initialRect?: { width: number; height: number };
   revealId?: string;
-  /** The "+" of a column (creating an issue in it) arrives with the create flow. */
+  /** What the header of a column holds after its title (the "+" that adds an issue to it). */
   renderHeaderAction?: (section: Section) => ReactNode;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
@@ -178,7 +178,9 @@ export function IssueBoard({
         setActiveId(row.id);
       },
       onFocus: (row) => setActiveId(row.id),
-      onStartRename: (row) => setRenamingId(row.id),
+      onStartRename: (row) => {
+        if (!row.pending) setRenamingId(row.id);
+      },
       onCommitRename: (row, title) => {
         setRenamingId(null);
         const next = title.trim();
@@ -187,10 +189,13 @@ export function IssueBoard({
       },
       onCancelRename: () => setRenamingId(null),
       onPicker: (row, kind) => {
+        if (row.pending) return;
         setPicker(kind ? { id: row.id, kind } : null);
         if (kind) setActiveId(row.id);
       },
-      onUpdate,
+      onUpdate: (row, patch) => {
+        if (!row.pending) onUpdate(row, patch);
+      },
     }),
     [selection, rowIds, onOpen, onPeek, onRename, onUpdate],
   );
@@ -214,8 +219,8 @@ export function IssueBoard({
         }
         if (inBoard() && selection.ids.size > 0) selection.clear();
       },
-      rename: () => currentRow && setRenamingId(currentRow.id),
-      picker: (kind) => currentRow && setPicker({ id: currentRow.id, kind }),
+      rename: () => currentRow && !currentRow.pending && setRenamingId(currentRow.id),
+      picker: (kind) => currentRow && !currentRow.pending && setPicker({ id: currentRow.id, kind }),
     },
     keysFree,
   );

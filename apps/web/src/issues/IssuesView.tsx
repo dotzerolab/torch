@@ -10,7 +10,7 @@ import type { TeamData } from './data.ts';
 import { FilterBar } from './FilterBar.tsx';
 import { IssueBoard } from './IssueBoard.tsx';
 import { IssueList } from './IssueList.tsx';
-import { buildSections, type IssueRow } from './model/engine.ts';
+import { buildSections, type IssueRow, type Section } from './model/engine.ts';
 import { SelectionProvider } from './SelectionContext.tsx';
 import type { ViewState } from './useViewState.ts';
 
@@ -35,6 +35,7 @@ export function IssuesView({
   revealId,
   aside,
   peekOpen,
+  renderHeaderAction,
   onOpen,
   onPeek,
   onClosePeek,
@@ -60,6 +61,8 @@ export function IssuesView({
   /** A side panel drawn beside the list (the issue preview). */
   aside?: ReactNode;
   peekOpen?: boolean;
+  /** The "+" of a section or column (an issue added to that group). */
+  renderHeaderAction?: (section: Section) => ReactNode;
   onOpen: (row: IssueRow) => void;
   onPeek?: (row: IssueRow) => void;
   onClosePeek?: () => void;
@@ -171,6 +174,7 @@ export function IssuesView({
                   onOpen={onOpen}
                   onPeek={onPeek}
                   peekOpen={peekOpen}
+                  renderHeaderAction={renderHeaderAction}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}
@@ -189,6 +193,7 @@ export function IssuesView({
                   onOpen={onOpen}
                   onPeek={onPeek}
                   peekOpen={peekOpen}
+                  renderHeaderAction={renderHeaderAction}
                   onClosePeek={onClosePeek}
                   onRename={onRename}
                   onUpdate={onUpdate}

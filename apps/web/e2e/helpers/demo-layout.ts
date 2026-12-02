@@ -62,3 +62,58 @@ export async function restoreDemoLayoutNow(): Promise<void> {
     await db.close();
   }
 }
+
+/** How many issues `seedDev` makes in each team of the demo workspace: the next one created is the number after it. */
+export const SEEDED_ISSUES = 50;
+
+/**
+ * Takes the demo workspace back to the issues `seedDev` made: deletes every issue a spec created (their activity, events and
+ * stored answers with them), puts each team's counter back, and removes the saved views and the labels the specs made.
+ */
+export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool']): Promise<void> {
+  const demo = `(select id from workspace where slug = 'demo')`;
+  const created = `(select id from issue where workspace_id = ${demo} and number > ${SEEDED_ISSUES})`;
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query(
+      `update issue set parent_id = null where workspace_id = ${demo} and parent_id in ${created}`,
+    );
+    await client.query(
+      `delete from event where workspace_id = ${demo} and subject_type = 'issue' and subject_id in ${created}`,
+    );
+    await client.query(
+      `delete from issue_activity where workspace_id = ${demo} and issue_id in ${created}`,
+    );
+    await client.query(
+      `delete from issue where workspace_id = ${demo} and number > ${SEEDED_ISSUES}`,
+    );
+    await client.query(
+      `update team set issue_counter = ${SEEDED_ISSUES} where workspace_id = ${demo} and key in ('ENG', 'OPS')`,
+    );
+    await client.query(`delete from idempotency_key where workspace_id = ${demo}`);
+    await client.query(`delete from saved_view where workspace_id = ${demo}`);
+    await client.query(
+      `delete from issue_label where workspace_id = ${demo} and label_id in (select id from label where workspace_id = ${demo} and name like 'e2e %')`,
+    );
+    await client.query(`delete from label where workspace_id = ${demo} and name like 'e2e %'`);
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Opens its own connection: for a spec's `afterAll`. */
+export async function restoreDemoIssuesNow(): Promise<void> {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is not set (see .env.example)');
+  const db = createDb(databaseUrl);
+  try {
+    await restoreDemoIssues(db.pool);
+  } finally {
+    await db.close();
+  }
+}

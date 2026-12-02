@@ -47,6 +47,7 @@ vi.mock('../sync/outbox.ts', () => ({
 }));
 
 const { useIssueRows, useTeamData } = await import('./data.ts');
+const { settlingCreates } = await import('./model/pending.ts');
 
 const WS = 'w1';
 const state = (id: string, position: number): SyncedWorkflowState => ({
@@ -129,6 +130,26 @@ function Rows() {
   );
 }
 
+function RowsWithQueue() {
+  const data = useTeamData(WS, 't1');
+  const { rows } = useIssueRows(WS, team, { meId: 'm1', states: data.states });
+  return (
+    <p data-testid="queued-rows">
+      {JSON.stringify(rows.map((r) => [r.identifier, r.issue.title, r.pending]))}
+    </p>
+  );
+}
+
+const queuedCreate = (key: string, title: string): OutboxWrite => ({
+  workspaceId: WS,
+  teamId: 't1',
+  method: 'POST',
+  path: `/api/w/${WS}/issues`,
+  body: { teamId: 't1', title, stateId: 's1' },
+  idempotencyKey: key,
+  meta: { kind: 'issue.create', teamId: 't1', draft: { teamId: 't1', title, stateId: 's1' } },
+});
+
 beforeEach(() => {
   pending = [];
   listeners.clear();
@@ -207,5 +228,49 @@ describe('useIssueRows', () => {
       ['ENG-1', ['c1']],
       ['ENG-2', []],
     ]);
+  });
+});
+
+describe('useIssueRows with a queue', () => {
+  it('lists a queued create as a waiting row with no number, after the real rows', async () => {
+    pending = [queuedCreate('k1', 'Offline A')];
+    render(<RowsWithQueue />);
+    await act(async () => {});
+
+    const rows = JSON.parse(screen.getByTestId('queued-rows').textContent ?? '[]');
+    expect(rows).toEqual([
+      ['ENG-1', 'i1', false],
+      ['ENG-2', 'i2', false],
+      ['', 'Offline A', true],
+    ]);
+  });
+
+  it('a create that was sent stays listed until the shape has it, so it never blinks out', async () => {
+    const write = queuedCreate('k2', 'Sent');
+    settlingCreates.add(write);
+    pending = [];
+    render(<RowsWithQueue />);
+    await act(async () => {});
+    expect(JSON.parse(screen.getByTestId('queued-rows').textContent ?? '[]').at(-1)).toEqual([
+      '',
+      'Sent',
+      true,
+    ]);
+
+    await act(async () => settlingCreates.done('k2'));
+
+    expect(JSON.parse(screen.getByTestId('queued-rows').textContent ?? '[]')).toHaveLength(2);
+  });
+
+  it('a create that is both queued and settling is one row', async () => {
+    const write = queuedCreate('k3', 'Both');
+    settlingCreates.add(write);
+    pending = [write];
+    render(<RowsWithQueue />);
+    await act(async () => {});
+
+    const rows = JSON.parse(screen.getByTestId('queued-rows').textContent ?? '[]');
+    expect(rows.filter((row: unknown[]) => row[1] === 'Both')).toHaveLength(1);
+    await act(async () => settlingCreates.done('k3'));
   });
 });

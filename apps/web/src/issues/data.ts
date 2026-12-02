@@ -15,7 +15,14 @@ import { type OutboxWrite, outbox } from '../sync/outbox.ts';
 import { useShape } from '../sync/shapes.ts';
 import { useIssuesFeed, useSnapshot } from '../sync/snapshot-hooks.ts';
 import type { IssueRow } from './model/engine.ts';
-import { applyLabelEdits, labelEditsFromWrites, recentLabelEdits } from './model/pending.ts';
+import {
+  applyLabelEdits,
+  defaultStateOf,
+  labelEditsFromWrites,
+  pendingCreates,
+  recentLabelEdits,
+  settlingCreates,
+} from './model/pending.ts';
 import { buildRows } from './model/row-model.ts';
 
 export type TeamData = {
@@ -124,6 +131,17 @@ export function usePendingWrites(workspaceId: string): readonly OutboxWrite[] {
   return writes;
 }
 
+/** The creates the server accepted that the issues shape has not caught up with yet (see `settlingCreates`). */
+function useSettlingWrites(): readonly OutboxWrite[] {
+  const [writes, setWrites] = useState<readonly OutboxWrite[]>(() => settlingCreates.active());
+  useEffect(() => {
+    const load = () => setWrites(settlingCreates.active());
+    load();
+    return settlingCreates.subscribe(load);
+  }, []);
+  return writes;
+}
+
 /**
  * The rows of a team's issues, ready for the view engine: identifier, label ids, and the label edits that are queued or
  * just confirmed shown as if the server had them. Also keeps the team's snapshots fresh while its issues are on screen.
@@ -131,6 +149,8 @@ export function usePendingWrites(workspaceId: string): readonly OutboxWrite[] {
 export function useIssueRows(
   workspaceId: string,
   team: Pick<SyncedTeam, 'id' | 'key'>,
+  /** Who looks and the states of the team: with them, the issues queued on this device are listed too. */
+  context?: { meId: string; states: readonly SyncedWorkflowState[] },
 ): { rows: IssueRow[]; ready: boolean } {
   const issuesCollection = useShape({ kind: 'issues', workspaceId, teamId: team.id });
   const linksCollection = useSnapshot({ kind: 'issueLabels', workspaceId, teamId: team.id });
@@ -139,6 +159,7 @@ export function useIssueRows(
   const issues = useLiveQuery({ query: (q) => q.from({ issue: issuesCollection }) });
   const links = useLiveQuery({ query: (q) => q.from({ link: linksCollection }) });
   const writes = usePendingWrites(workspaceId);
+  const settling = useSettlingWrites();
 
   const { data: issueRows } = issues;
   const { data: linkRows } = links;
@@ -151,7 +172,7 @@ export function useIssueRows(
       ),
     [issueRows, linkRows, team.id, team.key],
   );
-  const rows = useMemo(
+  const edited = useMemo(
     () =>
       applyLabelEdits(base, [
         ...recentLabelEdits.active(),
@@ -159,6 +180,24 @@ export function useIssueRows(
       ]),
     [base, writes, workspaceId],
   );
+  const meId = context?.meId;
+  const states = context?.states;
+  const rows = useMemo(() => {
+    if (meId === undefined || states === undefined) return edited;
+    // What waits in the outbox (every tab's) and what was sent but is not in the shape yet, one row per key.
+    const seen = new Set<string>();
+    const queued = [...writes, ...settling].filter((write) => {
+      if (seen.has(write.idempotencyKey)) return false;
+      seen.add(write.idempotencyKey);
+      return true;
+    });
+    const waiting = pendingCreates(
+      queued,
+      { id: team.id, key: team.key, workspaceId },
+      { meId, defaultStateId: defaultStateOf(states) },
+    );
+    return waiting.length === 0 ? edited : [...edited, ...waiting];
+  }, [edited, writes, settling, meId, states, team.id, team.key, workspaceId]);
   // The rows are there when the issues are; their labels may arrive a moment later and then appear on them.
   return { rows, ready: issues.isReady };
 }

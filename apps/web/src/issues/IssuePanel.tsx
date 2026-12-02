@@ -10,6 +10,7 @@ import { splitIdentifier } from '../routes.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { useShape } from '../sync/shapes.ts';
+import { createDialog } from './create-store.ts';
 import { useTeamData } from './data.ts';
 import { IssueActivity } from './IssueActivity.tsx';
 import { IssuePanelView } from './IssuePanelView.tsx';
@@ -114,7 +115,18 @@ function Loaded({
   };
   const sections = (
     <>
-      <SubIssues parent={parent} subIssues={progress.children} done={progress.done} data={data} />
+      <SubIssues
+        parent={parent}
+        subIssues={progress.children}
+        done={progress.done}
+        data={data}
+        onAdd={
+          readOnly
+            ? undefined
+            : () =>
+                createDialog.open({ teamId: row.issue.team_id, parentId: row.id }, row.identifier)
+        }
+      />
       <Relations
         relations={relations}
         rows={rows}

@@ -2,6 +2,7 @@ import type { Locale } from '@torch/shared/i18n';
 import { t } from '@torch/shared/i18n';
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import { useCallback, useMemo, useState } from 'react';
+import { useT } from '../design/locale.tsx';
 import { mutationErrorMessage } from '../errors.ts';
 import { navigate, useLocation } from '../navigation.ts';
 import { parseRoute } from '../routes.ts';
@@ -14,8 +15,11 @@ import { IssuePeek } from './IssuePeek.tsx';
 import { IssuesView } from './IssuesView.tsx';
 import { MyIssuesScreen } from './MyIssuesScreen.tsx';
 import { localDay } from './model/day.ts';
-import type { IssueRow } from './model/engine.ts';
-import { updateIssue } from './mutate.ts';
+import type { IssueRow, Section } from './model/engine.ts';
+import { quickAddDefaults } from './model/quick-add.ts';
+import { createIssue, updateIssue } from './mutate.ts';
+import { QuickAdd } from './QuickAdd.tsx';
+import { sectionTitle } from './sections.ts';
 import { useViewState } from './useViewState.ts';
 
 /** The issues of one team: its rows, grouped and ordered, in the list. */
@@ -32,7 +36,8 @@ function TeamIssues({
 }) {
   const issues = useShape({ kind: 'issues', workspaceId, teamId: team.id });
   const data = useTeamData(workspaceId, team.id);
-  const { rows, ready } = useIssueRows(workspaceId, team);
+  const { rows, ready } = useIssueRows(workspaceId, team, { meId: memberId, states: data.states });
+  const translate = useT();
   const [error, setError] = useState<string | null>(null);
   const today = useMemo(() => localDay(), []);
   const view = useViewState(team.id);
@@ -65,6 +70,23 @@ function TeamIssues({
     const rest = params.toString();
     navigate(rest ? `${pathname}?${rest}` : pathname, { replace: true });
   }, [pathname]);
+  // The "+" of a section or a column adds an issue to that group; a refusal comes back as a toast (`useOutboxEvents`).
+  const headerAction = useCallback(
+    (section: Section) => {
+      const defaults = quickAddDefaults(section, data.states);
+      if (!defaults) return null;
+      const group = sectionTitle(section, data, undefined, translate).text;
+      return (
+        <QuickAdd
+          group={group}
+          onAdd={(title) => {
+            createIssue(workspaceId, { ...defaults, teamId: team.id, title }).catch(() => {});
+          }}
+        />
+      );
+    },
+    [data, translate, workspaceId, team.id],
+  );
   // Enter opens the page of the issue; a queued issue has no number to open yet.
   const open = useCallback((row: IssueRow) => {
     if (row.identifier) navigate(`/issues/${row.identifier}`);
@@ -91,6 +113,7 @@ function TeamIssues({
       onPeek={peek}
       peekOpen={peeked !== null}
       onClosePeek={closePeek}
+      renderHeaderAction={headerAction}
       aside={
         peeked ? (
           <IssuePeek

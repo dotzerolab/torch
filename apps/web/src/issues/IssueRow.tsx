@@ -3,6 +3,7 @@
 import * as RadixPopover from '@radix-ui/react-popover';
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import type { PropertyId } from '@torch/shared/views';
+import { Clock } from 'lucide-react';
 import { type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
@@ -65,6 +66,17 @@ export function Cell({
   );
 }
 
+/** The sign on a row that waits for the server: it cannot be changed until the server has numbered it. */
+export function PendingMark() {
+  const t = useT();
+  return (
+    <span className="issue-row__pending" title={t('issues.pendingHint')}>
+      <Clock size={12} aria-hidden="true" />
+      <span className="visually-hidden">{t('issues.pendingHint')}</span>
+    </span>
+  );
+}
+
 export function TitleCell({
   row,
   renaming,
@@ -90,14 +102,17 @@ export function TitleCell({
 
   if (!renaming) {
     return (
-      // biome-ignore lint/a11y/noStaticElementInteractions: double-click is the pointer way to F2, which is the key way
-      <span
-        className="issue-row__title"
-        data-testid={`issue-title-${testKey}`}
-        onDoubleClick={() => handlers.onStartRename(row)}
-      >
-        {row.issue.title}
-      </span>
+      <>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is the pointer way to F2, which is the key way */}
+        <span
+          className="issue-row__title"
+          data-testid={`issue-title-${testKey}`}
+          onDoubleClick={() => handlers.onStartRename(row)}
+        >
+          {row.issue.title}
+        </span>
+        {row.pending ? <PendingMark /> : null}
+      </>
     );
   }
   return (

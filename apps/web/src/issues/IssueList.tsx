@@ -5,6 +5,7 @@ import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
 import type { ViewDisplay } from '@torch/shared/views';
 import {
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -39,6 +40,7 @@ export function IssueList({
   names,
   initialRect,
   revealId,
+  renderHeaderAction,
   onOpen,
   onPeek,
   peekOpen,
@@ -58,6 +60,8 @@ export function IssueList({
   initialRect?: { width: number; height: number };
   /** Scrolls to this issue and focuses it whenever the id changes. */
   revealId?: string;
+  /** What the header of a section holds after its title (the "+" that adds an issue to it). */
+  renderHeaderAction?: (section: Section) => ReactNode;
   onOpen: (row: Row) => void;
   /** A click or Space previews the issue; without it a click opens it. */
   onPeek?: (row: Row) => void;
@@ -184,7 +188,10 @@ export function IssueList({
         setActiveId(row.id);
       },
       onFocus: (row) => setActiveId(row.id),
-      onStartRename: (row) => setRenamingId(row.id),
+      // A row that waits for the server is read-only: it is not the server's yet, so nothing can be changed on it.
+      onStartRename: (row) => {
+        if (!row.pending) setRenamingId(row.id);
+      },
       onCommitRename: (row, title) => {
         setRenamingId(null);
         const next = title.trim();
@@ -193,10 +200,13 @@ export function IssueList({
       },
       onCancelRename: () => setRenamingId(null),
       onPicker: (row, kind) => {
+        if (row.pending) return;
         setPicker(kind ? { id: row.id, kind } : null);
         if (kind) setActiveId(row.id);
       },
-      onUpdate,
+      onUpdate: (row, patch) => {
+        if (!row.pending) onUpdate(row, patch);
+      },
     }),
     [selection, rowIds, onOpen, onPeek, onRename, onUpdate],
   );
@@ -220,8 +230,8 @@ export function IssueList({
         }
         if (inList() && selection.ids.size > 0) selection.clear();
       },
-      rename: () => currentRow && setRenamingId(currentRow.id),
-      picker: (kind) => currentRow && setPicker({ id: currentRow.id, kind }),
+      rename: () => currentRow && !currentRow.pending && setRenamingId(currentRow.id),
+      picker: (kind) => currentRow && !currentRow.pending && setPicker({ id: currentRow.id, kind }),
     },
     keysFree,
   );
@@ -285,6 +295,9 @@ export function IssueList({
                   {title.text}
                   <span className="issue-section__count">{ids.length}</span>
                 </h2>
+                {renderHeaderAction ? (
+                  <span className="issue-section__action">{renderHeaderAction(section)}</span>
+                ) : null}
               </div>
             );
           }

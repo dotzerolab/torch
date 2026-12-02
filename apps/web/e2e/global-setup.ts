@@ -6,7 +6,7 @@ import { seedDev } from '../../server/src/db/seed.ts';
 import { createDb } from '../../server/src/db.ts';
 import { readStorageConfig } from '../../server/src/files/config.ts';
 import { corsRules, createS3BucketAdmin, lifecycleRules } from '../../server/src/files/storage.ts';
-import { restoreDemoLayout } from './helpers/demo-layout.ts';
+import { restoreDemoIssues, restoreDemoLayout } from './helpers/demo-layout.ts';
 
 const REQUIRED = ['DATABASE_URL', 'ELECTRIC_URL', 'ELECTRIC_SECRET', 'SMTP_URL', 'MAILPIT_API_URL'];
 
@@ -55,6 +55,8 @@ export default async function globalSetup(): Promise<void> {
     // What the members, teams and invites specs change: the people invited, the teams created, the roles, names,
     // team memberships and deactivations all go back to the seeded layout.
     await restoreDemoLayout(db.pool);
+    // Issues, labels and saved views the issue specs made in an earlier run.
+    await restoreDemoIssues(db.pool);
 
     // The specs read ids that no signed-in guest may see; workers inherit these variables.
     const ids = await db.pool.query<{ workspace_id: string; ops_team_id: string }>(

@@ -794,3 +794,80 @@ button.issue-panel__description,
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
+
+/* ---- create issue ---- */
+.issue-section__action {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.issue-card[data-pending="true"] {
+  opacity: 0.7;
+}
+.issue-row__pending {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-2);
+  color: var(--fg-subtle);
+  vertical-align: middle;
+}
+.quick-add__field {
+  width: min(280px, 60vw);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.quick-add__field:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+}
+.dialog.create-issue {
+  width: min(640px, calc(100vw - var(--space-5)));
+}
+.create-issue__form {
+  display: grid;
+  gap: var(--space-3);
+}
+.create-issue__parent {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.create-issue__title {
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.create-issue__title:focus-visible {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+.create-issue__title[aria-invalid="true"] {
+  border-bottom-color: var(--danger);
+}
+.create-issue__properties {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.create-issue__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+.create-issue__more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
