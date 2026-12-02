@@ -124,6 +124,17 @@ describe.skipIf(!databaseUrl)('issue search service', () => {
       expect(await find('unicorn')).toEqual([]);
     });
 
+    it('puts a typo of the title after every exact match, and looks for it only when the exact ones leave room', async () => {
+      const { f, issue, hits } = await world();
+      await issue(f.teams.eng.id, 'Zebrafisch trip', '');
+
+      const room = await hits('owner', 'zebrafish', { teamId: f.teams.eng.id, limit: '5' });
+      const full = await hits('owner', 'zebrafish', { teamId: f.teams.eng.id, limit: '1' });
+
+      expect(room.map((hit) => hit.title)).toEqual(['Zebrafish plan', 'Zebrafisch trip']);
+      expect(full.map((hit) => hit.title)).toEqual(['Zebrafish plan']);
+    });
+
     it('puts the issue of an identifier first', async () => {
       const { hits } = await world();
 

@@ -66,7 +66,8 @@ Answers `{ hits }`, best first:
 - **Words** match as whole words and as the start of a word: `zebra` finds `Zebrafish`. The title weighs more than the
   description.
 - **A piece of the title** matches too (`brafi`), from 3 characters.
-- **A typo of the title** matches from 4 letters or digits (`zebrafich`).
+- **A typo of the title** matches from 4 letters or digits (`zebrafich`). It ranks below every other match, so it is
+  looked for only when the other matches do not fill the page.
 - **An identifier** (`ENG-12`) finds that issue first. A bare number (`12`) finds that number inside the team when
   `teamId` is given, and is an ordinary word otherwise.
 - Order: the exact identifier, then the hits that match in the title, then the rank of the text, then the most recently

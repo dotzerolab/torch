@@ -94,7 +94,9 @@ function predicates(terms: SearchTerms, scope: SearchScope) {
     query,
     identifier,
     vector,
-    candidates: present([vector, piece, typo]),
+    /** What matches exactly: the issue named, the words, a piece of the title. */
+    exact: [...identifier, ...present([vector, piece])],
+    typo,
     title: present([titleWords, piece]),
   };
 }
@@ -102,11 +104,11 @@ function predicates(terms: SearchTerms, scope: SearchScope) {
 /** True when the terms leave something to look for: a statement with nothing to match would only read the team. */
 const hasPredicate = (terms: SearchTerms, scope: SearchScope): boolean => {
   const found = predicates(terms, scope);
-  return found.identifier.length + found.candidates.length > 0;
+  return found.exact.length > 0 || found.typo !== null;
 };
 
 /**
- * The search statement, in two stages. The first reads the index only: the rows that match, with the keys that are cheap
+ * The search statement, in two stages. The first reads the indexes only: the rows that match, with the keys that are cheap
  * to know (the identifier, the title, the date), the best `CANDIDATE_CAP` of them. The second reads the text of those
  * rows alone: it asks whether the words are in the text, ranks, orders and cuts to `limit`; then, for the page only, the
  * state and, for a hit that matched in the description alone, the headline of its first 20,000 characters. Exported for
@@ -115,7 +117,7 @@ const hasPredicate = (terms: SearchTerms, scope: SearchScope): boolean => {
  * the id. A typo of the title only finds a row: it has no rank and comes last.
  */
 export function buildSearchStatement(terms: SearchTerms, scope: SearchScope): SQL {
-  const { query, identifier, candidates, title } = predicates(terms, scope);
+  const { query, identifier, exact, typo, title } = predicates(terms, scope);
   const text = query
     ? {
         join: sql`cross join lateral (select issue_search_vector(source.title, source.description) as v) as vec`,
@@ -126,17 +128,33 @@ export function buildSearchStatement(terms: SearchTerms, scope: SearchScope): SQ
   const headline = query
     ? sql`case when ranked.by_identifier or ranked.by_title or not ranked.by_text then null else ts_headline('simple', translate(left(body.description, ${SNIPPET_SOURCE_LENGTH}), ${`${SNIPPET_OPEN}${SNIPPET_CLOSE}`}, ''), ${query}, ${`StartSel=${SNIPPET_OPEN}, StopSel=${SNIPPET_CLOSE}, MaxFragments=1, MaxWords=24, MinWords=10, ShortWord=0`}) end`
     : sql`null`;
+  // One query per way of matching, put together: each can be answered by its own index with nothing left to check on the
+  // row. An OR of them in one WHERE would be checked again on every row the index found, and the check of the words
+  // reads the whole description.
+  const where = sql`${issue.workspaceId} = ${scope.workspaceId} and ${inArray(issue.teamId, scope.teamIds)} ${
+    scope.includeArchived ? sql`` : sql`and ${issue.archivedAt} is null`
+  }`;
+  const armOf = (arm: SQL) => sql`select ${issue.id} as id from ${issue} where ${where} and ${arm}`;
+  const found =
+    exact.length > 0
+      ? sql.join(exact.map(armOf), sql` union `)
+      : sql`select null::uuid as id where false`;
+  // A typo of the title ranks below every exact match, so it can only reach the page when the exact matches do not fill
+  // it: it is looked for only then, and only its newest `CANDIDATE_CAP` rows can be among the candidates. Titles that
+  // all look alike would otherwise match every row on every search.
+  const matched = typo
+    ? sql`select id from exact union (select ${issue.id} as id from ${issue} where ${where} and ${typo} and (select count(*) from exact) < ${scope.limit} order by ${issue.updatedAt} desc, ${issue.id} limit ${CANDIDATE_CAP})`
+    : sql`select id from exact`;
   return sql`
-    with candidates as (
+    with exact as (${found}),
+    matched as (${matched}),
+    candidates as (
       select ${issue.id} as id, ${issue.teamId} as team_id, ${issue.number} as number, ${issue.title} as title,
         ${issue.priority} as priority, ${issue.stateId} as state_id,
         ${issue.archivedAt} is not null as archived, ${issue.updatedAt} as updated_at,
         ${anyOf(identifier)} as by_identifier, ${anyOf(title)} as by_title
       from ${issue}
-      where ${issue.workspaceId} = ${scope.workspaceId}
-        and ${inArray(issue.teamId, scope.teamIds)}
-        ${scope.includeArchived ? sql`` : sql`and ${issue.archivedAt} is null`}
-        and ${anyOf([...identifier, ...candidates])}
+      join matched on matched.id = ${issue.id}
       order by by_identifier desc, by_title desc, ${issue.updatedAt} desc, ${issue.id}
       limit ${CANDIDATE_CAP}
     ), ranked as (
