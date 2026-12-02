@@ -212,7 +212,6 @@ export function useRowDnd(row: IssueRow, enabled: boolean, identifier: string): 
           {...attributes}
           tabIndex={active ? 0 : -1}
           onKeyDown={listeners?.onKeyDown as React.KeyboardEventHandler | undefined}
-          onClick={(event) => event.stopPropagation()}
         >
           <GripVertical size={14} aria-hidden="true" />
         </button>
