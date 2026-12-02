@@ -232,7 +232,31 @@ a.sidebar__item:hover {
   background: var(--success);
 }
 
-/* shortcut help */
+/* shortcut help: a filter field and the shortcuts in groups, two columns wide and one on a phone */
+.dialog.shortcut-dialog {
+  width: min(720px, calc(100vw - 2 * var(--space-4)));
+}
+.shortcut-help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.shortcut-help__empty {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.shortcut-help__groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+.shortcut-help__heading {
+  margin: 0 0 var(--space-1);
+  color: var(--fg-subtle);
+  font: var(--note-font);
+  letter-spacing: var(--note-letter-spacing);
+  text-transform: var(--note-case);
+}
 .shortcut-list {
   margin: 0;
   padding: 0;
@@ -261,6 +285,9 @@ a.sidebar__item:hover {
   }
   .shell-header {
     padding: 0 var(--space-3);
+  }
+  .shortcut-help__groups {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

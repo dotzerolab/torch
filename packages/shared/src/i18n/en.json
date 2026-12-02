@@ -640,5 +640,11 @@
   "palette.cmd.theme.system": "Theme: system",
   "palette.cmd.theme.light": "Theme: light",
   "palette.cmd.theme.dark": "Theme: dark",
-  "palette.cmd.switchWorkspace": "Switch to {workspace}"
+  "palette.cmd.switchWorkspace": "Switch to {workspace}",
+  "shortcuts.group.global": "General",
+  "shortcuts.group.issues": "Issues",
+  "shortcuts.group.filter": "Filter",
+  "shortcuts.group.peek": "Preview",
+  "shortcuts.filter.field": "Filter shortcuts",
+  "shortcuts.empty": "No shortcut matches."
 }

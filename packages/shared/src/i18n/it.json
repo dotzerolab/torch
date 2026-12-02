@@ -640,5 +640,11 @@
   "palette.cmd.theme.system": "Tema: sistema",
   "palette.cmd.theme.light": "Tema: chiaro",
   "palette.cmd.theme.dark": "Tema: scuro",
-  "palette.cmd.switchWorkspace": "Passa a {workspace}"
+  "palette.cmd.switchWorkspace": "Passa a {workspace}",
+  "shortcuts.group.global": "Generali",
+  "shortcuts.group.issues": "Issue",
+  "shortcuts.group.filter": "Filtro",
+  "shortcuts.group.peek": "Anteprima",
+  "shortcuts.filter.field": "Filtra le scorciatoie",
+  "shortcuts.empty": "Nessuna scorciatoia corrisponde."
 }

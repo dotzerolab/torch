@@ -164,6 +164,50 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 
+const canonicalStep = (step: Step) =>
+  [
+    step.mod && 'mod',
+    step.ctrl && 'ctrl',
+    step.meta && 'meta',
+    step.alt && 'alt',
+    step.shift && 'shift',
+    step.key,
+  ]
+    .filter(Boolean)
+    .join('+');
+const canonical = (keys: string) => parseKeys(keys).map(canonicalStep).join(' ');
+
+/**
+ * The shortcuts that would answer the same keys at once: the same chord or sequence in the same scope (`Esc` and
+ * `escape` are one chord). A shortcut in another scope does not conflict: scopes are for the help, and a screen
+ * that registers the same keys in two scopes decides itself which one it means.
+ */
+export function findShortcutConflicts(shortcuts: Shortcut[]): { keys: string; ids: string[] }[] {
+  const groups = new Map<string, { keys: string; ids: string[] }>();
+  for (const shortcut of shortcuts) {
+    const key = `${shortcut.scope ?? 'global'}\u0000${canonical(shortcut.keys)}`;
+    const group = groups.get(key);
+    if (group) group.ids.push(shortcut.id);
+    else groups.set(key, { keys: shortcut.keys, ids: [shortcut.id] });
+  }
+  return [...groups.values()].filter((group) => group.ids.length > 1);
+}
+
+const warnedConflicts = new Set<string>();
+
+/** In development: say once, in the console, that a shortcut was registered on keys another one already holds. */
+function warnOnConflict(id: string) {
+  if (!import.meta.env.DEV) return;
+  const all = [...entries.values()].map((entry) => entry.shortcut);
+  for (const conflict of findShortcutConflicts(all)) {
+    if (!conflict.ids.includes(id)) continue;
+    const mark = `${conflict.keys}|${conflict.ids.join(',')}`;
+    if (warnedConflicts.has(mark)) continue;
+    warnedConflicts.add(mark);
+    console.warn(`shortcut conflict: ${conflict.ids.join(' and ')} both answer "${conflict.keys}"`);
+  }
+}
+
 /**
  * Registers a shortcut and returns the function that removes it. A second registration with the same `id`
  * replaces the first (and the first one's remover then does nothing).
@@ -180,6 +224,7 @@ export function registerShortcut(
     order: previous?.order ?? nextOrder++,
   };
   entries.set(shortcut.id, entry);
+  warnOnConflict(shortcut.id);
   if (!listening) {
     document.addEventListener('keydown', onKeyDown);
     listening = true;

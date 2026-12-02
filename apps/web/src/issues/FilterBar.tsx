@@ -54,11 +54,13 @@ export function FilterBar({
   const t = useT();
   const [menu, setMenu] = useState<null | 'fields' | Field>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  useShortcut({ id: 'filter.open', keys: 'f', labelKey: 'shortcuts.filter.open' }, () =>
-    setMenu('fields'),
+  useShortcut(
+    { id: 'filter.open', keys: 'f', labelKey: 'shortcuts.filter.open', scope: 'filter' },
+    () => setMenu('fields'),
   );
-  useShortcut({ id: 'filter.search', keys: '/', labelKey: 'shortcuts.filter.search' }, () =>
-    searchRef.current?.focus(),
+  useShortcut(
+    { id: 'filter.search', keys: '/', labelKey: 'shortcuts.filter.search', scope: 'filter' },
+    () => searchRef.current?.focus(),
   );
 
   // The text is typed into a draft so a trailing space survives (the address keeps the trimmed text); it follows the
