@@ -120,7 +120,9 @@ export function buildSearchStatement(terms: SearchTerms, scope: SearchScope): SQ
   const { query, identifier, exact, typo, title } = predicates(terms, scope);
   const text = query
     ? {
-        join: sql`cross join lateral (select issue_search_vector(source.title, source.description) as v) as vec`,
+        // `offset 0` stops the planner from flattening the subquery into the match and the rank, which would compute the
+        // vector of the row twice.
+        join: sql`cross join lateral (select issue_search_vector(source.title, source.description) as v offset 0) as vec`,
         match: sql`vec.v @@ ${query}`,
         rank: sql`ts_rank(vec.v, ${query})`,
       }
