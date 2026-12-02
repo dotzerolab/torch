@@ -34,11 +34,46 @@ const LOOSE_LABELS = [
   { name: 'Performance', color: '#f59e0b' },
 ];
 const ESTIMATES = [1, 2, 3, 5, 8];
+// The words of the descriptions: everyday engineering words, so a search for one finds a share of the described issues.
+const DESCRIPTION_WORDS = [
+  'migration',
+  'queue',
+  'retry',
+  'timeout',
+  'login',
+  'invoice',
+  'search',
+  'index',
+  'cache',
+  'deploy',
+  'rollback',
+  'webhook',
+  'permission',
+  'dashboard',
+  'export',
+  'import',
+  'sync',
+  'offline',
+  'mobile',
+  'report',
+  'billing',
+  'notification',
+  'upload',
+  'session',
+  'token',
+  'schema',
+  'latency',
+  'backlog',
+  'release',
+  'review',
+];
 const FIRST_DUE_DAY = '2026-12-01';
 
 /**
  * Adds what the 10k views need to a performance team, whatever is missing and nothing twice: six labels (one group with
- * two labels), a label on every third issue, estimates, due dates and sub-issues. Safe to run on every start.
+ * two labels), a label on every third issue, estimates, due dates, sub-issues and descriptions (about 300 characters on
+ * every seventh issue, and 5 to 20 KB on every five-hundredth, as long ones are what a search has to read). Safe to run
+ * on every start.
  */
 async function enrich(tx: Tx, workspaceId: string, teamId: string): Promise<void> {
   const named = async (name: string) =>
@@ -84,11 +119,28 @@ async function enrich(tx: Tx, workspaceId: string, teamId: string): Promise<void
   await tx.execute(sql`
     update issue set due_date = ${FIRST_DUE_DAY}::date + (number % 40)
      where team_id = ${teamId} and number % 5 = 0 and due_date is null`);
+  // Words come from the issue number, so a description is the same on every machine. The long ones go first: an issue
+  // that is both gets a long description, and nothing is written over a description that is already there.
+  const words = sql`array[${sql.raw(DESCRIPTION_WORDS.map((word) => `'${word}'`).join(', '))}]::text[]`;
+  const wordCount = sql.raw(String(DESCRIPTION_WORDS.length));
+  await tx.execute(sql`
+    update issue set description = 'Notes on PERF issue ' || number || ': ' || (
+      select string_agg((${words})[(issue.number * 7 + g * 13) % ${wordCount} + 1], ' ')
+        from generate_series(1, 700 + ((issue.number / 500) % 5) * 500) g)
+     where team_id = ${teamId} and number % 500 = 0 and description = ''`);
+  await tx.execute(sql`
+    update issue set description = 'Notes on PERF issue ' || number || ': ' || (
+      select string_agg((${words})[(issue.number * 7 + g * 13) % ${wordCount} + 1], ' ')
+        from generate_series(1, 42) g)
+     where team_id = ${teamId} and number % 7 = 0 and description = ''`);
   await tx.execute(sql`
     update issue child set parent_id = parent.id
       from issue parent
      where child.team_id = ${teamId} and child.number % 50 = 0 and child.parent_id is null
        and parent.team_id = child.team_id and parent.number = child.number - 1`);
+  // The planner's statistics, as autovacuum has them a minute after a bulk load: a search measured right after the seed
+  // must not be measured on a table the planner has never looked at.
+  await tx.execute(sql`analyze issue`);
 }
 
 export async function seedPerf(

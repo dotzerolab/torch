@@ -1,0 +1,169 @@
+/* the command palette: a wide dialog with a text field on top and a list that scrolls inside it */
+.dialog.palette {
+  top: max(8vh, var(--space-4));
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 2 * var(--space-4)));
+  max-height: min(70vh, 560px);
+  padding: 0;
+  overflow: hidden;
+}
+.palette .dialog__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 0;
+}
+.palette__command {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.palette__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  /* room on the right for the dialog's own close button */
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.palette__input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-height);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-lg);
+  outline: none;
+}
+.palette__input::placeholder {
+  color: var(--fg-subtle);
+}
+.palette__archived {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.palette__list {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.palette__list [cmdk-group-heading] {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--fg-subtle);
+  font: var(--note-font);
+  letter-spacing: var(--note-letter-spacing);
+  text-transform: var(--note-case);
+}
+.palette__note {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.palette__note--error {
+  color: var(--danger);
+}
+.palette-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  cursor: pointer;
+}
+.palette-hit[aria-selected="true"],
+.palette-hit[data-selected="true"] {
+  background: var(--bg-selected);
+}
+.palette-hit__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.palette-hit__id {
+  flex: none;
+  color: var(--fg-muted);
+  font: var(--id-font);
+}
+.palette-hit__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-hit__snippet {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-hit__snippet mark {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  border-radius: var(--radius-sm);
+}
+
+/* phone: a sheet inset by one gutter, inputs at 16px so the browser does not zoom, rows tall enough to tap */
+@media (max-width: 767px) {
+  .dialog.palette {
+    top: var(--space-4);
+    width: calc(100vw - 2 * var(--space-4));
+    max-height: calc(100dvh - 2 * var(--space-4));
+  }
+  .palette__bar {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+  .palette__input {
+    flex-basis: 100%;
+    font-size: 16px;
+  }
+  .palette-hit {
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* a command: its name, and the shortcut that does the same on the right */
+.palette-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  cursor: pointer;
+}
+.palette-command[aria-selected="true"],
+.palette-command[data-selected="true"] {
+  background: var(--bg-selected);
+}
+.palette-command__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .palette-command {
+    min-height: 44px;
+  }
+}

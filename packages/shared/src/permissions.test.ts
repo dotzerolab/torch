@@ -24,6 +24,7 @@ import {
   canManageWorkflow,
   canReadDocuments,
   canRemoveAttachment,
+  canSearchIssues,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
@@ -149,6 +150,7 @@ describe('OBJECT_TYPES', () => {
       'attachment',
       'document',
       'saved_view',
+      'search_hit',
     ]);
   });
 });
@@ -684,5 +686,32 @@ describe('saved views', () => {
 
     expect(canEditView(actor('owner', [TEAM]), team(), orphan)).toBe(false);
     expect(canSeeView(actor('owner', [TEAM]), team(), orphan)).toBe(false);
+  });
+});
+
+describe('canSearchIssues', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+  const RELATIONS = [
+    'in team',
+    'public, not in team',
+    'private, not in team',
+    'other workspace',
+  ] as const;
+
+  describe.each(ROLES)('as %s', (role) => {
+    it.each(RELATIONS)('equals canSeeTeam (%s)', (relation) => {
+      const a = actor(role, relation === 'in team' || relation === 'other workspace' ? [TEAM] : []);
+      const t = team({
+        private: relation === 'private, not in team',
+        workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
+      });
+
+      expect(canSearchIssues(a, t)).toBe(canSeeTeam(a, t));
+    });
+  });
+
+  it('is never true for a private team the actor is not in, an owner or admin included', () => {
+    expect(canSearchIssues(actor('owner', []), team({ private: true }))).toBe(false);
+    expect(canSearchIssues(actor('admin', []), team({ private: true }))).toBe(false);
   });
 });

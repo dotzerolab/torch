@@ -54,7 +54,7 @@ export function CreateIssueHost() {
   const available =
     team !== null && (route.name === 'team' || route.name === 'teamView' || route.name === 'issue');
   useShortcut(
-    { id: 'issues.create', keys: 'c', labelKey: 'shortcuts.issues.create' },
+    { id: 'issues.create', keys: 'c', labelKey: 'shortcuts.issues.create', scope: 'issues' },
     () => createDialog.open(),
     { enabled: available && request === null },
   );

@@ -19,57 +19,57 @@ export type ListActions = {
 export function useListKeys(actions: ListActions, enabled = true): void {
   const on = { enabled };
   useShortcut(
-    { id: 'issues.next', keys: 'j', labelKey: 'shortcuts.issues.next' },
+    { id: 'issues.next', keys: 'j', labelKey: 'shortcuts.issues.next', scope: 'issues' },
     actions.next,
     on,
   );
   useShortcut(
-    { id: 'issues.prev', keys: 'k', labelKey: 'shortcuts.issues.prev' },
+    { id: 'issues.prev', keys: 'k', labelKey: 'shortcuts.issues.prev', scope: 'issues' },
     actions.prev,
     on,
   );
   useShortcut(
-    { id: 'issues.select', keys: 'x', labelKey: 'shortcuts.issues.select' },
+    { id: 'issues.select', keys: 'x', labelKey: 'shortcuts.issues.select', scope: 'issues' },
     actions.select,
     on,
   );
   useShortcut(
-    { id: 'issues.clear', keys: 'escape', labelKey: 'shortcuts.issues.clear' },
+    { id: 'issues.clear', keys: 'escape', labelKey: 'shortcuts.issues.clear', scope: 'issues' },
     actions.clear,
     on,
   );
   useShortcut(
-    { id: 'issues.rename', keys: 'f2', labelKey: 'shortcuts.issues.rename' },
+    { id: 'issues.rename', keys: 'f2', labelKey: 'shortcuts.issues.rename', scope: 'issues' },
     actions.rename,
     on,
   );
   useShortcut(
-    { id: 'issues.peek', keys: 'space', labelKey: 'shortcuts.issues.peek' },
+    { id: 'issues.peek', keys: 'space', labelKey: 'shortcuts.issues.peek', scope: 'issues' },
     () => actions.peek?.(),
     on,
   );
   useShortcut(
-    { id: 'issues.state', keys: 's', labelKey: 'shortcuts.issues.state' },
+    { id: 'issues.state', keys: 's', labelKey: 'shortcuts.issues.state', scope: 'issues' },
     () => actions.picker('state'),
     on,
   );
   useShortcut(
-    { id: 'issues.priority', keys: 'p', labelKey: 'shortcuts.issues.priority' },
+    { id: 'issues.priority', keys: 'p', labelKey: 'shortcuts.issues.priority', scope: 'issues' },
     () => actions.picker('priority'),
     on,
   );
   useShortcut(
-    { id: 'issues.assignee', keys: 'a', labelKey: 'shortcuts.issues.assignee' },
+    { id: 'issues.assignee', keys: 'a', labelKey: 'shortcuts.issues.assignee', scope: 'issues' },
     () => actions.picker('assignee'),
     on,
   );
   useShortcut(
-    { id: 'issues.labels', keys: 'l', labelKey: 'shortcuts.issues.labels' },
+    { id: 'issues.labels', keys: 'l', labelKey: 'shortcuts.issues.labels', scope: 'issues' },
     () => actions.picker('labels'),
     on,
   );
   useShortcut(
-    { id: 'issues.due', keys: 'd', labelKey: 'shortcuts.issues.due' },
+    { id: 'issues.due', keys: 'd', labelKey: 'shortcuts.issues.due', scope: 'issues' },
     () => actions.picker('due'),
     on,
   );

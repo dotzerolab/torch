@@ -23,6 +23,15 @@ only talks to the Torch server; the sync service and the database are never expo
   database itself.
 - **The server's role** (the `DATABASE_URL` of the Torch server) is the one `/health/db` inspects. If the sync service
   connects as a different role, give both the privilege, or check the sync side with `/health/sync` (section 6).
+- **The `pg_trgm` extension.** Issue search uses trigram matching for typos, so the migration runs
+  `CREATE EXTENSION IF NOT EXISTS pg_trgm`. The extension ships with PostgreSQL and is trusted from version 13, so the
+  owner of the database can create it. A host that forbids it makes the migration fail with that statement named; enable
+  the extension from the provider's console first (on Amazon RDS and Aurora, Google Cloud SQL, Supabase and Neon it is
+  one click or one statement), then run the migration again.
+- **A quiet period for the first search migration.** `CREATE INDEX` on `issue` holds a write lock on the table while it
+  builds (migrations run in a transaction, so the build cannot be concurrent). It is a few seconds for thousands of
+  issues; on an instance that already holds a large number, run `pnpm --filter @torch/server db:migrate` when nobody is
+  writing.
 - **The sync settings of the Torch server:** `ELECTRIC_URL` (where the server reaches the sync service, on a private
   network) and `ELECTRIC_SECRET` (a long random value, the same on both sides, never sent to a browser). The
   [`.env.example`](../.env.example) file lists every variable. A production instance sets both: live sync is essential.

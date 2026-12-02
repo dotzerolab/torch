@@ -25,6 +25,11 @@ const SHAPES_MODULE = '/src/sync/shapes.ts';
 // The most one bulk action changes (`MAX_BULK`).
 const BULK_ROWS = 200;
 const KEYSTROKE_MS = 100;
+// Search and the palette (design section 14): the request, end to end through the HTTP route, and what a person sees.
+const SEARCH_P95_MS = 150;
+const PALETTE_OPEN_MS = 100;
+const LOCAL_RESULTS_MS = 100;
+const SERVER_RESULTS_MS = 300;
 
 type PerfIds = { workspaceId: string; teamId: string; issues: Record<number, string> };
 let ids: PerfIds;
@@ -402,5 +407,178 @@ test('@perf a keystroke in the filter field < 100 ms while a 200-issue bulk edit
     .toBe(true);
   expect(sent).toBeGreaterThanOrEqual(BULK_ROWS * 0.7);
   expect(await perfPriorityDrift()).toBe(sent);
+  await context.close();
+});
+
+// ---- search and the palette ----
+
+/** Five of each kind of query, so the 30 requests are title words, description words, prefixes, typos, identifiers and broad prefixes. */
+const SEARCH_QUERIES = [
+  ...[101, 2024, 4242, 7777, 9876].map((number) => `issue ${number}`),
+  ...['retry', 'webhook', 'invoice', 'latency', 'rollback'],
+  ...['migra', 'notif', 'perm', 'schem', 'repo'],
+  ...[101, 2024, 4242, 7777, 9876].map((number) => `isue ${number}`),
+  ...[101, 2024, 4242, 7777, 9876].map((number) => `PERF-${number}`),
+  // Two letters: the prefix of every title, of every description word that starts with it.
+  ...['pe', 'is', 're', 'mi', 'no'],
+];
+/** One of each kind, not in the 30: the first request of a kind warms what the database keeps in memory. */
+const WARM_QUERIES = ['issue 5', 'cache', 'sess', 'isue 5', 'PERF-5', 'to'];
+
+const percentile = (values: number[], fraction: number) =>
+  [...values].sort((a, b) => a - b)[
+    Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)
+  ] as number;
+
+test('@perf search p95 < 150 ms over 30 requests, a broad two-letter prefix among them', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  await page.waitForTimeout(3000);
+
+  const answers = await page.evaluate(
+    async ({ workspaceId, queries, warm }) => {
+      const ask = async (q: string) => {
+        const started = performance.now();
+        const response = await fetch(`/api/w/${workspaceId}/search?q=${encodeURIComponent(q)}`);
+        const body = (await response.json()) as { hits?: unknown[] };
+        return {
+          q,
+          status: response.status,
+          hits: body.hits?.length ?? -1,
+          ms: performance.now() - started,
+        };
+      };
+      for (const q of warm) await ask(q);
+      const measured = [];
+      for (const q of queries) measured.push(await ask(q));
+      return measured;
+    },
+    { workspaceId: ids.workspaceId, queries: SEARCH_QUERIES, warm: WARM_QUERIES },
+  );
+
+  expect(answers).toHaveLength(30);
+  for (const answer of answers) expect(answer.status, answer.q).toBe(200);
+  // The queries find something: a search that answers fast because it found nothing proves nothing.
+  for (const answer of answers) expect(answer.hits, answer.q).toBeGreaterThan(0);
+  const times = answers.map((answer) => answer.ms);
+  report('search-p95', percentile(times, 0.95));
+  report('search-median', median(times));
+  report('search-max', Math.max(...times));
+  expect(percentile(times, 0.95)).toBeLessThan(SEARCH_P95_MS);
+  await context.close();
+});
+
+/**
+ * Starts a timer at the next key pressed anywhere on the page and stops it at the first frame drawn after `ready` (a
+ * function body expression, checked on every change of the page) holds.
+ */
+function timeNextKey(page: Page, ready: string): Promise<number> {
+  return page.evaluate(
+    (source) =>
+      new Promise<number>((resolve) => {
+        const holds = new Function(`return (${source});`) as () => boolean;
+        document.addEventListener(
+          'keydown',
+          () => {
+            const started = performance.now();
+            const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+            const observer = new MutationObserver(() => {
+              if (!holds()) return;
+              observer.disconnect();
+              done();
+            });
+            observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+          },
+          { capture: true, once: true },
+        );
+      }),
+    ready,
+  );
+}
+
+/** From the next key to the first frame drawn once something matching `selector` has the focus. */
+function timeNextKeyToFocus(page: Page, selector: string): Promise<number> {
+  return page.evaluate(
+    (target) =>
+      new Promise<number>((resolve) => {
+        document.addEventListener(
+          'keydown',
+          () => {
+            const started = performance.now();
+            const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+            if (document.activeElement?.matches(target)) return done();
+            const onFocus = (event: FocusEvent) => {
+              if (!(event.target instanceof Element) || !event.target.matches(target)) return;
+              document.removeEventListener('focusin', onFocus, true);
+              done();
+            };
+            document.addEventListener('focusin', onFocus, true);
+          },
+          { capture: true, once: true },
+        );
+      }),
+    selector,
+  );
+}
+
+test('@perf Cmd+K to the focused input < 100 ms, first character to local results < 100 ms, last keystroke to the first server hit < 300 ms', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  // Settled, and the palette's chunk read while the browser was idle.
+  await page.waitForTimeout(5000);
+  const field = page.getByRole('combobox');
+
+  const opens: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    const took = timeNextKeyToFocus(page, '[role="combobox"]');
+    await page.keyboard.press('ControlOrMeta+k');
+    opens.push(await took);
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+  }
+  report('palette-open', median(opens));
+  expect(median(opens)).toBeLessThan(PALETTE_OPEN_MS);
+
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(field).toBeFocused();
+  const everything = await page.locator('[cmdk-item]').count();
+  expect(everything).toBeGreaterThan(3);
+  const locals: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    const took = timeNextKey(
+      page,
+      `document.querySelectorAll('[cmdk-item]').length < ${everything}`,
+    );
+    await page.keyboard.press('p');
+    locals.push(await took);
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('[cmdk-item]')).toHaveCount(everything);
+  }
+  report('palette-local-results', median(locals));
+  expect(median(locals)).toBeLessThan(LOCAL_RESULTS_MS);
+
+  // The identifier of the issue is the first hit only once the last character is in: the earlier ones find a shorter number.
+  const servers: number[] = [];
+  for (const target of ['PERF-123', 'PERF-456', 'PERF-789', 'PERF-1357', 'PERF-2468']) {
+    await field.fill(target.slice(0, -1));
+    // The answer for the shorter text has arrived (and the debounce is over) before the last key is timed.
+    await expect(page.locator('.palette-hit__id').first()).toHaveText(target.slice(0, -1));
+    const took = timeNextKey(
+      page,
+      `document.querySelector('.palette-hit__id')?.textContent === '${target}'`,
+    );
+    await page.keyboard.press(target.slice(-1));
+    servers.push(await took);
+    await field.fill('');
+  }
+  report('palette-server-results', median(servers));
+  expect(median(servers)).toBeLessThan(SERVER_RESULTS_MS);
   await context.close();
 });

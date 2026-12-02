@@ -122,6 +122,39 @@ describe.skipIf(!databaseUrl)('seedPerf (Postgres)', () => {
     });
   });
 
+  it('gives every seventh issue a description of about 300 characters and every five-hundredth one of 5 to 20 KB', async () => {
+    vi.stubEnv('APP_URL', 'http://localhost:5173');
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      const described = await db.orm
+        .select({ number: issue.number, size: sql<number>`length(${issue.description})::int` })
+        .from(issue)
+        .where(sql`${issue.description} <> ''`);
+
+      const longOnes = described.filter((row) => row.number % 500 === 0);
+      const shortOnes = described.filter((row) => row.number % 500 !== 0);
+      expect(longOnes.map((row) => row.number).sort((a, b) => a - b)).toEqual([500, 1000]);
+      for (const row of longOnes) {
+        expect(row.size).toBeGreaterThan(5_000);
+        expect(row.size).toBeLessThan(20_000);
+      }
+      expect(shortOnes.every((row) => row.number % 7 === 0)).toBe(true);
+      expect(shortOnes).toHaveLength(171);
+      for (const row of shortOnes) {
+        expect(row.size).toBeGreaterThan(250);
+        expect(row.size).toBeLessThan(400);
+      }
+
+      // The same text the second time: nothing is written over a description that is there.
+      const [before] = await db.orm.select().from(issue).where(eq(issue.number, 7));
+      await seedPerf(db.orm, { issues: 1200 });
+      const [after] = await db.orm.select().from(issue).where(eq(issue.number, 7));
+      expect(after?.description).toBe(before?.description);
+      expect(after?.description).toMatch(/^Notes on PERF issue 7: /);
+      expect(after?.updatedAt).toEqual(before?.updatedAt);
+    });
+  });
+
   it('adds what is missing to a workspace that was seeded without it, and changes nothing the second time', async () => {
     vi.stubEnv('APP_URL', 'http://localhost:5173');
     await withTempDatabase(async (db) => {

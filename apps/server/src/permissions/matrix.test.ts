@@ -35,6 +35,7 @@ import {
   canManageWorkflow,
   canReadDocuments,
   canRemoveAttachment,
+  canSearchIssues,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
@@ -321,6 +322,14 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('delete other shared', 'not in team, private'),
     NOBODY('delete other shared', 'other workspace'),
   ],
+  search_hit: [
+    // Finding an issue is seeing it: the teams the actor can see, and only those. A private team they are not in stays
+    // closed to an owner or admin too; a guest finds only the issues of their own teams.
+    row('find', true, true, true, true, 'in team'),
+    row('find', true, true, true, false, 'not in team, public'),
+    NOBODY('find', 'not in team, private'),
+    NOBODY('find', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -491,6 +500,9 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
       canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
     'delete other shared': (s) =>
       canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
+  },
+  search_hit: {
+    find: (s) => canSearchIssues(s.actor, s.team),
   },
 };
 
@@ -678,6 +690,13 @@ const HTTP_ROWS: HttpRow[] = [
   http('issues: create (public team)', 201, 201, 201, 201),
   http('issues: create (private team)', 201, 404, 201, 404),
   http('issues: create (public team with the owner only)', 201, 201, 201, 404),
+
+  // Search finds an issue only in a team the person sees: across all of them it answers for everybody, and a team that
+  // is not theirs is the same 404 as an unknown one (an owner or admin outside a private team included).
+  http('search: all teams', 200, 200, 200, 200),
+  http('search: public team', 200, 200, 200, 200),
+  http('search: private team', 200, 404, 200, 404),
+  http('search: public team with the owner only', 200, 200, 200, 404),
 
   // Relations, subscribers and links follow the issue's team: the same visibility, and a guest may also use them.
   http('issues: list relations (public team)', 200, 200, 200, 200),

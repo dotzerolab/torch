@@ -22,6 +22,7 @@ import {
   idsUsedBy,
   PLACEHOLDER_IDS,
   patternOf,
+  queryOf,
   ROLES,
   succeeds,
   type World,
@@ -107,7 +108,8 @@ const synthetic = (tag: string): Ids =>
     workspaceId: 'workspace',
     uid: 'UID',
   }) as Ids;
-const requestOf = (c: EndpointCase, ids: Ids) => JSON.stringify([c.path(ids), bodyOf(c, ids)]);
+const requestOf = (c: EndpointCase, ids: Ids) =>
+  JSON.stringify([c.path(ids), queryOf(c, ids), bodyOf(c, ids)]);
 const takesOtherIds = (c: EndpointCase) =>
   requestOf(c, synthetic('own')) !== requestOf(c, synthetic('other'));
 
@@ -119,6 +121,7 @@ const WITHOUT_OTHER_IDS = [
   'teams: private team directory',
   'invites: list',
   'issues: list',
+  'search: all teams',
   'labels: list',
   'labels: create (workspace)',
   'views: list',

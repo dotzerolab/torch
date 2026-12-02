@@ -19,7 +19,10 @@ export function IssuePeek({
   onClose: () => void;
 }) {
   const t = useT();
-  useShortcut({ id: 'peek.close', keys: 'escape', labelKey: 'shortcuts.issues.clear' }, onClose);
+  useShortcut(
+    { id: 'peek.close', keys: 'escape', labelKey: 'shortcuts.issues.clear', scope: 'peek' },
+    onClose,
+  );
   return (
     <aside className="issue-peek" aria-label={t('issue.peek.label')} data-testid="issue-peek">
       <IssuePanel

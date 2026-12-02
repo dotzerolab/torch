@@ -103,3 +103,35 @@ test('the board scrolls sideways inside itself, and the last column can be reach
   await expectNoSidewaysPage(page);
   await context.close();
 });
+
+test('the palette is a sheet that opens from the header, scrolls inside itself and opens an issue on a tap', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await phonePage(browser, baseURL);
+  await page.goto('/teams/ENG');
+  await expect(page.getByTestId('issue-title-3')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Search' });
+  await expect(sheet).toBeVisible();
+  const box = await sheet.boundingBox();
+  expect(box?.x).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  await expect(page.getByRole('combobox')).toHaveCSS('font-size', '16px');
+
+  await page.getByRole('combobox').fill('issue');
+  // The issues found, not only the commands that name the word.
+  await expect(page.locator('.palette-hit').first()).toBeVisible();
+  const list = page.locator('.palette__list');
+  const sizes = await list.evaluate((element) => ({
+    scroll: element.scrollHeight,
+    client: element.clientHeight,
+  }));
+  expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  await expectNoSidewaysPage(page);
+
+  await page.locator('.palette-hit').first().click();
+  await expect(page).toHaveURL(/\/issues\/[A-Z]+-\d+$/);
+  await context.close();
+});
