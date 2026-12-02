@@ -609,5 +609,20 @@
   "dnd.over": "{name} is over {target}.",
   "dnd.dropped": "{name} was dropped in {target}.",
   "dnd.cancelled": "{name} was put back where it was.",
-  "issue.description.edit": "Edit"
+  "issue.description.edit": "Edit",
+  "shortcuts.palette.open": "Open the command palette",
+  "palette.open": "Search",
+  "palette.title": "Search",
+  "palette.placeholder": "Search issues and commands…",
+  "palette.includeArchived": "Include archived",
+  "palette.group.issues": "Issues",
+  "palette.group.thisScreen": "Issues on this screen",
+  "palette.archived": "Archived",
+  "palette.empty": "Nothing found.",
+  "palette.hint": "Type at least two characters to search issues.",
+  "palette.loading": "Searching…",
+  "palette.offlineNote": "Search needs a connection for descriptions and other teams.",
+  "palette.error.rate_limited": "Too many searches. Try again in a moment.",
+  "palette.error.search_timeout": "The search took too long. Try fewer or more specific words.",
+  "palette.error.unknown": "The search failed. Try again."
 }

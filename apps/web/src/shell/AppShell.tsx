@@ -11,6 +11,7 @@ import { CreateIssueHost } from '../issues/CreateIssueHost.tsx';
 import { ShortcutHelp } from '../keys/ShortcutHelp.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { navigate, useLocation } from '../navigation.ts';
+import { PaletteHost } from '../palette/PaletteHost.tsx';
 import { parseRoute, routeTeamKey } from '../routes.ts';
 import { Header } from './Header.tsx';
 import { OfflineBanner } from './OfflineBanner.tsx';
@@ -121,6 +122,7 @@ function ShellFrame({
         </Dialog>
       ) : null}
       <CreateIssueHost />
+      <PaletteHost />
       <ShortcutHelp />
     </ShellContext.Provider>
   );
@@ -133,7 +135,7 @@ function DeviceGate({ workspaceId, children }: { workspaceId: string; children: 
 
 /**
  * The frame of every signed-in screen: sidebar (a drawer on a phone), header, the page in `main`, a status line.
- * It also supplies the language, the toast area and the `?` shortcut help to everything inside.
+ * It also supplies the language, the toast area, the `?` shortcut help and the `Cmd+K` palette to everything inside.
  */
 export function AppShell({
   brand,

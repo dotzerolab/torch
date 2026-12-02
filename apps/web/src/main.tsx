@@ -5,6 +5,7 @@ import './design/tokens.css';
 import './design/base.css';
 import './design/components/components.css';
 import './issues/issues.css';
+import './palette/palette.css';
 import './settings/settings.css';
 import './shell/shell.css';
 import { applyTheme } from './design/theme.ts';

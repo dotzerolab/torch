@@ -609,5 +609,20 @@
   "dnd.over": "{name} è sopra {target}.",
   "dnd.dropped": "{name} è stata lasciata in {target}.",
   "dnd.cancelled": "{name} è tornata dov'era.",
-  "issue.description.edit": "Modifica"
+  "issue.description.edit": "Modifica",
+  "shortcuts.palette.open": "Apri la palette dei comandi",
+  "palette.open": "Cerca",
+  "palette.title": "Cerca",
+  "palette.placeholder": "Cerca issue e comandi…",
+  "palette.includeArchived": "Includi archiviate",
+  "palette.group.issues": "Issue",
+  "palette.group.thisScreen": "Issue in questa schermata",
+  "palette.archived": "Archiviata",
+  "palette.empty": "Nessun risultato.",
+  "palette.hint": "Scrivi almeno due caratteri per cercare tra le issue.",
+  "palette.loading": "Ricerca in corso…",
+  "palette.offlineNote": "La ricerca richiede una connessione per le descrizioni e per gli altri team.",
+  "palette.error.rate_limited": "Troppe ricerche. Riprova tra un momento.",
+  "palette.error.search_timeout": "La ricerca ha richiesto troppo tempo. Prova con meno parole o più specifiche.",
+  "palette.error.unknown": "La ricerca non è riuscita. Riprova."
 }

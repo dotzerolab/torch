@@ -1,9 +1,10 @@
-import { PanelLeft, Plus } from 'lucide-react';
+import { PanelLeft, Plus, Search } from 'lucide-react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
 import { useT } from '../design/locale.tsx';
 import { createDialog } from '../issues/create-store.ts';
+import { paletteStore } from '../palette/palette-store.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { ThemeMenu } from './ThemeMenu.tsx';
 
@@ -50,6 +51,12 @@ export function Header({
         )}
       </div>
       <div className="shell-header__tools">
+        <IconButton
+          label={t('palette.open')}
+          icon={<Search size={16} aria-hidden="true" />}
+          data-testid="palette-open"
+          onClick={() => paletteStore.open()}
+        />
         {team && !section ? (
           <Button
             size="sm"
