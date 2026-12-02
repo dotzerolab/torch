@@ -114,6 +114,63 @@ test('write not starved with two tabs: a follower on another team than the leade
   await context.close();
 });
 
+test('the palette opens no live shape while it searches, and a write is still quick', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL });
+  await openSessionAs(context, baseURL, 'owner');
+  const page = await context.newPage();
+  const shapes = shapesInFlight(page);
+  const open = () => shapes.paths().join('\n');
+  await page.goto('/teams/ENG');
+  await expect(page.getByTestId('issue-title-3')).toBeVisible();
+  await shapes.settle();
+  shapes.resetPeak();
+
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('combobox')).toBeFocused();
+  const searched = page.waitForResponse((response) => response.url().includes('/search?'));
+  await page.keyboard.type('issue');
+  expect((await searched).status()).toBe(200);
+  await expect(page.getByRole('option').first()).toBeVisible();
+  // Searching and searching again: none of it opens a shape.
+  await page.keyboard.type(' 1');
+  await page.waitForTimeout(600);
+  expect(shapes.peak(), open()).toBeLessThanOrEqual(MAX_IN_FLIGHT_SYNC);
+
+  // A write made while the palette is open (the page behind it is inert, so it goes out as the page's own request).
+  const issueId = await engIssueId(5);
+  const title = `Budget ${crypto.randomUUID().slice(0, 8)}`;
+  const took = await page.evaluate(
+    async ({ workspaceId, issueId, title }) => {
+      const started = performance.now();
+      const response = await fetch(`/api/w/${workspaceId}/issues/${issueId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      return { status: response.status, ms: performance.now() - started };
+    },
+    { workspaceId: process.env.E2E_DEMO_WORKSPACE_ID as string, issueId, title },
+  );
+  expect(took.status).toBe(200);
+  expect(took.ms).toBeLessThan(WRITE_MS);
+  expect(shapes.now(), open()).toBeLessThanOrEqual(MAX_IN_FLIGHT_SYNC);
+  // Put the title back: the seeded titles are what the other specs read.
+  await page.evaluate(
+    async ({ workspaceId, issueId }) => {
+      await fetch(`/api/w/${workspaceId}/issues/${issueId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'ENG issue 5' }),
+      });
+    },
+    { workspaceId: process.env.E2E_DEMO_WORKSPACE_ID as string, issueId },
+  );
+  await context.close();
+});
+
 // ---- every view: what it keeps open, and a write while it is open ----
 
 const WATCH_MS = 3000;
