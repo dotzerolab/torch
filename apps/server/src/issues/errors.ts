@@ -28,6 +28,8 @@ export const ISSUE_ERROR_CODES = [
   'storage_unavailable',
   'too_many_attachments',
   'rate_limited',
+  // Search.
+  'search_timeout',
 ] as const;
 export type IssueErrorCode = (typeof ISSUE_ERROR_CODES)[number];
 
@@ -64,6 +66,7 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   storage_unavailable: 'File storage is not available. Try again later.',
   too_many_attachments: 'This issue has reached its limit of attachments or pending uploads.',
   rate_limited: 'Too many requests. Try again in a moment.',
+  search_timeout: 'The search took too long. Try fewer or more specific words.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.

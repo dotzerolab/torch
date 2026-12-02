@@ -691,6 +691,13 @@ const HTTP_ROWS: HttpRow[] = [
   http('issues: create (private team)', 201, 404, 201, 404),
   http('issues: create (public team with the owner only)', 201, 201, 201, 404),
 
+  // Search finds an issue only in a team the person sees: across all of them it answers for everybody, and a team that
+  // is not theirs is the same 404 as an unknown one (an owner or admin outside a private team included).
+  http('search: all teams', 200, 200, 200, 200),
+  http('search: public team', 200, 200, 200, 200),
+  http('search: private team', 200, 404, 200, 404),
+  http('search: public team with the owner only', 200, 200, 200, 404),
+
   // Relations, subscribers and links follow the issue's team: the same visibility, and a guest may also use them.
   http('issues: list relations (public team)', 200, 200, 200, 200),
   http('issues: add relation (public team)', 201, 201, 201, 201),

@@ -41,6 +41,7 @@ Three rules hold for every role:
 | Read the documents of a team they can see                       |  yes  |  yes  |  yes   |  yes  |
 | Create, edit and archive the documents of a team they can see   |  yes  |  yes  |  yes   |  no   |
 | Add or remove another person as a subscriber                    |  yes  |  yes  |  yes   |  yes  |
+| Find an issue by its text: only in teams they can see           |  yes  |  yes  |  yes   |  yes  |
 | Keep a personal saved view in a team they can see               |  yes  |  yes  |  yes   |  yes  |
 | Share a saved view with the team                                |  yes  |  yes  |  yes   |  no   |
 | Edit or delete the shared view of another person                |  yes  |  yes  |   no   |  no   |

@@ -91,12 +91,15 @@ export async function readBody<S extends { safeParse(value: unknown): { success:
  * (never per address), in this process like every other limit. Every comment write moves its issue's `updated_at`, which
  * makes every open viewer of that issue read its snapshots again, so a loop of reactions would fan out to all of them.
  * Call the result right after the actor is known and before the body is read: it answers the 429 `rate_limited` to send
- * (with `Retry-After`), or null. Only writes call it; reads are never counted.
+ * (with `Retry-After`), or null. The writes call it, and so does search, a read that costs the database real work: each
+ * route group makes its own instance, so its own budget and window.
  */
 export function createMemberWriteLimit(opts: {
   limit: number;
   windowMs: number;
   now?: () => Date;
+  /** The message of the 429; the default speaks of changes. */
+  message?: string;
 }): (actor: ClientActor) => Response | null {
   const limiter = createRateLimiter({
     limit: opts.limit,
@@ -109,7 +112,7 @@ export function createMemberWriteLimit(opts: {
     return Response.json(
       {
         error: 'rate_limited',
-        message: 'Too many changes in a short time. Try again in a moment.',
+        message: opts.message ?? 'Too many changes in a short time. Try again in a moment.',
       },
       {
         status: 429,

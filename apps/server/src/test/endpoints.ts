@@ -129,6 +129,8 @@ export type EndpointCase = {
   method: string;
   /** The URL path. Called with placeholder ids it gives the route pattern the server registers. */
   path(ids: Ids): string;
+  /** The query string, without the `?`: a string, or a function of the ids. Never part of the route pattern. */
+  query?: string | ((ids: Ids) => string);
   /** The JSON body; a function is called with the ids of the attempt (a team key, an email, a target). */
   body?: unknown;
   /**
@@ -149,6 +151,12 @@ export const ROLES: readonly Role[] = ['guest', 'member', 'admin', 'owner'];
 export function succeeds(c: EndpointCase, role: Role): boolean {
   if (c.alsoAllowed?.includes(role)) return true;
   return c.minRole !== 'none' && RANK[role] >= RANK[c.minRole];
+}
+
+/** The query string of a case for these ids, with its `?`; empty when the case has none. */
+export function queryOf(c: EndpointCase, ids: Ids): string {
+  const query = typeof c.query === 'function' ? c.query(ids) : c.query;
+  return query ? `?${query}` : '';
 }
 
 /** The body of a case for these ids. */
@@ -224,6 +232,7 @@ export function idsUsedBy(c: EndpointCase): Set<keyof Ids> {
     },
   });
   c.path(probe);
+  queryOf(c, probe);
   bodyOf(c, probe);
   return used;
 }
@@ -544,6 +553,24 @@ export const ENDPOINTS: EndpointCase[] = [
       method: 'POST',
       path: (ids) => `${api(ids)}/issues`,
       body: (ids: Ids) => ({ teamId: ids[key], title: `Created ${ids.uid}` }),
+      ...see,
+    }),
+  ),
+
+  // ---- search: finding an issue is seeing it, so the visibility of its team ----
+  {
+    name: 'search: all teams',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/search`,
+    query: 'q=plan',
+    minRole: 'guest',
+  },
+  ...TEAMS.map(
+    ({ team: key, label, see }): EndpointCase => ({
+      name: `search: ${label}`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/search`,
+      query: (ids: Ids) => `q=plan&teamId=${ids[key]}`,
       ...see,
     }),
   ),
@@ -1424,7 +1451,7 @@ export async function createWorld(db: Db): Promise<World> {
       if (cookie) headers.cookie = cookie;
       if (body !== undefined) headers['content-type'] = 'application/json';
       const res = await app.fetch(
-        new Request(`${ORIGIN}${c.path(ids)}`, {
+        new Request(`${ORIGIN}${c.path(ids)}${queryOf(c, ids)}`, {
           method: c.method,
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
