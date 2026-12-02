@@ -35,6 +35,7 @@ import {
   canManageWorkflow,
   canReadDocuments,
   canRemoveAttachment,
+  canSearchIssues,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
@@ -321,6 +322,14 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('delete other shared', 'not in team, private'),
     NOBODY('delete other shared', 'other workspace'),
   ],
+  search_hit: [
+    // Finding an issue is seeing it: the teams the actor can see, and only those. A private team they are not in stays
+    // closed to an owner or admin too; a guest finds only the issues of their own teams.
+    row('find', true, true, true, true, 'in team'),
+    row('find', true, true, true, false, 'not in team, public'),
+    NOBODY('find', 'not in team, private'),
+    NOBODY('find', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -491,6 +500,9 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
       canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: false }),
     'delete other shared': (s) =>
       canDeleteView(s.actor, s.team, { ownerId: OTHER_MEMBER, shared: true }),
+  },
+  search_hit: {
+    find: (s) => canSearchIssues(s.actor, s.team),
   },
 };
 

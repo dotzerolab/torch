@@ -19,6 +19,7 @@
     "./mutations/comment": "./src/mutations/comment.ts",
     "./mutations/attachment": "./src/mutations/attachment.ts",
     "./mutations/document": "./src/mutations/document.ts",
+    "./search": "./src/search.ts",
     "./views": "./src/views.ts"
   },
   "scripts": {

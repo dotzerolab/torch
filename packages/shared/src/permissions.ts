@@ -26,6 +26,7 @@ export const OBJECT_TYPES = [
   'attachment',
   'document',
   'saved_view',
+  'search_hit',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -288,4 +289,11 @@ export function canDeleteView(actor: Actor, team: TeamAccess, view: SavedViewAcc
 export function canEditView(actor: Actor, team: TeamAccess, view: SavedViewAccess): boolean {
   if (!canDeleteView(actor, team, view)) return false;
   return !(view.shared && actor.role === 'guest');
+}
+
+// ---- Search (P1g) ----
+
+/** Find an issue by its text: finding an issue is seeing it, so only in the teams the actor can see. */
+export function canSearchIssues(actor: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(actor, team);
 }
