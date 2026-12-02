@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { forgetMyIssues } from './team-loss.ts';
+import { forgetMyIssues, forgetTeamLists } from './team-loss.ts';
+
+const lists = vi.hoisted(() => ({ resetMentionCandidates: vi.fn() }));
+vi.mock('../editor/useMentionCandidates.ts', () => lists);
 
 const key = { kind: 'myIssues', workspaceId: 'w1' } as const;
 
@@ -34,5 +37,13 @@ describe('forgetMyIssues', () => {
       }),
     ).not.toThrow();
     await Promise.resolve();
+  });
+});
+
+describe('forgetTeamLists', () => {
+  it('forgets the people the lost team offered to mention, for that team only', () => {
+    forgetTeamLists('w1', 't1');
+
+    expect(lists.resetMentionCandidates).toHaveBeenCalledWith('w1', 't1');
   });
 });

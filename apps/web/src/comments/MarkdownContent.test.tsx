@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MarkdownContent } from './MarkdownContent.tsx';
 
-function html(source: string, mentions?: ReadonlySet<string>) {
-  const { container } = render(<MarkdownContent source={source} mentions={mentions} />);
+function html(source: string, mentions?: ReadonlySet<string>, issueKeys?: ReadonlySet<string>) {
+  const { container } = render(
+    <MarkdownContent source={source} mentions={mentions} issueKeys={issueKeys} />,
+  );
   return container;
 }
 
@@ -152,6 +154,76 @@ describe('MarkdownContent mentions', () => {
 
   it('marks nothing without a member list', () => {
     expect(html('@olivia').querySelector('.md-mention')).toBeNull();
+  });
+});
+
+describe('MarkdownContent issue references', () => {
+  const keys = new Set(['ENG']);
+
+  it('links an identifier of a visible team to the issue, inside the app', () => {
+    const root = html('Fixed by ENG-12 today', undefined, keys);
+
+    const link = root.querySelector('a.md-issue-ref');
+    expect(link?.textContent).toBe('ENG-12');
+    expect(link?.getAttribute('href')).toBe('/issues/ENG-12');
+    expect(link?.getAttribute('target')).toBeNull();
+    expect(root.textContent).toBe('Fixed by ENG-12 today');
+  });
+
+  it('navigates through the app on a plain click, and leaves a modified click to the browser', () => {
+    const root = html('ENG-12', undefined, keys);
+    const link = root.querySelector('a') as HTMLAnchorElement;
+    const before = window.location.pathname;
+
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(window.location.pathname).toBe(before);
+    expect(fireEvent.click(link)).toBe(false);
+    expect(window.location.pathname).toBe('/issues/ENG-12');
+    window.history.pushState({}, '', before);
+  });
+
+  it('leaves an identifier of a team the reader cannot see, and anything that is not one, as text', () => {
+    const root = html('HIDDEN-3 ENG-12abc XENG-12 ENG-0 eng-12', undefined, keys);
+
+    expect(root.querySelector('a')).toBeNull();
+    expect(root.textContent).toBe('HIDDEN-3 ENG-12abc XENG-12 ENG-0 eng-12');
+  });
+
+  it('leaves an identifier in code and in a link as it is', () => {
+    const root = html(
+      '`ENG-12` [ENG-12](https://example.test)\n\n```\nENG-12\n```',
+      undefined,
+      keys,
+    );
+
+    expect(root.querySelector('a.md-issue-ref')).toBeNull();
+    expect(root.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('draws nothing without a set of keys, and never carries a user address', () => {
+    expect(html('ENG-12').querySelector('a')).toBeNull();
+    const root = html(
+      '[ENG-12](javascript:alert(1)) <a href="javascript:x">ENG-13</a> ENG-14',
+      undefined,
+      keys,
+    );
+    for (const a of root.querySelectorAll('a')) {
+      expect(a.getAttribute('href')).toMatch(/^\/issues\/ENG-\d+$/);
+    }
+  });
+
+  it('keeps a script inert next to a reference', () => {
+    const root = html('ENG-12 <script>window.__pwned = 9</script>', undefined, keys);
+
+    expect(root.querySelector('script')).toBeNull();
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+
+  it('highlights a mention and links a reference in the same text', () => {
+    const root = html('@olivia see ENG-12', new Set(['olivia']), keys);
+
+    expect(root.querySelector('.md-mention')?.textContent).toBe('@olivia');
+    expect(root.querySelector('a.md-issue-ref')?.textContent).toBe('ENG-12');
   });
 });
 

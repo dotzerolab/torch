@@ -1,11 +1,49 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { MentionCandidateDto } from '@torch/shared/mentions';
+import type { SearchHitDto } from '@torch/shared/search';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api.ts';
 import { Dialog } from '../design/components/Dialog.tsx';
 import { LocaleProvider } from '../design/locale.tsx';
+import { fetchSearch } from '../palette/search-api.ts';
+import { adminApi } from '../settings/admin-api.ts';
+import { ShellContext } from '../shell/ShellContext.ts';
 import { MarkdownEditor } from './MarkdownEditor.tsx';
+import { resetMentionCandidates } from './useMentionCandidates.ts';
+
+vi.mock('../settings/admin-api.ts', () => ({ adminApi: { mentionCandidates: vi.fn() } }));
+vi.mock('../palette/search-api.ts', () => ({ fetchSearch: vi.fn() }));
+const candidates = vi.mocked(adminApi.mentionCandidates);
+const search = vi.mocked(fetchSearch);
+
+const person = (handle: string, name: string): MentionCandidateDto => ({
+  id: `id-${handle}`,
+  name,
+  handle,
+});
+const hit = (identifier: string, title: string): SearchHitDto => ({
+  kind: 'issue',
+  id: `id-${identifier}`,
+  teamId: 't1',
+  identifier,
+  title,
+  priority: 0,
+  archived: false,
+  state: { name: 'Todo', type: 'unstarted', color: '#aaaaaa' },
+  match: 'title',
+  snippet: null,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetMentionCandidates();
+  candidates.mockResolvedValue({ members: [] });
+  search.mockResolvedValue({ hits: [] });
+});
 
 type HarnessProps = {
   initial?: string;
@@ -395,5 +433,212 @@ describe('controlled', () => {
 
     expect(field()).toHaveValue('replaced');
     expect(menu()).toBeNull();
+  });
+});
+
+describe('the @ menu', () => {
+  beforeEach(() => {
+    candidates.mockResolvedValue({
+      members: [person('ada', 'Ada Lovelace'), person('giovanni', 'Giò Verdi'), person('bo', 'Bo')],
+    });
+  });
+
+  it('lists the people the server returned for the team, and nobody else', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), 'hi @');
+
+    expect(candidates).toHaveBeenCalledWith('w1', 't1');
+    await waitFor(() =>
+      expect(options().map((option) => option.textContent)).toEqual([
+        'Ada Lovelace@ada',
+        'Giò Verdi@giovanni',
+        'Bo@bo',
+      ]),
+    );
+  });
+
+  it('filters by name or handle without regard to accents', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(field(), '@gio');
+
+    await waitFor(() =>
+      expect(options().map((option) => option.textContent)).toEqual(['Giò Verdi@giovanni']),
+    );
+    await user.clear(field());
+    await user.type(field(), '@LOVE');
+    await waitFor(() =>
+      expect(options().map((option) => option.textContent)).toEqual(['Ada Lovelace@ada']),
+    );
+  });
+
+  it('inserts @handle and a space for the entry that is accepted', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(field(), 'ping @gi');
+    await waitFor(() => expect(options()).toHaveLength(1));
+
+    await user.keyboard('{Enter}');
+
+    expect(value()).toBe('ping @giovanni ');
+    expect(menu()).toBeNull();
+  });
+
+  it('offers at most eight people', async () => {
+    candidates.mockResolvedValue({
+      members: Array.from({ length: 12 }, (_, n) =>
+        person(`p${n}`, `Person ${String(n).padStart(2, '0')}`),
+      ),
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), '@');
+
+    await waitFor(() => expect(options()).toHaveLength(8));
+  });
+
+  it('reads the list again when the field gets the focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await waitFor(() => expect(candidates).toHaveBeenCalledTimes(1));
+
+    await user.click(field());
+
+    await waitFor(() => expect(candidates).toHaveBeenCalledTimes(2));
+  });
+
+  it('says people cannot be loaded when the read fails, offers nobody and lets the handle be typed', async () => {
+    candidates.mockRejectedValue(new ApiError(0, 'network', 'offline'));
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), '@ad');
+
+    expect(await screen.findByText("People can't be loaded.")).toBeInTheDocument();
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    await user.type(field(), 'a{Enter}');
+    expect(value()).toBe('@ada\n');
+  });
+
+  it('keeps the last list when a later read fails, and stays closed for a name nobody has', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(field(), '@a');
+    await waitFor(() => expect(options().length).toBeGreaterThan(0));
+    await user.clear(field());
+
+    await user.type(field(), '@zzz');
+
+    expect(menu()).toBeNull();
+  });
+
+  it('offers nobody in a field with no team', async () => {
+    const user = userEvent.setup();
+    render(
+      <MarkdownEditor
+        value="@"
+        onChange={() => {}}
+        label="Description"
+        maxLength={100}
+        workspaceId="w1"
+        teamId={null}
+      />,
+    );
+
+    await user.click(field());
+    await user.keyboard('{End}');
+
+    expect(candidates).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+  });
+});
+
+describe('the # menu', () => {
+  it('waits for two characters, then searches and offers the issues found', async () => {
+    search.mockResolvedValue({
+      hits: [hit('ENG-12', 'Crash on save'), hit('OPS-3', 'Crash report')],
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), 'see #c');
+    expect(screen.getByText('Type two letters to search issues.')).toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+    await user.type(field(), 'r');
+
+    await waitFor(() =>
+      expect(options().map((option) => option.textContent)).toEqual([
+        'ENG-12Crash on save',
+        'OPS-3Crash report',
+      ]),
+    );
+    expect(search.mock.calls[0]?.[0]).toBe('w1');
+    expect(search.mock.calls[0]?.[1]).toMatchObject({ q: 'cr' });
+    expect(search.mock.calls[0]?.[1]).not.toHaveProperty('includeArchived', true);
+  });
+
+  it('inserts the identifier and a space for the issue that is accepted', async () => {
+    search.mockResolvedValue({ hits: [hit('ENG-12', 'Crash on save')] });
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(field(), 'see #cr');
+    await waitFor(() => expect(options()).toHaveLength(1));
+
+    await user.keyboard('{Enter}');
+
+    expect(value()).toBe('see ENG-12 ');
+  });
+
+  it('says so when nothing matches, and when the search needs a connection', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), '#zz');
+    expect(await screen.findByText('No issue found.')).toBeInTheDocument();
+
+    search.mockRejectedValue(new ApiError(0, 'network', 'offline'));
+    await user.type(field(), 'z');
+    expect(await screen.findByText('This menu needs a connection.')).toBeInTheDocument();
+  });
+
+  it('never opens for a # in a word or a heading', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field(), 'C# and issue#12{Enter}## Title');
+
+    expect(menu()).toBeNull();
+    expect(screen.queryByText('Type two letters to search issues.')).toBeNull();
+  });
+});
+
+describe('Preview', () => {
+  const teams = [{ id: 't1', workspace_id: 'w1', key: 'ENG', name: 'Engineering', private: false }];
+  const shell = {
+    workspace: { id: 'w1', name: 'Demo', slug: 'demo', memberId: 'me', role: 'member' as const },
+    teams,
+    teamsReady: true,
+    team: teams[0] ?? null,
+  };
+
+  it('highlights the people of the team and links the issues of the teams the reader sees', async () => {
+    candidates.mockResolvedValue({ members: [person('ada', 'Ada Lovelace')] });
+    const user = userEvent.setup();
+    render(
+      <ShellContext.Provider value={shell}>
+        <Harness initial="@ada @nobody see ENG-12 and HIDDEN-3" />
+      </ShellContext.Provider>,
+    );
+    await waitFor(() => expect(candidates).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('tab', { name: 'Preview' }));
+
+    await waitFor(() => expect(document.querySelector('.md-mention')?.textContent).toBe('@ada'));
+    expect(screen.getByRole('link', { name: 'ENG-12' })).toHaveAttribute('href', '/issues/ENG-12');
+    expect(screen.queryByRole('link', { name: 'HIDDEN-3' })).toBeNull();
+    expect(document.querySelectorAll('.md-mention')).toHaveLength(1);
   });
 });

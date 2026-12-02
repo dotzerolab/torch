@@ -14,11 +14,15 @@ import {
   useState,
 } from 'react';
 import { MarkdownContent } from '../comments/MarkdownContent.tsx';
+import { useIssueKeys } from '../comments/useIssueKeys.ts';
 import { Textarea } from '../design/components/Textarea.tsx';
 import { useT } from '../design/locale.tsx';
+import { fold } from '../palette/fold.ts';
+import { useSearch } from '../palette/useSearch.ts';
 import { matchSlashCommands } from './slash-commands.ts';
 import { entryId, type MenuEntry, TriggerMenu } from './TriggerMenu.tsx';
 import { applyCompletion, detectTrigger } from './triggers.ts';
+import { useMentionCandidates } from './useMentionCandidates.ts';
 import './editor.css';
 
 export type MarkdownEditorProps = {
@@ -42,6 +46,24 @@ export type MarkdownEditorProps = {
 };
 
 type View = 'write' | 'preview';
+
+/** The most entries a menu of people or issues shows. */
+const MAX_ENTRIES = 8;
+/** An issue is looked for from this many characters, like the palette does. */
+const MIN_ISSUE_QUERY = 2;
+
+/** What a menu shows and what accepting each entry puts in the text. */
+type Menu = {
+  entries: MenuEntry[];
+  inserts: { insert: string; caretOffset?: number | undefined }[];
+  notice?: string | undefined;
+  noticeTone?: 'error' | undefined;
+};
+
+const nameWords = (text: string) =>
+  fold(text)
+    .split(/[\s._-]+/)
+    .filter(Boolean);
 
 /** What replacing a range of the field with some text needs to know about it. */
 type Edit = { from: number; to: number; insert: string; caretAt?: number | undefined };
@@ -93,19 +115,85 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     () => (disabled || view !== 'write' ? null : detectTrigger(value, caret)),
     [value, caret, disabled, view],
   );
-  const slash = useMemo(
-    () => (trigger?.kind === 'slash' ? matchSlashCommands(trigger.query, t) : []),
-    [trigger, t],
-  );
-  const entries = useMemo<MenuEntry[]>(
-    () => slash.map((command) => ({ id: command.id, label: t(command.labelKey) })),
-    [slash, t],
-  );
+  const people = useMentionCandidates(props.workspaceId, props.teamId);
+  const issueKeys = useIssueKeys();
+  const lookup = useSearch(props.workspaceId, { includeArchived: false });
+  const setLookup = lookup.setQuery;
+  const looking = trigger?.kind === 'issue' && focused ? trigger.query : '';
+  useEffect(() => setLookup(looking), [looking, setLookup]);
+
+  const menu = useMemo<Menu>(() => {
+    const none: Menu = { entries: [], inserts: [] };
+    if (!trigger) return none;
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (trigger.kind === 'slash') {
+      const commands = matchSlashCommands(trigger.query, t);
+      return {
+        entries: commands.map((command) => ({ id: command.id, label: t(command.labelKey) })),
+        inserts: commands.map((command) => ({
+          insert: command.insert,
+          caretOffset: command.caretOffset,
+        })),
+      };
+    }
+    if (trigger.kind === 'mention') {
+      const wanted = fold(trigger.query);
+      const found = people.members
+        .filter(
+          (person) =>
+            wanted === '' ||
+            nameWords(`${person.name} ${person.handle}`).some((word) => word.startsWith(wanted)),
+        )
+        .slice(0, MAX_ENTRIES);
+      if (found.length > 0) {
+        return {
+          entries: found.map((person) => ({
+            id: person.id,
+            label: person.name,
+            detail: `@${person.handle}`,
+          })),
+          inserts: found.map((person) => ({ insert: `@${person.handle} ` })),
+        };
+      }
+      if (people.failed) {
+        return {
+          ...none,
+          notice: t(offline ? 'editor.needsConnection' : 'editor.mentions.failed'),
+          noticeTone: 'error',
+        };
+      }
+      return people.ready ? none : { ...none, notice: t('common.loading') };
+    }
+    // An issue: nothing is asked of the server under two characters.
+    if (Array.from(trigger.query.trim()).length < MIN_ISSUE_QUERY) {
+      return { ...none, notice: t('editor.issues.hint') };
+    }
+    const hits = lookup.hits.slice(0, MAX_ENTRIES);
+    if (hits.length > 0) {
+      return {
+        entries: hits.map((hit) => ({ id: hit.id, label: hit.identifier, detail: hit.title })),
+        inserts: hits.map((hit) => ({ insert: `${hit.identifier} ` })),
+      };
+    }
+    if (lookup.status === 'offline')
+      return { ...none, notice: t('editor.needsConnection'), noticeTone: 'error' };
+    if (lookup.status === 'error')
+      return { ...none, notice: t('editor.issues.error'), noticeTone: 'error' };
+    if (lookup.status === 'ready') return { ...none, notice: t('editor.issues.none') };
+    return { ...none, notice: t('common.loading') };
+  }, [trigger, t, people.members, people.failed, people.ready, lookup.hits, lookup.status]);
+  const entries = menu.entries;
 
   const suppressed =
     dismissed !== null && trigger?.from === dismissed.from && trigger.kind === dismissed.kind;
   const open =
-    focused && trigger !== null && !suppressed && !composing.current && entries.length > 0;
+    focused &&
+    trigger !== null &&
+    !suppressed &&
+    !composing.current &&
+    (entries.length > 0 || menu.notice !== undefined);
+  // The keys of the list are the editor's only while there is something in it to choose.
+  const choosing = open && entries.length > 0;
   const key = trigger ? `${trigger.kind}:${trigger.from}:${trigger.query}` : '';
   const active =
     highlight.key === key ? Math.min(highlight.index, Math.max(entries.length - 1, 0)) : 0;
@@ -159,14 +247,13 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   };
 
   const accept = (index: number) => {
-    if (!trigger) return;
-    const command = slash[index];
-    if (!command) return;
-    const done = applyCompletion(value, trigger, caret, command.insert, command.caretOffset);
+    const chosen = menu.inserts[index];
+    if (!trigger || !chosen) return;
+    const done = applyCompletion(value, trigger, caret, chosen.insert, chosen.caretOffset);
     replace({
       from: trigger.from,
       to: caret,
-      insert: command.insert,
+      insert: chosen.insert,
       caretAt: done.caret - trigger.from,
     });
   };
@@ -184,7 +271,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const typing = composing.current || event.nativeEvent.isComposing;
-    if (!typing && open) {
+    if (!typing && choosing) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -277,7 +364,10 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
             }}
             onSelect={(event) => remember(event.currentTarget)}
             onKeyDown={handleKeyDown}
-            onFocus={() => setFocused(true)}
+            onFocus={() => {
+              setFocused(true);
+              void people.refresh();
+            }}
             onBlur={() => {
               setFocused(false);
               onBlur?.();
@@ -296,6 +386,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               label={t('editor.menu')}
               entries={entries}
               active={active}
+              notice={menu.notice}
+              noticeTone={menu.noticeTone}
               onPick={accept}
               onHover={(index) => setHighlight({ key, index })}
             />
@@ -306,7 +398,11 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
             {value.trim() === '' ? (
               <p className="md-editor__empty">{t('editor.previewEmpty')}</p>
             ) : (
-              <MarkdownContent source={value} />
+              <MarkdownContent
+                source={value}
+                mentions={props.teamId === null ? undefined : people.handles}
+                issueKeys={issueKeys}
+              />
             )}
           </div>
         ) : null}

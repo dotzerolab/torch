@@ -664,5 +664,10 @@
   "editor.slash.table": "Table",
   "editor.slash.link": "Link",
   "editor.slash.mention": "Mention a person",
-  "editor.slash.issue": "Reference an issue"
+  "editor.slash.issue": "Reference an issue",
+  "editor.mentions.failed": "People can't be loaded.",
+  "editor.issues.hint": "Type two letters to search issues.",
+  "editor.issues.none": "No issue found.",
+  "editor.issues.error": "The search failed. Try again.",
+  "editor.needsConnection": "This menu needs a connection."
 }

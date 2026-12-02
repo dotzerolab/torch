@@ -664,5 +664,10 @@
   "editor.slash.table": "Tabella",
   "editor.slash.link": "Collegamento",
   "editor.slash.mention": "Menziona una persona",
-  "editor.slash.issue": "Riferisci un'issue"
+  "editor.slash.issue": "Riferisci un'issue",
+  "editor.mentions.failed": "Impossibile caricare le persone.",
+  "editor.issues.hint": "Scrivi due lettere per cercare le issue.",
+  "editor.issues.none": "Nessuna issue trovata.",
+  "editor.issues.error": "La ricerca non è riuscita. Riprova.",
+  "editor.needsConnection": "Questo menu richiede una connessione."
 }
