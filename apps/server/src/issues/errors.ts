@@ -30,6 +30,8 @@ export const ISSUE_ERROR_CODES = [
   'rate_limited',
   // Search.
   'search_timeout',
+  // Templates.
+  'template_limit',
 ] as const;
 export type IssueErrorCode = (typeof ISSUE_ERROR_CODES)[number];
 
@@ -67,6 +69,7 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   too_many_attachments: 'This issue has reached its limit of attachments or pending uploads.',
   rate_limited: 'Too many requests. Try again in a moment.',
   search_timeout: 'The search took too long. Try fewer or more specific words.',
+  template_limit: 'A team keeps at most 50 templates. Delete one to make room.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.

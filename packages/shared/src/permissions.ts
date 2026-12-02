@@ -28,6 +28,7 @@ export const OBJECT_TYPES = [
   'saved_view',
   'search_hit',
   'mention_candidate',
+  'issue_template',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -308,4 +309,16 @@ export function canSearchIssues(actor: Actor, team: TeamAccess): boolean {
  */
 export function canBeMentioned(candidate: Actor, team: TeamAccess): boolean {
   return canSeeTeam(candidate, team);
+}
+
+// ---- Issue templates (P1g) ----
+
+/** Start an issue from a template: whoever can see the team, a guest too. */
+export function canUseTemplates(actor: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(actor, team);
+}
+
+/** Create, edit and delete the templates of a team: owners and admins, for the teams they can see. */
+export function canManageTemplates(actor: Actor, team: TeamAccess): boolean {
+  return isOwnerOrAdmin(actor) && canSeeTeam(actor, team);
 }

@@ -125,6 +125,7 @@ const WITHOUT_OTHER_IDS = [
   'labels: list',
   'labels: create (workspace)',
   'views: list',
+  'templates: list',
   'invites: create (member role)',
   'invites: create (admin role)',
   'sync: teams',

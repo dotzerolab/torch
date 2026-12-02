@@ -33,6 +33,7 @@ import {
   canManageMembers,
   canManageTeamMembership,
   canManageTeams,
+  canManageTemplates,
   canManageWorkflow,
   canReadDocuments,
   canRemoveAttachment,
@@ -41,6 +42,7 @@ import {
   canSeeMemberEmail,
   canSeeTeam,
   canSeeView,
+  canUseTemplates,
   OBJECT_TYPES,
   type ObjectType,
   type Role,
@@ -339,6 +341,17 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('be mentioned', 'not in team, private'),
     NOBODY('be mentioned', 'other workspace'),
   ],
+  issue_template: [
+    // Using a template is seeing the team (a guest included); managing needs an owner or admin who sees it.
+    row('use', true, true, true, true, 'in team'),
+    row('use', true, true, true, false, 'not in team, public'),
+    NOBODY('use', 'not in team, private'),
+    NOBODY('use', 'other workspace'),
+    row('manage', true, true, false, false, 'in team'),
+    row('manage', true, true, false, false, 'not in team, public'),
+    NOBODY('manage', 'not in team, private'),
+    NOBODY('manage', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -515,6 +528,10 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   },
   mention_candidate: {
     'be mentioned': (s) => canBeMentioned(s.actor, s.team),
+  },
+  issue_template: {
+    use: (s) => canUseTemplates(s.actor, s.team),
+    manage: (s) => canManageTemplates(s.actor, s.team),
   },
 };
 
@@ -847,6 +864,22 @@ const HTTP_ROWS: HttpRow[] = [
   http("views: delete another person's shared view", 200, 200, 403, 403),
   http("views: delete another person's shared view (private team)", 200, 404, 403, 404),
   http("views: delete another person's personal view", 404, 404, 404, 404),
+
+  // Issue templates: everybody who sees the team reads them (a guest too); owners and admins who see the team write them.
+  // A member or guest who sees the team may not (403); a team they cannot see is 404.
+  http('templates: list', 200, 200, 200, 200),
+  http('templates: list (public team)', 200, 200, 200, 200),
+  http('templates: list (private team)', 200, 404, 200, 404),
+  http('templates: list (public team with the owner only)', 200, 200, 200, 404),
+  http('templates: create (public team)', 201, 201, 403, 403),
+  http('templates: create (private team)', 201, 404, 403, 404),
+  http('templates: create (public team with the owner only)', 201, 201, 403, 404),
+  http('templates: update (public team)', 200, 200, 403, 403),
+  http('templates: update (private team)', 200, 404, 403, 404),
+  http('templates: update (public team with the owner only)', 200, 200, 403, 404),
+  http('templates: delete (public team)', 200, 200, 403, 403),
+  http('templates: delete (private team)', 200, 404, 403, 404),
+  http('templates: delete (public team with the owner only)', 200, 200, 403, 404),
 
   http('sync: teams', 200, 200, 200, 200),
   http('sync: members', 200, 200, 200, 200),
