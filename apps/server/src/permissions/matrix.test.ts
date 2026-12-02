@@ -13,6 +13,7 @@ import {
   type Actor,
   canAddSelfToTeam,
   canAttach,
+  canBeMentioned,
   canChangeMemberRole,
   canComment,
   canCreateIssue,
@@ -330,6 +331,14 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('find', 'not in team, private'),
     NOBODY('find', 'other workspace'),
   ],
+  mention_candidate: [
+    // The candidate is offered when they could open the team themselves: a member of it, anybody but a guest for a public
+    // team, nobody else. The role is the candidate's.
+    row('be mentioned', true, true, true, true, 'in team'),
+    row('be mentioned', true, true, true, false, 'not in team, public'),
+    NOBODY('be mentioned', 'not in team, private'),
+    NOBODY('be mentioned', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -503,6 +512,9 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   },
   search_hit: {
     find: (s) => canSearchIssues(s.actor, s.team),
+  },
+  mention_candidate: {
+    'be mentioned': (s) => canBeMentioned(s.actor, s.team),
   },
 };
 
@@ -697,6 +709,11 @@ const HTTP_ROWS: HttpRow[] = [
   http('search: public team', 200, 200, 200, 200),
   http('search: private team', 200, 404, 200, 404),
   http('search: public team with the owner only', 200, 200, 200, 404),
+
+  // Mention candidates follow the team: whoever sees it asks, and a team that is not theirs is the same 404 as an unknown one.
+  http('mentions: public team', 200, 200, 200, 200),
+  http('mentions: private team', 200, 404, 200, 404),
+  http('mentions: public team with the owner only', 200, 200, 200, 404),
 
   // Relations, subscribers and links follow the issue's team: the same visibility, and a guest may also use them.
   http('issues: list relations (public team)', 200, 200, 200, 200),

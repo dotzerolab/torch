@@ -575,6 +575,16 @@ export const ENDPOINTS: EndpointCase[] = [
     }),
   ),
 
+  // ---- mention candidates: the people of a team, asked by somebody who sees the team ----
+  ...TEAMS.map(
+    ({ team: key, label, see }): EndpointCase => ({
+      name: `mentions: ${label}`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/mention-candidates`,
+      ...see,
+    }),
+  ),
+
   // ---- relations, subscribers and links: they follow the issue's team ----
   ...TEAMS.flatMap(({ issue: key, peer, relation, link, label, see }): EndpointCase[] => [
     {

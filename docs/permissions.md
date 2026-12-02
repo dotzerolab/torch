@@ -42,6 +42,7 @@ Three rules hold for every role:
 | Create, edit and archive the documents of a team they can see   |  yes  |  yes  |  yes   |  no   |
 | Add or remove another person as a subscriber                    |  yes  |  yes  |  yes   |  yes  |
 | Find an issue by its text: only in teams they can see           |  yes  |  yes  |  yes   |  yes  |
+| Mention a person (`@`) in a team they can see: see below        |  yes  |  yes  |  yes   |  yes  |
 | Keep a personal saved view in a team they can see               |  yes  |  yes  |  yes   |  yes  |
 | Share a saved view with the team                                |  yes  |  yes  |  yes   |  no   |
 | Edit or delete the shared view of another person                |  yes  |  yes  |   no   |  no   |
@@ -90,6 +91,10 @@ Issue rules in short, all inside the teams a person can see (a team they cannot 
   personal views only (a member who owns a shared view and is made a guest can delete it or make it personal, not edit
   it while it is shared). Writes to views count against the same 60 a minute per person as comments and documents. A
   person who stops seeing the team stops seeing its views.
+- Mentions: `@handle` is plain text. The `@` menu of a team offers the active people who can see that team and whom the
+  person typing can see: a private team offers only its members (an owner or admin outside it is not offered, and cannot
+  ask: 404), a guest is offered only the people who share a team with them, and a deactivated person never. The list
+  carries an id, a name and a handle, never an email or a role; see the [search API](api/search.md).
 - Issues, labels and workflow states are archived, never deleted; see the [issue API](api/issues.md). Saved views are
   deleted.
 

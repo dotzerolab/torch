@@ -3,6 +3,7 @@ import {
   type Actor,
   canAddSelfToTeam,
   canAttach,
+  canBeMentioned,
   canChangeMemberRole,
   canComment,
   canCreateView,
@@ -151,6 +152,7 @@ describe('OBJECT_TYPES', () => {
       'document',
       'saved_view',
       'search_hit',
+      'mention_candidate',
     ]);
   });
 });
@@ -713,5 +715,40 @@ describe('canSearchIssues', () => {
   it('is never true for a private team the actor is not in, an owner or admin included', () => {
     expect(canSearchIssues(actor('owner', []), team({ private: true }))).toBe(false);
     expect(canSearchIssues(actor('admin', []), team({ private: true }))).toBe(false);
+  });
+});
+
+describe('canBeMentioned', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+  const RELATIONS = [
+    'in team',
+    'public, not in team',
+    'private, not in team',
+    'other workspace',
+  ] as const;
+
+  describe.each(ROLES)('candidate is a %s', (role) => {
+    it.each(RELATIONS)('equals canSeeTeam of the candidate (%s)', (relation) => {
+      const candidate = actor(
+        role,
+        relation === 'in team' || relation === 'other workspace' ? [TEAM] : [],
+      );
+      const t = team({
+        private: relation === 'private, not in team',
+        workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
+      });
+
+      expect(canBeMentioned(candidate, t)).toBe(canSeeTeam(candidate, t));
+    });
+  });
+
+  it('names who can be mentioned in a team, role by role', () => {
+    // in the team: everybody; public and not in it: all but a guest; private and not in it: nobody; another workspace: nobody
+    for (const role of ROLES) {
+      expect(canBeMentioned(actor(role, [TEAM]), team({ private: true }))).toBe(true);
+      expect(canBeMentioned(actor(role, []), team())).toBe(role !== 'guest');
+      expect(canBeMentioned(actor(role, []), team({ private: true }))).toBe(false);
+      expect(canBeMentioned(actor(role, [TEAM], OTHER_WORKSPACE), team())).toBe(false);
+    }
   });
 });
