@@ -69,6 +69,7 @@ test('there is no create command on Settings, where no team is on screen', async
 }) => {
   const { context, page } = await ownerPage(browser, baseURL);
   await page.goto('/settings/profile');
+  await expect(page.getByTestId('settings-tab-profile')).toBeVisible();
   await openPalette(page);
 
   await page.keyboard.type('create');

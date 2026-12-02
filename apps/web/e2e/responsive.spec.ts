@@ -121,7 +121,8 @@ test('the palette is a sheet that opens from the header, scrolls inside itself a
   await expect(page.getByRole('combobox')).toHaveCSS('font-size', '16px');
 
   await page.getByRole('combobox').fill('issue');
-  await expect(page.getByRole('option').first()).toBeVisible();
+  // The issues found, not only the commands that name the word.
+  await expect(page.locator('.palette-hit').first()).toBeVisible();
   const list = page.locator('.palette__list');
   const sizes = await list.evaluate((element) => ({
     scroll: element.scrollHeight,
@@ -130,7 +131,7 @@ test('the palette is a sheet that opens from the header, scrolls inside itself a
   expect(sizes.scroll).toBeGreaterThan(sizes.client);
   await expectNoSidewaysPage(page);
 
-  await page.getByRole('option').first().click();
+  await page.locator('.palette-hit').first().click();
   await expect(page).toHaveURL(/\/issues\/[A-Z]+-\d+$/);
   await context.close();
 });
