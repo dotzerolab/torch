@@ -65,7 +65,7 @@ describe('useOutboxEvents', () => {
     expect(show).toHaveBeenCalledTimes(1);
   });
 
-  describe('an issue edit refused because the person may not edit that issue', () => {
+  describe('a write refused because the person may not make it', () => {
     // What the outbox hands over: a `WriteDropped`, an `ApiError` that says why it was dropped.
     const forbidden = Object.assign(new ApiError(403, 'forbidden', 'dev text'), {
       kind: 'lost-access',
@@ -73,11 +73,12 @@ describe('useOutboxEvents', () => {
     const italian = ({ children }: { children: ReactNode }) => (
       <LocaleProvider locale="it">{children}</LocaleProvider>
     );
+    const issueEdit = { path: '/api/w/w1/issues/i1', meta: undefined };
 
     it('a dropped issue edit shows "You can edit only the issues you created." and no "Edit again"', () => {
       renderHook(() => useOutboxEvents('w1'), { wrapper });
 
-      box.listener?.({ meta: undefined }, forbidden, false);
+      box.listener?.(issueEdit, forbidden, false);
 
       expect(show).toHaveBeenCalledTimes(1);
       const toast = show.mock.calls[0]?.[0];
@@ -93,7 +94,7 @@ describe('useOutboxEvents', () => {
     it('says it in Italian too', () => {
       renderHook(() => useOutboxEvents('w1'), { wrapper: italian });
 
-      box.listener?.({ meta: undefined }, forbidden, false);
+      box.listener?.(issueEdit, forbidden, false);
 
       expect(show.mock.calls[0]?.[0].message).toContain(
         'Puoi modificare solo le issue che hai creato.',
@@ -104,9 +105,23 @@ describe('useOutboxEvents', () => {
     it('is told even when a screen waited on the write, as every drop for a missing right is', () => {
       renderHook(() => useOutboxEvents('w1'), { wrapper });
 
-      box.listener?.({ meta: undefined }, forbidden, true);
+      box.listener?.(issueEdit, forbidden, true);
 
       expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      '/api/w/w1/documents/d1',
+      '/api/w/w1/issues/i1/comments',
+      '/api/w/w1/issues/i1/attachments',
+    ])('a refused write to %s does not talk about issues the person created', (path) => {
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+
+      box.listener?.({ path, meta: undefined }, forbidden, false);
+
+      expect(show.mock.calls[0]?.[0].message).toBe(
+        'A change was not saved: You are not allowed to make this change.',
+      );
     });
   });
 

@@ -72,7 +72,7 @@ function Loaded({
   const today = useMemo(() => localDay(), []);
   const [error, setError] = useState<string | null>(null);
   const fail = useCallback(
-    (failure: unknown) => setError(mutationErrorMessage(locale, failure)),
+    (failure: unknown) => setError(mutationErrorMessage(locale, failure, 'issue')),
     [locale],
   );
 

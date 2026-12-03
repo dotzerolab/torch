@@ -43,7 +43,7 @@ export function MyIssuesScreen({
       setError(null);
       // The collection sends the PATCH for the team of the row; a refusal rolls the change back and lands here.
       updateIssue(mine, row.issue, patch).catch((failure: unknown) => {
-        setError(mutationErrorMessage(locale, failure));
+        setError(mutationErrorMessage(locale, failure, 'issue'));
       });
     },
     [mine, locale],

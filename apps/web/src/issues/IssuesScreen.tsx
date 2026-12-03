@@ -79,7 +79,7 @@ function TeamIssues({
       setError(null);
       // The change shows at once; a refusal rolls it back by itself and lands here with the server's code.
       updateIssue(issues, row.issue, patch).catch((failure: unknown) => {
-        setError(mutationErrorMessage(locale, failure));
+        setError(mutationErrorMessage(locale, failure, 'issue'));
       });
     },
     [issues, locale],

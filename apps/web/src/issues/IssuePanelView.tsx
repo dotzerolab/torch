@@ -123,7 +123,7 @@ export function IssuePanelView({
       },
       (failure: unknown) => {
         setSaving(false);
-        setDescriptionError(mutationErrorMessage(locale, failure));
+        setDescriptionError(mutationErrorMessage(locale, failure, 'issue'));
       },
     );
   };
