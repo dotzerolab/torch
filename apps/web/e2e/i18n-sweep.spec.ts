@@ -3,19 +3,18 @@
 // show a catalog key where text belongs, and the page language follows the browser. The unit checks (`pnpm i18n:check`
 // and `i18n-hardcoded.test.ts`) read the source; this reads what the person sees.
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { createDb } from '../../server/src/db.ts';
 import { restoreDemoIssuesNow, restoreDemoLayoutNow } from './helpers/demo-layout.ts';
 import { openSessionAs } from './helpers/session.ts';
+import { clearTemplates, seedEngTemplate } from './helpers/templates.ts';
 
 test.use({ locale: 'it-IT' });
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(restoreDemoIssuesNow);
 test.afterAll(async () => {
+  await clearTemplates();
   await restoreDemoIssuesNow();
   await restoreDemoLayoutNow();
 });
-
-const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
 
 /** A catalog key as text: `settings.nav.teams`, `issue.priority.0`. No sentence, name or address looks like one. */
 const RAW_KEY = /^[a-z]+(\.[a-zA-Z0-9]+)+$/;
@@ -58,29 +57,6 @@ async function expectItalian({ page, warnings }: Watched, where: string) {
   expect(warnings, `${where}: keys the catalog lacks`).toEqual([]);
 }
 
-async function seedTemplate(): Promise<void> {
-  const db = createDb(process.env.DATABASE_URL as string);
-  try {
-    const team = await db.pool.query<{ id: string }>(
-      `select id from team where workspace_id = $1 and key = 'ENG'`,
-      [workspaceId()],
-    );
-    const teamId = team.rows[0]?.id;
-    if (!teamId) throw new Error('no ENG team in the demo workspace');
-    await db.pool.query(`delete from issue_template where workspace_id = $1 and team_id = $2`, [
-      workspaceId(),
-      teamId,
-    ]);
-    await db.pool.query(
-      `insert into issue_template (workspace_id, team_id, name, fields)
-       values ($1, $2, 'Segnalazione di errore', $3::jsonb)`,
-      [workspaceId(), teamId, JSON.stringify({ priority: 2, description: 'Passi per riprodurlo' })],
-    );
-  } finally {
-    await db.close();
-  }
-}
-
 test('the list, the board and an issue speak Italian', async ({ browser, baseURL }) => {
   const watched = await ownerPage(browser, baseURL, '/teams/ENG');
   await expect(watched.page.getByTestId('issue-title-3')).toBeVisible();
@@ -100,7 +76,7 @@ test('the new issue dialog speaks Italian with the template picker and the edito
   browser,
   baseURL,
 }) => {
-  await seedTemplate();
+  await seedEngTemplate('Segnalazione di errore');
   const watched = await ownerPage(browser, baseURL, '/teams/ENG');
   const { page } = watched;
   await expect(page.getByTestId('issue-title-3')).toBeVisible();
@@ -121,10 +97,10 @@ test('the new issue dialog speaks Italian with the template picker and the edito
     await description.click();
     await description.fill('');
     await page.keyboard.type(trigger);
-    await expect(page.getByRole('listbox')).toBeVisible();
+    await expect(page.getByTestId('editor-menu')).toBeVisible();
     await expectItalian(watched, `editor menu ${trigger}`);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(page.getByTestId('editor-menu')).toHaveCount(0);
   }
 
   // The preview tab and the template naming row.
@@ -139,7 +115,7 @@ test('the new issue dialog speaks Italian with the template picker and the edito
 });
 
 test('every tab of Settings, Templates included, speaks Italian', async ({ browser, baseURL }) => {
-  await seedTemplate();
+  await seedEngTemplate('Segnalazione di errore');
   const watched = await ownerPage(browser, baseURL, '/settings/profile');
   const { page } = watched;
   const tabs = page.locator('[data-testid^="settings-tab-"]');

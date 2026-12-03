@@ -121,7 +121,7 @@ test('"#" finds an issue of another visible team, and never one of a private tea
   await openCreate(owner.page, 'Operations');
   await description(owner.page, 'Operations').click();
   await owner.page.keyboard.type('see #ENG-3');
-  await expect(menu(owner.page).getByRole('option', { name: /^ENG-3/ })).toBeVisible();
+  await expect(menu(owner.page).getByRole('option', { name: /^ENG-3 / })).toBeVisible();
   await owner.page.keyboard.press('Enter');
   await expect(description(owner.page, 'Operations')).toHaveValue('see ENG-3 ');
   await owner.context.close();

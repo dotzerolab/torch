@@ -30,6 +30,11 @@ const SEARCH_P95_MS = 150;
 const PALETTE_OPEN_MS = 100;
 const LOCAL_RESULTS_MS = 100;
 const SERVER_RESULTS_MS = 300;
+// The Markdown editor (P1g2): a key in a 100,000-character description, and the `@` menu with its list already read.
+const EDITOR_KEYSTROKE_MS = 100;
+const EDITOR_MENU_MS = 100;
+// The field accepts 100,000 characters at most (`MAX_DESCRIPTION_LENGTH`) and takes no key past that, so the text is 100 short of it.
+const LONG_DESCRIPTION_CHARS = 99_900;
 
 type PerfIds = { workspaceId: string; teamId: string; issues: Record<number, string> };
 let ids: PerfIds;
@@ -580,5 +585,84 @@ test('@perf Cmd+K to the focused input < 100 ms, first character to local result
   }
   report('palette-server-results', median(servers));
   expect(median(servers)).toBeLessThan(SERVER_RESULTS_MS);
+  await context.close();
+});
+
+/** The new issue dialog of the performance team, open, with the description field focused. */
+async function openCreateDialog(page: Page) {
+  await page.getByTestId('create-issue').click();
+  const description = page.getByRole('dialog').getByRole('textbox', { name: 'Description' });
+  await expect(description).toBeVisible();
+  return description;
+}
+
+test('@perf a keystroke in the editor < 100 ms on a 99,900-character description (the field holds 100,000 at most)', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  await page.waitForTimeout(3000);
+  const description = await openCreateDialog(page);
+  const words = 'The quick brown fox jumps over the lazy dog and `keeps` going. ';
+  await description.fill(
+    words.repeat(Math.ceil(LONG_DESCRIPTION_CHARS / words.length)).slice(0, LONG_DESCRIPTION_CHARS),
+  );
+  expect(
+    await description.evaluate((element) => (element as HTMLTextAreaElement).value.length),
+  ).toBe(LONG_DESCRIPTION_CHARS);
+
+  const selector = 'textarea[aria-label="Description"]';
+  await description.focus();
+  await timeKeystrokes(page, selector);
+  // At the end of the text, then in the middle of it (a key there makes the browser lay out the text on both sides).
+  for (let key = 0; key < 6; key += 1) {
+    await page.keyboard.type('a');
+    await page.waitForTimeout(60);
+  }
+  await description.evaluate((element) => {
+    const field = element as HTMLTextAreaElement;
+    field.setSelectionRange(field.value.length / 2, field.value.length / 2);
+  });
+  for (let key = 0; key < 6; key += 1) {
+    await page.keyboard.type('b');
+    await page.waitForTimeout(60);
+  }
+  const taken = await keystrokesTimed(page);
+  expect(taken.length).toBe(12);
+  report('editor-keystroke-100k', median(taken));
+  expect(median(taken)).toBeLessThan(EDITOR_KEYSTROKE_MS);
+  await context.close();
+});
+
+test('@perf the @ menu opens < 100 ms once the list of people is read', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  await page.waitForTimeout(3000);
+  const description = await openCreateDialog(page);
+  await description.click();
+  const entry = '[data-testid="editor-menu"] [role="option"]';
+
+  // The first open may wait for the list; it is read once the editor is on the page, so this one shows it is there.
+  await page.keyboard.type('@');
+  await expect(page.locator(entry).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByTestId('editor-menu')).toHaveCount(0);
+
+  const opens: number[] = [];
+  for (let run = 0; run < 5; run += 1) {
+    const took = timeNextKey(page, `document.querySelector('${entry}') !== null`);
+    await page.keyboard.type('@');
+    opens.push(await took);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Backspace');
+    await expect(page.getByTestId('editor-menu')).toHaveCount(0);
+  }
+  report('editor-at-menu', median(opens));
+  expect(median(opens)).toBeLessThan(EDITOR_MENU_MS);
   await context.close();
 });
