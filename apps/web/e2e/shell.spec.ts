@@ -6,7 +6,8 @@ import {
   type Page,
   test,
 } from '@playwright/test';
-import { issueTitle, issueTitleInput } from './helpers/issues.ts';
+import { FIRST_SYNC_MS } from './helpers/budgets.ts';
+import { dblclickTitle, issueTitle, issueTitleInput } from './helpers/issues.ts';
 import { signInAs } from './helpers/sign-in.ts';
 
 declare global {
@@ -17,8 +18,6 @@ declare global {
 
 // A sign-in link is limited to five per address per 15 minutes and the other specs already use the demo addresses,
 // so the specs here sign in once (as a member) and every test starts from that session's cookie.
-// The first shape of a page is created by the sync service on demand, which can take a few seconds on a busy machine.
-const FIRST_SYNC_MS = 20_000;
 
 let session: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 
@@ -135,7 +134,7 @@ test('keyboard: ? opens the shortcut list and Escape closes it; a ? typed in a t
   // Focus is back on the page, not lost inside a removed dialog.
   await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
 
-  await issueTitle(page, 1).dblclick();
+  await dblclickTitle(page, 1);
   const field = issueTitleInput(page, 1);
   // Renaming selects the whole title and focuses the field: the right arrow puts the caret after it.
   await expect(field).toBeFocused();

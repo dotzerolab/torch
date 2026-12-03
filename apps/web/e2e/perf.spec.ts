@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { seedPerf } from '../../server/src/cli/seed-perf.ts';
 import { createDb } from '../../server/src/db.ts';
-import { issueTitle, issueTitleInput } from './helpers/issues.ts';
+import { openRename } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
 // The sync bar on 10,000 issues (docs/design.md section 14, ADR 0001 sections 2 and 5), measured in real Chromium
@@ -183,9 +183,7 @@ test('@perf remote change < 1 s and local update < 100 ms on a settled page', as
   expect(remote).toBeLessThan(REMOTE_CHANGE_MS);
 
   const title = `Local ${crypto.randomUUID().slice(0, 8)}`;
-  await issueTitle(page, 19).dblclick();
-  const field = issueTitleInput(page, 19);
-  await expect(field).toBeVisible();
+  const field = await openRename(page, 19);
   // From the Enter key to the optimistic row being on screen: the collection holds the new title and a frame was drawn.
   const shown = page.evaluate(
     ({ module, workspaceId, teamId, issueId, title, testid }) =>
