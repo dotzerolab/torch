@@ -605,7 +605,12 @@ export function createOutbox(options: OutboxOptions) {
   async function enqueueWrite(write: OutboxWrite): Promise<{ txid: number }> {
     // Unsaved from the call on: a page that ends before the device was even read loses this write too.
     addUnsaved(1);
-    await hydrate(write.workspaceId);
+    try {
+      await hydrate(write.workspaceId);
+    } catch (error) {
+      addUnsaved(-1);
+      throw error;
+    }
     let settle!: NonNullable<Item['settle']>;
     const result = new Promise<{ txid: number }>((resolve, reject) => {
       settle = { resolve, reject };

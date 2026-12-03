@@ -1080,6 +1080,20 @@ describe('outbox saves', () => {
     });
   });
 
+  it('a write whose device read fails is not left counted as unsaved', async () => {
+    const saves = gatedStorage();
+    const storage: GatedStorage = {
+      ...saves.storage,
+      load: () => {
+        throw new Error('no indexedDB');
+      },
+    };
+    const net = network();
+    const box = createOutbox({ storage, send: net.send, sleep: net.sleep });
+    await expect(box.enqueueWrite(write(1))).rejects.toThrow('no indexedDB');
+    expect(box.unsavedCount()).toBe(0);
+  });
+
   it('an unsaved listener that throws does not stop the next write from being saved and queued', async () => {
     const saves = gatedStorage();
     const net = network();
