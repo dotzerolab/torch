@@ -1,4 +1,5 @@
-// Who follows an issue. Anyone can add a member; removing is for oneself (the server refuses the rest).
+// Who follows an issue. Anyone who may edit the issue can add a member; removing is for oneself (the server refuses the
+// rest). Following oneself is open to everybody who sees the issue.
 import { X } from 'lucide-react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useT } from '../design/locale.tsx';
@@ -10,6 +11,7 @@ export function Subscribers({
   membersById,
   meId,
   readOnly,
+  othersLocked = false,
   onAdd,
   onRemoveSelf,
 }: {
@@ -19,13 +21,15 @@ export function Subscribers({
   membersById: ReadonlyMap<string, SyncedMember>;
   meId: string;
   readOnly: boolean;
+  /** The person may follow and unfollow themself but not add anybody else (a guest, on an issue they did not create). */
+  othersLocked?: boolean;
   onAdd: (memberId: string) => void;
   onRemoveSelf: () => void;
 }) {
   const t = useT();
   const following = new Set(subscriberIds);
   const offered = members.filter((member) => !following.has(member.id));
-  if (subscriberIds.length === 0 && (readOnly || offered.length === 0)) return null;
+  if (subscriberIds.length === 0 && (readOnly || othersLocked || offered.length === 0)) return null;
   return (
     <section className="issue-section-block" aria-label={t('issue.subscribers')}>
       <h3 className="issue-section-block__title">{t('issue.subscribers')}</h3>
@@ -50,7 +54,7 @@ export function Subscribers({
           );
         })}
       </ul>
-      {readOnly || offered.length === 0 ? null : (
+      {readOnly || othersLocked || offered.length === 0 ? null : (
         <select
           className="field"
           aria-label={t('issue.subscribers.add')}
