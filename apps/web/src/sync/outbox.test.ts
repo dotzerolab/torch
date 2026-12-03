@@ -824,3 +824,148 @@ describe('outbox across tabs', () => {
     expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1']);
   });
 });
+
+// ---- saving a burst of writes ----------------------------------------------------------------------------------------
+
+type GatedStorage = OutboxStorage & {
+  addMany(workspaceId: string, writes: OutboxWrite[], owner?: string): Promise<void>;
+};
+
+/**
+ * A device whose saves finish only when told to. A save writes its records the moment it starts (like an IndexedDB
+ * transaction that has been created, so the stored order is the order the saves started in) and commits, that is
+ * resolves, on `release(index)`; `index` counts the saves in the order they started, and a release that comes before
+ * its save started is remembered. `failing` lists the saves that reject instead, and then write nothing.
+ */
+function gatedStorage(options: { failing?: number[] } = {}) {
+  const inner = memoryStorage();
+  const calls: string[][] = [];
+  const open = new Map<number, () => void>();
+  const released = new Set<number>();
+  const save = (workspaceId: string, writes: OutboxWrite[], owner?: string) => {
+    const index = calls.length;
+    calls.push(writes.map((item) => item.idempotencyKey));
+    const fails = options.failing?.includes(index) ?? false;
+    if (!fails) for (const item of writes) void inner.add(workspaceId, item, owner);
+    return new Promise<void>((resolve, reject) => {
+      const finish = () => (fails ? reject(new Error('quota')) : resolve());
+      if (released.has(index)) finish();
+      else open.set(index, finish);
+    });
+  };
+  const storage: GatedStorage = {
+    ...inner,
+    add: (workspaceId, item, owner) => save(workspaceId, [item], owner),
+    addMany: save,
+  };
+  return {
+    storage,
+    /** The same device without the gate: what another tab of the browser reads and writes. */
+    inner,
+    records: inner.records,
+    calls,
+    release(index: number) {
+      released.add(index);
+      open.get(index)?.();
+      open.delete(index);
+    },
+  };
+}
+
+describe('outbox saves', () => {
+  /** Three writes made in a row: the first save starts at once, the other two arrive while it runs. */
+  async function threeWrites(saves: ReturnType<typeof gatedStorage>) {
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const first = box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    const others = [2, 3].map((n) => box.enqueueWrite(write(n)).catch(() => {}));
+    await flush();
+    return { net, box, answers: [first, ...others] };
+  }
+
+  it('saves the writes that arrive during a save as one batch, not one save each', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(saves.calls).toEqual([['key-1']]);
+    expect(box.pendingCount(WS)).toBe(0);
+
+    saves.release(0);
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2', 'key-3']]);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(3);
+  });
+
+  it('counts and sends in the order the writes were made, across batches', async () => {
+    const saves = gatedStorage();
+    const { net, box } = await threeWrites(saves);
+    for (const index of [0, 1, 2]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.pendingCount(WS)).toBe(3);
+    net.goOnline();
+    await settle();
+    expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
+    expect(saves.records.get(WS)).toEqual([]);
+  });
+
+  it('a batch that cannot be saved still goes out from memory, in order', async () => {
+    const saves = gatedStorage({ failing: [1] });
+    const { net, box } = await threeWrites(saves);
+    for (const index of [0, 1, 2]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.pendingCount(WS)).toBe(3);
+    net.goOnline();
+    await settle();
+    expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
+  });
+
+  it.todo('a write that is waiting for its save is unsaved, not waiting');
+
+  it('a queue read while a save finishes neither sends the write twice nor loses its answer', async () => {
+    const saves = gatedStorage();
+    const browser = fakeBrowser();
+    const sent: string[] = [];
+    let online = false;
+    const naps: Array<() => void> = [];
+    const tab = (tabId: string, storage: OutboxStorage) =>
+      createOutboxOnPlatform({
+        storage,
+        tabId,
+        platform: browser.platform,
+        send: async (item) => {
+          if (!online) throw new ApiError(0, 'network', 'The server could not be reached.');
+          sent.push(item.idempotencyKey);
+          return { txid: sent.length };
+        },
+        sleep: () => new Promise<void>((resolve) => naps.push(resolve)),
+      });
+    // Tab A saves through the gated device; tab B uses the same records without the gate.
+    const tabA = tab('A', saves.storage);
+    const tabB = tab('B', saves.inner);
+    await tabB.resume(WS);
+    const answer = tabA.enqueueWrite(write(1));
+    await settle();
+    expect(saves.calls).toEqual([['key-1']]);
+
+    // Tab B queues a write: tab A is told, and reads the device while its own save has not finished.
+    void tabB.enqueueWrite(write(2)).catch(() => {});
+    await settle();
+    saves.release(0);
+    await settle();
+
+    online = true;
+    for (const wake of naps.splice(0)) wake();
+    await settle();
+    expect(sent.filter((key) => key === 'key-1')).toHaveLength(1);
+    await expect(answer).resolves.toEqual({ txid: expect.any(Number) });
+  });
+});
