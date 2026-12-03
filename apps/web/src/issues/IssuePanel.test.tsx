@@ -71,7 +71,12 @@ const shell = {
   team,
 } as never;
 
-const guestShell = { ...shell, workspace: { id: 'w', memberId: 'me', role: 'guest' } } as never;
+const guestShell = {
+  workspace: { id: 'w', memberId: 'me', role: 'guest' },
+  teams: [team],
+  teamsReady: true,
+  team,
+} as never;
 
 function wrap(children: React.ReactNode, value: unknown = shell) {
   return (

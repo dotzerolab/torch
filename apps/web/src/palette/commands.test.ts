@@ -71,6 +71,15 @@ describe('buildCommands', () => {
     }
   });
 
+  it('offers a guest "Create issue" with its shortcut, and no command that changes an issue', () => {
+    // A guest creates issues and edits only the ones they created; the palette has no command that edits an issue.
+    const guest = buildCommands(context({ workspace: workspace('w1', 'guest') }));
+    const create = guest.find((command) => command.id === 'create-issue');
+
+    expect(create).toMatchObject({ group: 'create', shortcut: 'c' });
+    expect(guest.map((command) => command.group)).not.toContain('edit');
+  });
+
   it('gives a member labels but not workflow or members', () => {
     const commands = buildCommands(context({ workspace: workspace('w1', 'member') }));
 
