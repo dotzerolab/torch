@@ -830,6 +830,8 @@ button.issue-panel__description,
 }
 .create-issue__form {
   display: grid;
+  /* One column that may shrink below its content: a textarea's own width (its default columns) must not widen it past a phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 .create-issue__parent {
