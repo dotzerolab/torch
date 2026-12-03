@@ -141,14 +141,30 @@ export function openTeamShapeInPage(
 
 /**
  * How many writes the device holds in the outbox of the workspace, whichever tab queued them (read from IndexedDB, through
- * the page's own copy of the outbox module). A tab's banner counts a write as soon as the tab holds it, a moment before
- * IndexedDB does: a page that goes away in that moment takes the write with it.
+ * the page's own copy of the outbox module). A tab's banner counts what the device holds, the other tabs' writes included,
+ * so one tab's banner can show up before another tab's own write is stored: it is not a point to wait for before a reload
+ * or a second write; poll this count instead.
  */
 export function storedWriteCount(page: Page, workspaceId: string): Promise<number> {
   return page.evaluate(
     async ({ module, workspaceId }) => {
       const { outbox } = await import(/* @vite-ignore */ module);
       return (await outbox.storedCount(workspaceId)) as number;
+    },
+    { module: '/src/sync/outbox.ts', workspaceId },
+  );
+}
+
+/**
+ * The idempotency keys of the writes the device holds in the outbox of the workspace, in the order they were stored
+ * (through the page's own copy of the outbox module).
+ */
+export function storedWriteKeys(page: Page, workspaceId: string): Promise<string[]> {
+  return page.evaluate(
+    async ({ module, workspaceId }) => {
+      const { outbox } = await import(/* @vite-ignore */ module);
+      const writes = (await outbox.pendingWrites(workspaceId)) as Array<{ idempotencyKey: string }>;
+      return writes.map((write) => write.idempotencyKey);
     },
     { module: '/src/sync/outbox.ts', workspaceId },
   );
