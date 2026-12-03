@@ -1,8 +1,35 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { renameIssue } from './helpers/issues.ts';
 import { addSecondWorkspace } from './helpers/second-workspace.ts';
 import { openSessionAs } from './helpers/session.ts';
 import { countLiveShapeRequests } from './helpers/shapes-in-flight.ts';
+
+/** What a follower tab may take to start asking for its own shapes once the leader tab is gone. */
+const TAKEOVER_BUDGET_MS = 3000;
+
+/**
+ * Closes the leader tab and waits until a follower asks for its shapes itself. Answers how long that took, from the call
+ * to close the leader to the follower's first live request, and says so in the failure when it took longer than the budget.
+ */
+async function measureTakeover(
+  leader: Page,
+  followerRequests: { count: () => number },
+): Promise<number> {
+  const startedAt = Date.now();
+  await leader.close();
+  while (followerRequests.count() === 0) {
+    const elapsed = Date.now() - startedAt;
+    if (elapsed > TAKEOVER_BUDGET_MS) {
+      throw new Error(
+        `no follower took over within ${TAKEOVER_BUDGET_MS} ms (waited ${elapsed} ms)`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const elapsed = Date.now() - startedAt;
+  console.log(`takeover-ms ${elapsed}`);
+  return elapsed;
+}
 
 test('a tab that switched to another workspace does not keep the lock of the first: the other tabs take over', async ({
   browser,
@@ -31,10 +58,9 @@ test('a tab that switched to another workspace does not keep the lock of the fir
     await switcher.getByRole('button', { name: 'Switch workspace' }).click();
     await switcher.getByText(second.name).click();
     await expect(switcher.getByTestId('workspace-name').first()).toContainText(second.name);
-    await leader.close();
 
     // The tab that stayed takes over within 3 s: it starts to ask for its shapes (the tab that left must not have the lock).
-    await expect.poll(() => followerRequests.count(), { timeout: 3000 }).toBeGreaterThan(0);
+    await measureTakeover(leader, followerRequests);
 
     // The tab on the second workspace goes away before the live check. A browser lets a profile hold about six open
     // connections per origin on HTTP/1.1, and every led workspace keeps four long polls (three of the workspace and the
