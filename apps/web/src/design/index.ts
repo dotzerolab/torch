@@ -15,7 +15,7 @@ export { Spinner } from './components/Spinner.tsx';
 export { Textarea, type TextareaProps } from './components/Textarea.tsx';
 export { type ToastInput, ToastProvider, useToast } from './components/Toast.tsx';
 export { Tooltip } from './components/Tooltip.tsx';
-export { LocaleProvider, useLocale, useT } from './locale.tsx';
+export { LocaleProvider, useLocale, useT, useTn } from './locale.tsx';
 export {
   applyTheme,
   getThemePreference,

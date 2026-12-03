@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LOCALES, t } from '@torch/shared/i18n';
 import { ADMIN_ERROR_CODES } from '@torch/shared/mutations/admin';
 import { describe, expect, it } from 'vitest';
+import { ISSUE_ERROR_CODES } from '../../server/src/issues/errors.ts';
 import { ApiError } from './api.ts';
 import { adminErrorMessage, adminFailureMessage, mutationErrorMessage } from './errors.ts';
 
@@ -11,6 +15,10 @@ const CODES = [
   'invalid_input',
   'invalid_state',
   'invalid_assignee',
+  'parent_cycle',
+  'relation_exists',
+  'external_ref_exists',
+  'idempotency_key_reused',
 ] as const;
 
 describe('mutationErrorMessage', () => {
@@ -104,6 +112,32 @@ describe('adminFailureMessage for the workflow and label refusals', () => {
       expect(text).not.toBe('developer text');
       expect(text).not.toMatch(/^admin\.error\./);
       expect(text.trim()).not.toBe('');
+    },
+  );
+});
+
+describe('every error code of the server', () => {
+  const catalogKeys = (locale: 'en' | 'it') =>
+    Object.keys(
+      // The catalogs as files: the keys of one language, to look for `<screen>.error.<code>`.
+      JSON.parse(readFileSync(join(sharedI18n, `${locale}.json`), 'utf8')) as Record<
+        string,
+        string
+      >,
+    );
+  const sharedI18n = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../packages/shared/src/i18n',
+  );
+
+  it.each(ISSUE_ERROR_CODES)(
+    '%s has a text in each language for the screen that can show it',
+    (code) => {
+      for (const locale of LOCALES) {
+        const keys = catalogKeys(locale).filter((key) => key.endsWith(`.error.${code}`));
+
+        expect(keys, `${locale}: no \`<screen>.error.${code}\` key`).not.toEqual([]);
+      }
     },
   );
 });

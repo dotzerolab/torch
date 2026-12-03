@@ -7,7 +7,7 @@ import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
 import { Popover } from '../design/components/Popover.tsx';
 import { useToast } from '../design/components/Toast.tsx';
-import { useT } from '../design/locale.tsx';
+import { useT, useTn } from '../design/locale.tsx';
 import type { TeamData } from './data.ts';
 import { PickerBody } from './IssueRow.tsx';
 import { applyBulk, type BulkResult, MAX_BULK } from './model/bulk.ts';
@@ -45,6 +45,7 @@ export function BulkBar({
   onArchive,
 }: BulkHandlers & { rows: readonly IssueRow[]; data: TeamData; meId: string; today: string }) {
   const t = useT();
+  const tn = useTn();
   const toast = useToast();
   const selection = useSelection();
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
@@ -103,7 +104,7 @@ export function BulkBar({
   return (
     <div className="bulk-bar" role="toolbar" aria-label={t('bulk.label')} data-testid="bulk-bar">
       <span className="bulk-bar__count" aria-live="polite">
-        {t('bulk.selected', { count: String(selected.length) })}
+        {tn('bulk.selected', selected.length)}
       </span>
       {tooMany ? (
         <span className="bulk-bar__note" role="status">

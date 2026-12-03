@@ -1,0 +1,7 @@
+{
+  "shell.title": "Home",
+  "shell.hello": "Hello {name}",
+  "shell.unused": "Nobody asks for this",
+  "shell.same": "Team",
+  "issue.priority.0": "None"
+}

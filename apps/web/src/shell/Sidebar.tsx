@@ -4,7 +4,7 @@ import { type MouseEvent, type ReactNode, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
-import { useT } from '../design/locale.tsx';
+import { useT, useTn } from '../design/locale.tsx';
 import type { ResolvedTheme } from '../design/theme.ts';
 import { SavedViews } from '../issues/SavedViews.tsx';
 import { navigate, usePathname } from '../navigation.ts';
@@ -51,6 +51,7 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const t = useT();
+  const tn = useTn();
   const pathname = usePathname();
   const route = parseRoute(pathname);
   const onSettings = route.name === 'settings';
@@ -170,7 +171,7 @@ export function Sidebar({
           if (!open) answer(false);
         }}
         title={t('workspace.signOut.confirmTitle')}
-        description={t('workspace.signOut.confirmBody', { count: String(asking?.pending ?? 0) })}
+        description={tn('workspace.signOut.confirmBody', asking?.pending ?? 0)}
       >
         <div className="dialog__actions">
           <Button variant="secondary" onClick={() => answer(false)}>

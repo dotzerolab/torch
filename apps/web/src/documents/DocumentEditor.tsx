@@ -5,7 +5,7 @@ import { MarkdownContent } from '../comments/MarkdownContent.tsx';
 import { documentContentKey, refreshAfterWrite } from '../comments/refresh.ts';
 import { useIssueKeys } from '../comments/useIssueKeys.ts';
 import { cx } from '../design/cx.ts';
-import { Button, Input, useLocale, useT } from '../design/index.ts';
+import { Button, Input, useLocale, useT, useTn } from '../design/index.ts';
 import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { enqueueWrite, pendingCount, subscribePending } from '../sync/outbox.ts';
@@ -42,6 +42,7 @@ export function DocumentEditor({
   onSaved?: () => void;
 }) {
   const t = useT();
+  const tn = useTn();
   const locale = useLocale();
   const [draft, setDraft] = useState<Saved>({ title, body });
   const latestDraft = useRef(draft);
@@ -138,7 +139,7 @@ export function DocumentEditor({
   const state = error
     ? null
     : waiting > 0 && !navigator.onLine
-      ? t('documents.state.offline', { count: String(waiting) })
+      ? tn('documents.state.offline', waiting)
       : saving
         ? t('documents.state.saving')
         : dirty
