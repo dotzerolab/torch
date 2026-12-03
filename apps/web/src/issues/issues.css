@@ -262,6 +262,12 @@
 .issue-cell:hover {
   background: var(--bg-hover);
 }
+.issue-cell--readonly {
+  cursor: default;
+}
+.issue-cell--readonly:hover {
+  background: transparent;
+}
 .issue-cell--overdue {
   color: var(--danger);
 }

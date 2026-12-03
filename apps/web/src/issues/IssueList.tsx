@@ -22,6 +22,7 @@ import { canReorderWithin, type DropPatch, dropTarget } from './model/drop.ts';
 import type { IssueRow as Row, Section } from './model/engine.ts';
 import { useSelection } from './SelectionContext.tsx';
 import { sectionTitle } from './sections.ts';
+import { useCanEditIssue } from './useCanEditIssue.ts';
 import { type PickerKind, useListKeys } from './useListKeys.ts';
 
 const ROW_HEIGHT = 36;
@@ -81,6 +82,8 @@ export function IssueList({
 }) {
   const t = useT();
   const selection = useSelection();
+  // A guest edits only the issues they created: the rows of other people are read only, and are never selected.
+  const canEdit = useCanEditIssue();
   const scroller = useRef<HTMLDivElement>(null);
 
   const items = useMemo<Item[]>(() => {
@@ -96,10 +99,11 @@ export function IssueList({
     [items],
   );
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
-  // A row that waits for the server cannot be selected: a change to it would have nothing to change yet.
+  // A row that waits for the server cannot be selected (a change to it would have nothing to change yet), nor can one
+  // the person may not edit: a selection exists to change what it holds.
   const selectableIds = useMemo(
-    () => rows.filter((row) => !row.pending).map((row) => row.id),
-    [rows],
+    () => rows.filter((row) => !row.pending && canEdit(row.issue)).map((row) => row.id),
+    [rows, canEdit],
   );
   const indexOfId = useMemo(() => new Map(items.map((item, index) => [item.key, index])), [items]);
 
@@ -198,7 +202,13 @@ export function IssueList({
           setActiveId(row.id);
           return;
         }
-        if (event.shiftKey) selection.range(row.id, selectableIds);
+        if (!canEdit(row.issue)) {
+          // Read only: it opens like any other, and it is not part of a selection.
+          if (!event.shiftKey && !event.metaKey && !event.ctrlKey) {
+            selection.clear();
+            (onPeek ?? onOpen)(row);
+          }
+        } else if (event.shiftKey) selection.range(row.id, selectableIds);
         else if (event.metaKey || event.ctrlKey) selection.toggle(row.id);
         else {
           selection.only(row.id);
@@ -209,7 +219,7 @@ export function IssueList({
       onFocus: (row) => setActiveId(row.id),
       // A row that waits for the server is read-only: it is not the server's yet, so nothing can be changed on it.
       onStartRename: (row) => {
-        if (!row.pending) setRenamingId(row.id);
+        if (!row.pending && canEdit(row.issue)) setRenamingId(row.id);
       },
       onCommitRename: (row, title) => {
         setRenamingId(null);
@@ -219,15 +229,15 @@ export function IssueList({
       },
       onCancelRename: () => setRenamingId(null),
       onPicker: (row, kind) => {
-        if (row.pending) return;
+        if (row.pending || (kind && !canEdit(row.issue))) return;
         setPicker(kind ? { id: row.id, kind } : null);
         if (kind) setActiveId(row.id);
       },
       onUpdate: (row, patch) => {
-        if (!row.pending) onUpdate(row, patch);
+        if (!row.pending && canEdit(row.issue)) onUpdate(row, patch);
       },
     }),
-    [selection, selectableIds, onOpen, onPeek, onRename, onUpdate],
+    [selection, selectableIds, canEdit, onOpen, onPeek, onRename, onUpdate],
   );
 
   // The keys belong to the list only while no picker or rename has the keyboard.
@@ -240,7 +250,11 @@ export function IssueList({
     {
       next: () => moveBy(1),
       prev: () => moveBy(-1),
-      select: () => currentRow && !currentRow.pending && selection.toggle(currentRow.id),
+      select: () =>
+        currentRow &&
+        !currentRow.pending &&
+        canEdit(currentRow.issue) &&
+        selection.toggle(currentRow.id),
       peek: () => currentRow && onPeek?.(currentRow),
       clear: () => {
         if (peekOpen) {
@@ -249,12 +263,18 @@ export function IssueList({
         }
         if (inList() && selection.ids.size > 0) selection.clear();
       },
-      rename: () => currentRow && !currentRow.pending && setRenamingId(currentRow.id),
+      rename: () =>
+        currentRow &&
+        !currentRow.pending &&
+        canEdit(currentRow.issue) &&
+        setRenamingId(currentRow.id),
       picker: (kind) => {
         // Several issues are selected (or one that is not the focused row): the key changes them all, in the bulk bar.
         const others = [...selection.ids].some((id) => id !== currentRow?.id);
         if (bulk && others) selection.openBulkPicker(kind);
-        else if (currentRow && !currentRow.pending) setPicker({ id: currentRow.id, kind });
+        else if (currentRow && !currentRow.pending && canEdit(currentRow.issue)) {
+          setPicker({ id: currentRow.id, kind });
+        }
       },
     },
     keysFree,
@@ -293,7 +313,9 @@ export function IssueList({
           const style = { height: virtual.size, transform: `translateY(${virtual.start}px)` };
           if (item.kind === 'section') {
             const { section } = item;
-            const ids = section.rows.filter((row) => !row.pending).map((row) => row.id);
+            const ids = section.rows
+              .filter((row) => !row.pending && canEdit(row.issue))
+              .map((row) => row.id);
             const selectedCount = ids.filter((id) => selection.ids.has(id)).length;
             const title = sectionTitle(section, data, names, t);
             return (
@@ -337,6 +359,7 @@ export function IssueList({
                 setElement={setElement}
                 dragEnabled={dragEnabled}
                 reorderable={canReorderWithin(display)}
+                editable={canEdit(row.issue)}
               />
             </div>
           );

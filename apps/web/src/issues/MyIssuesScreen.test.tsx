@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../design/components/Toast.tsx';
 import { LocaleProvider } from '../design/locale.tsx';
 import type { SyncedTeam } from '../sync/collections.ts';
 import type { IssueRow } from './model/engine.ts';
+import { WithRole } from './test-shell.tsx';
 import { makeData, makeRow } from './testing.ts';
 
 const shapesAsked: string[] = [];
@@ -185,5 +186,50 @@ describe('MyIssuesScreen', () => {
     render(<Screen />);
     await userEvent.click(screen.getByTestId('issue-1'));
     expect(window.location.pathname).toBe('/issues/ENG-1');
+  });
+
+  describe('for a guest, who edits only the issues they created', () => {
+    const guestScreen = () => (
+      <WithRole as="guest" memberId="me">
+        <Screen />
+      </WithRole>
+    );
+    const hasPickers = (testId: string) =>
+      within(screen.getByTestId(testId)).queryAllByRole('button').length > 0;
+
+    it('"created by me" is editable, "assigned to me" is read only unless the guest also created it', async () => {
+      render(guestScreen());
+
+      // Assigned: issues 1 and 2 were made by somebody else, issue 4 by the guest.
+      expect(hasPickers('issue-1')).toBe(false);
+      expect(hasPickers('issue-2')).toBe(false);
+      expect(hasPickers('issue-4')).toBe(true);
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Created' }));
+
+      expect(hasPickers('issue-3')).toBe(true);
+      expect(hasPickers('issue-4')).toBe(true);
+    });
+
+    it('a key on a read-only issue changes nothing', async () => {
+      render(guestScreen());
+
+      await userEvent.click(screen.getByTestId('issue-1'));
+      await userEvent.keyboard('p');
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(updateIssue).not.toHaveBeenCalled();
+    });
+
+    it('a member sees the same screen with every issue editable', () => {
+      render(
+        <WithRole as="member" memberId="me">
+          <Screen />
+        </WithRole>,
+      );
+
+      expect(hasPickers('issue-1')).toBe(true);
+      expect(hasPickers('issue-2')).toBe(true);
+    });
   });
 });

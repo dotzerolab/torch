@@ -183,9 +183,18 @@ export type RowDnd = {
 };
 
 /** For a row or card: draggable and droppable at once (a row is a place to drop as well as a thing to move). */
-export function useRowDnd(row: IssueRow, enabled: boolean, identifier: string): RowDnd {
+/**
+ * `mayMove` is false for an issue the person may not edit: it still takes part as a place to drop on (a guest puts
+ * their own issue between two others), it cannot be picked up.
+ */
+export function useRowDnd(
+  row: IssueRow,
+  enabled: boolean,
+  identifier: string,
+  mayMove = true,
+): RowDnd {
   const t = useT();
-  const off = !enabled || row.pending;
+  const off = !enabled || row.pending || !mayMove;
   const drag = useDraggable({ id: row.id, disabled: off });
   const drop = useDroppable({ id: row.id, disabled: !enabled });
   const { setNodeRef: setDragRef, setActivatorNodeRef, attributes, listeners, isDragging } = drag;
