@@ -5,7 +5,7 @@ import { IssueRefusal } from '../issues/errors.ts';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
-import { claimIdempotency, storeIdempotent } from './idempotency.ts';
+import { canonicalJson, claimIdempotency, requestHashOf, storeIdempotent } from './idempotency.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -107,5 +107,28 @@ describe.skipIf(!databaseUrl)('claimIdempotency and storeIdempotent', () => {
     await expect(second).resolves.toEqual({
       replay: { status: 201, response: { commentId: 'c9', txid: 1 } },
     });
+  });
+});
+
+// A write queued on a device before a deploy is replayed after it with the same key: the hash it is compared with must not
+// change when the code does. These values were produced by the code that stored the keys.
+describe('requestHashOf', () => {
+  it('keeps the hash of a request that was stored before', () => {
+    expect(
+      requestHashOf({ operation: 'issue.update', issueId: 'x', body: { b: 1, a: [2, undefined] } }),
+    ).toBe('c9f85fdcf215dd515a8d2fd9c409a4ad5869bd63c88e25d1d53c1f809ae8bd30');
+    expect(
+      requestHashOf({
+        operation: 'issue.create',
+        body: { title: 'Té "x"', nested: { z: null, a: [1, { d: 4, c: 3 }] } },
+      }),
+    ).toBe('039329c6d8fca4d8de53ba3219f9854e002424dfc33ee8ced1562eec50977426');
+  });
+
+  it('does not depend on the order of the keys, at any depth, and ignores what is undefined', () => {
+    expect(requestHashOf({ a: { c: 1, b: [{ y: 1, x: 2 }] }, d: undefined })).toBe(
+      requestHashOf({ a: { b: [{ x: 2, y: 1 }], c: 1 } }),
+    );
+    expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe('{"a":{"c":3,"d":2},"b":1}');
   });
 });

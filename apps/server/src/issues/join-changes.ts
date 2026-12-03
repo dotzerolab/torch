@@ -3,10 +3,11 @@
 import type { IssueRow } from '@torch/shared/db/schema';
 import type { TeamAccess } from '@torch/shared/permissions';
 import type { Orm, Tx } from '../db.ts';
+import { requestHashOf } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
-import { hashRequest, idempotentChange } from './idempotency.ts';
+import { idempotentChange } from './idempotency.ts';
 import { type Failure, lockEditableIssue, refuse, touchIssue } from './update-issue.ts';
 
 export type ChangeContext = { tx: Tx; actor: ClientActor; access: TeamAccess; row: IssueRow };
@@ -30,7 +31,7 @@ export async function changeIssueJoin<T>(
     orm,
     requested,
     { idempotencyKey: idempotency.key },
-    hashRequest({ issueId, request: idempotency.request }),
+    requestHashOf({ issueId, request: idempotency.request }),
     // A replay answers the first result only to somebody who could still make the change.
     async (tx) => {
       const locked = await lockEditableIssue(tx, requested, issueId, need);

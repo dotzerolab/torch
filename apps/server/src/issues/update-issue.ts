@@ -15,12 +15,13 @@ import { canEditIssue, canSeeTeam, type TeamAccess } from '@torch/shared/permiss
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { recordIssueChange } from '../activity/record.ts';
 import type { Orm, Tx } from '../db.ts';
+import { requestHashOf } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { IssueApiError } from './errors.ts';
-import { hashRequest, type IdempotencyOptions, idempotentChange } from './idempotency.ts';
+import { type IdempotencyOptions, idempotentChange } from './idempotency.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -134,7 +135,7 @@ export async function updateIssue(
     orm,
     requested,
     opts,
-    hashRequest({ op: 'issue.update', issueId, changes }),
+    requestHashOf({ op: 'issue.update', issueId, changes }),
     async (tx) => {
       const locked = await lockEditableIssue(tx, requested, issueId);
       return locked.ok ? null : locked.refusal;

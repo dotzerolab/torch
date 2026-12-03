@@ -17,13 +17,13 @@ import { canCreateIssue, canSeeTeam, type TeamAccess } from '@torch/shared/permi
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { recordIssueChange } from '../activity/record.ts';
 import type { Orm, Tx } from '../db.ts';
+import { requestHashOf, withIdempotency } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
 import { type IssueApiError, IssueRefusal, invalidReference, refusal } from './errors.ts';
-import { hashRequest, withIdempotency } from './idempotency.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -86,7 +86,7 @@ async function createInTransaction(
     tx,
     requested,
     idempotencyKeyValue,
-    hashRequest({ op: 'issue.create', ...data }),
+    requestHashOf({ op: 'issue.create', ...data }),
     async () => {
       created = await createRows(tx, requested, data);
       return { status: 201, body: { issueId: created.issue.id, txid: created.txid } };
