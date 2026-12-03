@@ -72,6 +72,13 @@ export type Ids = {
   linkId: string;
   privateLinkId: string;
   ownerOnlyLinkId: string;
+  /**
+   * An issue of the public team created by the member who makes the call (a guest edits only these), with a relation
+   * and a link on it, all new for the attempt. The issues above were created by the workspace owner.
+   */
+  ownIssueId: string;
+  ownRelationId: string;
+  ownLinkId: string;
   /** A label of each of the three teams and one of the workspace, and a started workflow state of each team: all new for the attempt. */
   labelId: string;
   privateLabelId: string;
@@ -192,6 +199,9 @@ export const PLACEHOLDER_IDS: Ids = {
   linkId: ':linkId',
   privateLinkId: ':linkId',
   ownerOnlyLinkId: ':linkId',
+  ownIssueId: ':issueId',
+  ownRelationId: ':relationId',
+  ownLinkId: ':linkId',
   labelId: ':labelId',
   privateLabelId: ':labelId',
   ownerOnlyLabelId: ':labelId',
@@ -282,6 +292,11 @@ const TEAMS: readonly {
   template: TemplateKey;
   label: string;
   see: Rule;
+  /**
+   * Who may edit an issue of the team that the workspace owner created (update, archive, relations, links, other
+   * people as subscribers): everybody who sees the team but a guest, who edits only the issues they created.
+   */
+  edit: Rule;
   manage: Rule;
   /** Who may define a label of the team: anybody but a guest who sees the team. */
   defineLabel: Rule;
@@ -302,6 +317,7 @@ const TEAMS: readonly {
     template: 'templateId',
     label: 'public team',
     see: { minRole: 'guest' },
+    edit: { minRole: 'member' },
     manage: { minRole: 'admin' },
     defineLabel: { minRole: 'member' },
     editDocuments: { minRole: 'member' },
@@ -320,6 +336,7 @@ const TEAMS: readonly {
     template: 'privateTemplateId',
     label: 'private team',
     see: { minRole: 'owner', alsoAllowed: ['member'] },
+    edit: { minRole: 'owner', alsoAllowed: ['member'] },
     manage: { minRole: 'owner' },
     defineLabel: { minRole: 'owner', alsoAllowed: ['member'] },
     editDocuments: { minRole: 'owner', alsoAllowed: ['member'] },
@@ -338,6 +355,7 @@ const TEAMS: readonly {
     template: 'ownerOnlyTemplateId',
     label: 'public team with the owner only',
     see: { minRole: 'member' },
+    edit: { minRole: 'member' },
     manage: { minRole: 'admin' },
     defineLabel: { minRole: 'member' },
     editDocuments: { minRole: 'member' },
@@ -541,23 +559,41 @@ export const ENDPOINTS: EndpointCase[] = [
 
   // ---- the issue mutation ----
   { name: 'issues: list', method: 'GET', path: (ids) => `${api(ids)}/issues`, minRole: 'guest' },
+  // A guest edits only the issues they created: on the issues of the workspace owner they get 403 where they see the team.
   ...TEAMS.map(
-    ({ issue: key, label, see }): EndpointCase => ({
+    ({ issue: key, label, edit }): EndpointCase => ({
       name: `issues: update (${label})`,
       method: 'PATCH',
       path: (ids) => `${api(ids)}/issues/${ids[key]}`,
       body: { title: 'Edited title' },
-      ...see,
+      ...edit,
     }),
   ),
 
-  ...TEAMS.flatMap(({ issue: key, label, see }): EndpointCase[] =>
+  ...TEAMS.flatMap(({ issue: key, label, edit }): EndpointCase[] =>
     (['archive', 'unarchive'] as const).map((action) => ({
       name: `issues: ${action} (${label})`,
       method: 'POST',
       path: (ids) => `${api(ids)}/issues/${ids[key]}/${action}`,
-      ...see,
+      ...edit,
     })),
+  ),
+
+  // The same writes on an issue the caller created themself: every role that sees the team does them.
+  {
+    name: 'issues: update (own issue)',
+    method: 'PATCH',
+    path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}`,
+    body: { title: 'Edited title' },
+    minRole: 'guest',
+  },
+  ...(['archive', 'unarchive'] as const).map(
+    (action): EndpointCase => ({
+      name: `issues: ${action} (own issue)`,
+      method: 'POST',
+      path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}/${action}`,
+      minRole: 'guest',
+    }),
   ),
 
   ...TEAMS.map(
@@ -599,7 +635,7 @@ export const ENDPOINTS: EndpointCase[] = [
   ),
 
   // ---- relations, subscribers and links: they follow the issue's team ----
-  ...TEAMS.flatMap(({ issue: key, peer, relation, link, label, see }): EndpointCase[] => [
+  ...TEAMS.flatMap(({ issue: key, peer, relation, link, label, see, edit }): EndpointCase[] => [
     {
       name: `issues: list relations (${label})`,
       method: 'GET',
@@ -611,13 +647,13 @@ export const ENDPOINTS: EndpointCase[] = [
       method: 'POST',
       path: (ids) => `${api(ids)}/issues/${ids[key]}/relations`,
       body: (ids: Ids) => ({ relatedIssueId: ids[peer], type: 'blocks' }),
-      ...see,
+      ...edit,
     },
     {
       name: `issues: remove relation (${label})`,
       method: 'DELETE',
       path: (ids) => `${api(ids)}/issues/${ids[key]}/relations/${ids[relation]}`,
-      ...see,
+      ...edit,
     },
     {
       name: `issues: subscribe (${label})`,
@@ -636,15 +672,60 @@ export const ENDPOINTS: EndpointCase[] = [
       method: 'POST',
       path: (ids) => `${api(ids)}/issues/${ids[key]}/links`,
       body: (ids: Ids) => ({ url: `https://example.test/${ids.uid}` }),
-      ...see,
+      ...edit,
     },
     {
       name: `issues: remove link (${label})`,
       method: 'DELETE',
       path: (ids) => `${api(ids)}/issues/${ids[key]}/links/${ids[link]}`,
-      ...see,
+      ...edit,
     },
   ]),
+
+  // Another person as a subscriber is an edit of the issue (following oneself, above, is not).
+  ...(
+    [
+      ['add', 'PUT', 'public team', 'issueId', { minRole: 'member' }],
+      ['remove', 'DELETE', 'public team', 'issueId', { minRole: 'member' }],
+      ['add', 'PUT', 'own issue', 'ownIssueId', { minRole: 'guest' }],
+      ['remove', 'DELETE', 'own issue', 'ownIssueId', { minRole: 'guest' }],
+    ] as const
+  ).map(
+    ([action, method, label, key, rule]): EndpointCase => ({
+      name: `issues: ${action} subscriber (${label})`,
+      method,
+      path: (ids) => `${api(ids)}/issues/${ids[key]}/subscribers/${ids.memberId}`,
+      ...rule,
+    }),
+  ),
+
+  // Relations and links on an issue the caller created themself: every role that sees the team does them.
+  {
+    name: 'issues: add relation (own issue)',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}/relations`,
+    body: (ids: Ids) => ({ relatedIssueId: ids.peerIssueId, type: 'blocks' }),
+    minRole: 'guest',
+  },
+  {
+    name: 'issues: remove relation (own issue)',
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}/relations/${ids.ownRelationId}`,
+    minRole: 'guest',
+  },
+  {
+    name: 'issues: add link (own issue)',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}/links`,
+    body: (ids: Ids) => ({ url: `https://example.test/${ids.uid}` }),
+    minRole: 'guest',
+  },
+  {
+    name: 'issues: remove link (own issue)',
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/issues/${ids.ownIssueId}/links/${ids.ownLinkId}`,
+    minRole: 'guest',
+  },
 
   // ---- comments: they follow the issue's team; the author edits, the author or an admin deletes ----
   ...TEAMS.flatMap(({ issue: key, label, see }): EndpointCase[] => [
@@ -1203,6 +1284,9 @@ export async function newAttempt(
     linkId: UNUSED,
     privateLinkId: UNUSED,
     ownerOnlyLinkId: UNUSED,
+    ownIssueId: UNUSED,
+    ownRelationId: UNUSED,
+    ownLinkId: UNUSED,
     labelId: UNUSED,
     privateLabelId: UNUSED,
     ownerOnlyLabelId: UNUSED,
@@ -1304,6 +1388,45 @@ export async function newAttempt(
         .returning({ id: issueLink.id });
       if (!row) throw new Error('link insert returned no row');
       ids[linkKey] = row.id;
+    }
+  }
+
+  // An issue made by the caller (a guest edits only these), with a relation and a link of their own.
+  if (needs.has('ownIssueId') || needs.has('ownRelationId') || needs.has('ownLinkId')) {
+    const self = await loadClientActor(orm, workspaceId, actor.id, 'web');
+    if (!self) throw new Error('the attempt actor has no actor');
+    const made = await createIssue(orm, self, { teamId: ws.teams.eng, title: `Own ${uid}` });
+    if (!made.ok) throw new Error(`own issue refused: ${made.error.code}`);
+    ids.ownIssueId = made.body.issue.id;
+    if (needs.has('ownRelationId')) {
+      const [row] = await orm
+        .insert(issueRelation)
+        .values({
+          workspaceId,
+          teamId: ws.teams.eng,
+          issueId: ids.ownIssueId,
+          relatedTeamId: ws.teams.eng,
+          relatedIssueId: await peerOf('eng'),
+          type: 'related',
+          createdBy: actor.id,
+        })
+        .returning({ id: issueRelation.id });
+      if (!row) throw new Error('relation insert returned no row');
+      ids.ownRelationId = row.id;
+    }
+    if (needs.has('ownLinkId')) {
+      const [row] = await orm
+        .insert(issueLink)
+        .values({
+          workspaceId,
+          teamId: ws.teams.eng,
+          issueId: ids.ownIssueId,
+          url: 'https://example.test/linked',
+          createdBy: actor.id,
+        })
+        .returning({ id: issueLink.id });
+      if (!row) throw new Error('link insert returned no row');
+      ids.ownLinkId = row.id;
     }
   }
 

@@ -23,7 +23,7 @@ import {
   canDeleteView,
   canEditComment,
   canEditDocuments,
-  canEditIssues,
+  canEditIssue,
   canEditView,
   canGrantRole,
   canInvite,
@@ -178,11 +178,16 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('view', true, true, true, false, 'not in team, public'),
     NOBODY('view', 'not in team, private'),
     NOBODY('view', 'other workspace'),
-    row('edit', true, true, true, true, 'in team'),
-    row('edit', true, true, true, false, 'not in team, public'),
-    NOBODY('edit', 'not in team, private'),
-    NOBODY('edit', 'other workspace'),
-    // Creating an issue follows editing: a guest creates issues in the teams they belong to, like everybody else.
+    // A guest edits only the issues they created; owner, admin and member edit every issue of a team they see.
+    row('edit own', true, true, true, true, 'in team'),
+    row('edit own', true, true, true, false, 'not in team, public'),
+    NOBODY('edit own', 'not in team, private'),
+    NOBODY('edit own', 'other workspace'),
+    row('edit other', true, true, true, false, 'in team'),
+    row('edit other', true, true, true, false, 'not in team, public'),
+    NOBODY('edit other', 'not in team, private'),
+    NOBODY('edit other', 'other workspace'),
+    // Creating an issue needs only to see the team: a guest creates issues in the teams they belong to.
     row('create', true, true, true, true, 'in team'),
     row('create', true, true, true, false, 'not in team, public'),
     NOBODY('create', 'not in team, private'),
@@ -475,7 +480,8 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   },
   issue: {
     view: (s) => canSeeTeam(s.actor, s.team),
-    edit: (s) => canEditIssues(s.actor, s.team),
+    'edit own': (s) => canEditIssue(s.actor, s.team, { creatorId: SELF }),
+    'edit other': (s) => canEditIssue(s.actor, s.team, { creatorId: OTHER_MEMBER }),
     create: (s) => canCreateIssue(s.actor, s.team),
   },
   label: {
@@ -707,13 +713,13 @@ const HTTP_ROWS: HttpRow[] = [
 
   // Issues follow their team, for every role.
   http('issues: list', 200, 200, 200, 200),
-  http('issues: update (public team)', 200, 200, 200, 200),
+  http('issues: update (public team)', 200, 200, 200, 403),
   http('issues: update (private team)', 200, 404, 200, 404),
   http('issues: update (public team with the owner only)', 200, 200, 200, 404),
-  http('issues: archive (public team)', 200, 200, 200, 200),
+  http('issues: archive (public team)', 200, 200, 200, 403),
   http('issues: archive (private team)', 200, 404, 200, 404),
   http('issues: archive (public team with the owner only)', 200, 200, 200, 404),
-  http('issues: unarchive (public team)', 200, 200, 200, 200),
+  http('issues: unarchive (public team)', 200, 200, 200, 403),
   http('issues: unarchive (private team)', 200, 404, 200, 404),
   http('issues: unarchive (public team with the owner only)', 200, 200, 200, 404),
   http('issues: create (public team)', 201, 201, 201, 201),
@@ -734,12 +740,12 @@ const HTTP_ROWS: HttpRow[] = [
 
   // Relations, subscribers and links follow the issue's team: the same visibility, and a guest may also use them.
   http('issues: list relations (public team)', 200, 200, 200, 200),
-  http('issues: add relation (public team)', 201, 201, 201, 201),
-  http('issues: remove relation (public team)', 200, 200, 200, 200),
+  http('issues: add relation (public team)', 201, 201, 201, 403),
+  http('issues: remove relation (public team)', 200, 200, 200, 403),
   http('issues: subscribe (public team)', 200, 200, 200, 200),
   http('issues: unsubscribe (public team)', 200, 200, 200, 200),
-  http('issues: add link (public team)', 201, 201, 201, 201),
-  http('issues: remove link (public team)', 200, 200, 200, 200),
+  http('issues: add link (public team)', 201, 201, 201, 403),
+  http('issues: remove link (public team)', 200, 200, 200, 403),
   http('issues: list relations (private team)', 200, 404, 200, 404),
   http('issues: add relation (private team)', 201, 404, 201, 404),
   http('issues: remove relation (private team)', 200, 404, 200, 404),
@@ -754,6 +760,19 @@ const HTTP_ROWS: HttpRow[] = [
   http('issues: unsubscribe (public team with the owner only)', 200, 200, 200, 404),
   http('issues: add link (public team with the owner only)', 201, 201, 201, 404),
   http('issues: remove link (public team with the owner only)', 200, 200, 200, 404),
+  // Another person as a subscriber is an edit of the issue; a guest gets 403 on an issue a member created.
+  http('issues: add subscriber (public team)', 200, 200, 200, 403),
+  http('issues: remove subscriber (public team)', 200, 200, 200, 403),
+  // The same writes on an issue the caller created themself: every role that sees the team does them.
+  http('issues: update (own issue)', 200, 200, 200, 200),
+  http('issues: archive (own issue)', 200, 200, 200, 200),
+  http('issues: unarchive (own issue)', 200, 200, 200, 200),
+  http('issues: add relation (own issue)', 201, 201, 201, 201),
+  http('issues: remove relation (own issue)', 200, 200, 200, 200),
+  http('issues: add link (own issue)', 201, 201, 201, 201),
+  http('issues: remove link (own issue)', 200, 200, 200, 200),
+  http('issues: add subscriber (own issue)', 200, 200, 200, 200),
+  http('issues: remove subscriber (own issue)', 200, 200, 200, 200),
 
   // Comments follow the issue's team, for every role. The author edits their own comment (nobody edits another
   // person's, the owner included: 403); the author deletes their own comment and an owner or admin anybody's.
