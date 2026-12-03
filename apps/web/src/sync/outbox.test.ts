@@ -979,7 +979,68 @@ describe('outbox saves', () => {
     ]);
   });
 
-  it.todo('a write that is waiting for its save is unsaved, not waiting');
+  it('a write that is waiting for its save is unsaved, not waiting', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(box.unsavedCount()).toBe(3);
+    expect(box.pendingCount(WS)).toBe(0);
+
+    saves.release(0);
+    await flush();
+    expect(box.unsavedCount()).toBe(2);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    saves.release(1);
+    await flush();
+    expect(box.unsavedCount()).toBe(0);
+    expect(box.pendingCount(WS)).toBe(3);
+  });
+
+  it('tells its subscribers each time the number of unsaved writes changes, until they stop listening', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const seen: number[] = [];
+    const stop = box.subscribeUnsaved(() => seen.push(box.unsavedCount()));
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    void box.enqueueWrite(write(2)).catch(() => {});
+    void box.enqueueWrite(write(3)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+    saves.release(1);
+    await flush();
+    expect(seen).toEqual([1, 2, 3, 2, 0]);
+
+    stop();
+    saves.release(2);
+    void box.enqueueWrite(write(4)).catch(() => {});
+    await flush();
+    expect(seen).toEqual([1, 2, 3, 2, 0]);
+  });
+
+  it('a save that fails still ends the wait: the writes go out from memory', async () => {
+    const saves = gatedStorage({ failing: [0] });
+    const { box } = await threeWrites(saves);
+    for (const index of [0, 1]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.unsavedCount()).toBe(0);
+  });
+
+  it('writes that were waiting for a save when the person signed out are not unsaved any more', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(box.unsavedCount()).toBe(3);
+    await box.wipe(WS);
+    expect(box.unsavedCount()).toBe(1);
+    saves.release(0);
+    await flush();
+    expect(box.unsavedCount()).toBe(0);
+  });
 
   it('a save that commits after the workspace was wiped does not queue its writes again', async () => {
     const saves = gatedStorage();

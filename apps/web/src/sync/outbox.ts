@@ -305,6 +305,13 @@ export function createOutbox(options: OutboxOptions) {
   const pending = new Map<string, Item[]>();
   // The workspaces with a save of `pending` scheduled or running.
   const flushing = new Set<string>();
+  // How many writes of this tab are made but not on the device yet: in `pending` or in the batch being saved.
+  let unsaved = 0;
+  const unsavedListeners = new Set<() => void>();
+  const addUnsaved = (change: number) => {
+    unsaved += change;
+    for (const listener of [...unsavedListeners]) listener();
+  };
   const listeners = new Set<() => void>();
   const droppedListeners = new Set<DroppedListener>();
   const appliedListeners = new Set<(write: OutboxWrite) => void>();
@@ -562,13 +569,15 @@ export function createOutbox(options: OutboxOptions) {
       } catch {
         // Not on the device: the writes still go out from memory.
       }
-      // The person signed out while the batch was being saved: its records go with the device, the writes are not sent.
-      if (!wiped.has(workspaceId)) {
-        const queue = queues.get(workspaceId) ?? [];
-        queue.push(...batch);
-        queues.set(workspaceId, queue);
-      }
     }
+    // The commit and the join are one step. A person who signed out meanwhile left nothing to send: the records go with the
+    // device, and the writes are not queued again.
+    if (batch.length > 0 && !wiped.has(workspaceId)) {
+      const queue = queues.get(workspaceId) ?? [];
+      queue.push(...batch);
+      queues.set(workspaceId, queue);
+    }
+    addUnsaved(-batch.length);
     // The next batch gets its own turn behind the reads and deletes that came in meanwhile. No `await` between the check
     // and the removal: a write made after this point starts a new flush.
     if ((pending.get(workspaceId) ?? []).length > 0) {
@@ -591,6 +600,7 @@ export function createOutbox(options: OutboxOptions) {
     const batch = pending.get(write.workspaceId) ?? [];
     batch.push({ write, settle });
     pending.set(write.workspaceId, batch);
+    addUnsaved(1);
     if (!flushing.has(write.workspaceId)) {
       flushing.add(write.workspaceId);
       void afterSaves(write.workspaceId, () => flushOne(write.workspaceId));
@@ -661,7 +671,10 @@ export function createOutbox(options: OutboxOptions) {
   async function wipe(workspaceId: string) {
     wiped.add(workspaceId);
     queues.set(workspaceId, []);
+    // The writes that wait for a save are gone with the device. The batch that is being saved leaves the count when its save ends.
+    const waiting = pending.get(workspaceId)?.length ?? 0;
     pending.set(workspaceId, []);
+    if (waiting > 0) addUnsaved(-waiting);
     foreign.set(workspaceId, []);
     hydrating.set(workspaceId, Promise.resolve());
     await storage.clear(workspaceId);
@@ -687,6 +700,17 @@ export function createOutbox(options: OutboxOptions) {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
+    };
+  }
+
+  /** The writes of this tab that are made but not on the device yet (waiting for a save, or being saved). */
+  const unsavedCount = () => unsaved;
+
+  /** Calls `listener` whenever `unsavedCount()` changes. Separate from `subscribe`: that one stays silent until a save ends. */
+  function subscribeUnsaved(listener: () => void): () => void {
+    unsavedListeners.add(listener);
+    return () => {
+      unsavedListeners.delete(listener);
     };
   }
 
@@ -716,6 +740,8 @@ export function createOutbox(options: OutboxOptions) {
     wipe,
     close,
     subscribe,
+    unsavedCount,
+    subscribeUnsaved,
     subscribeDropped,
     subscribeApplied,
   };

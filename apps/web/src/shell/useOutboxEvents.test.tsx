@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { createDialog } from '../issues/create-store.ts';
@@ -16,6 +16,9 @@ const box = vi.hoisted(() => ({
         handled: boolean,
       ) => void),
   stop: vi.fn(),
+  unsaved: 0,
+  unsavedListener: undefined as undefined | (() => void),
+  stopUnsaved: vi.fn(),
 }));
 vi.mock('../sync/outbox.ts', () => ({
   outbox: {
@@ -23,6 +26,11 @@ vi.mock('../sync/outbox.ts', () => ({
     subscribeDropped: (listener: typeof box.listener) => {
       box.listener = listener;
       return box.stop;
+    },
+    unsavedCount: () => box.unsaved,
+    subscribeUnsaved: (listener: () => void) => {
+      box.unsavedListener = listener;
+      return box.stopUnsaved;
     },
   },
 }));
@@ -36,7 +44,11 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 describe('useOutboxEvents', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    box.unsaved = 0;
+    box.unsavedListener = undefined;
+  });
 
   it('sends what the last visit left behind when the page opens the workspace', () => {
     renderHook(() => useOutboxEvents('w1'), { wrapper });
@@ -160,6 +172,77 @@ describe('useOutboxEvents', () => {
 
       expect(show).toHaveBeenCalledTimes(1);
       expect(show.mock.calls[0]?.[0].actionLabel).toBeUndefined();
+    });
+  });
+
+  describe('leaving the page while a write is still being saved', () => {
+    /** The calls the hook made to add or remove a `beforeunload` listener. */
+    function spyOnWindow() {
+      const added: EventListenerOrEventListenerObject[] = [];
+      const removed: EventListenerOrEventListenerObject[] = [];
+      const add = window.addEventListener.bind(window);
+      const remove = window.removeEventListener.bind(window);
+      vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+        if (type === 'beforeunload') added.push(listener);
+        add(type, listener, options);
+      });
+      vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener, options) => {
+        if (type === 'beforeunload') removed.push(listener);
+        remove(type, listener, options);
+      });
+      return { added, removed };
+    }
+    const setUnsaved = (count: number) => {
+      box.unsaved = count;
+      box.unsavedListener?.();
+    };
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it('asks the browser to confirm leaving while a write is still being saved', () => {
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+      setUnsaved(2);
+      expect(leave().defaultPrevented).toBe(true);
+    });
+
+    it('lets the page go when every write is saved', () => {
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+      setUnsaved(2);
+      setUnsaved(0);
+      expect(leave().defaultPrevented).toBe(false);
+    });
+
+    it('registers no beforeunload listener while every write is saved', () => {
+      const { added, removed } = spyOnWindow();
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+      expect(added).toHaveLength(0);
+
+      setUnsaved(2);
+      expect(added).toHaveLength(1);
+      setUnsaved(3);
+      expect(added).toHaveLength(1);
+      setUnsaved(0);
+      expect(removed).toEqual(added);
+    });
+
+    it('registers the listener at once when a write is already being saved as the page mounts', () => {
+      box.unsaved = 1;
+      const { added } = spyOnWindow();
+      renderHook(() => useOutboxEvents('w1'), { wrapper });
+      expect(added).toHaveLength(1);
+    });
+
+    it('removes the listener when the page component unmounts with a save running', () => {
+      const { added, removed } = spyOnWindow();
+      const { unmount } = renderHook(() => useOutboxEvents('w1'), { wrapper });
+      setUnsaved(2);
+      unmount();
+      expect(removed).toEqual(added);
+      expect(box.stopUnsaved).toHaveBeenCalled();
     });
   });
 });
