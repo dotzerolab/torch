@@ -19,10 +19,24 @@ import { type DemoRole, demoEmail } from './helpers/sign-in.ts';
 test.describe.configure({ mode: 'serial' });
 
 // Each test starts from the seeded issues (the first one a spec makes is number 51), and the demo roles are put back.
-test.beforeEach(restoreDemoIssuesNow);
+// The comments and the follow the guest leaves on the seeded ENG-3 go too: the issue pages of other specs read that
+// issue, and a page with one more comment is a different page.
+async function cleanUp() {
+  await restoreDemoIssuesNow();
+  const guest = `(select id from member where workspace_id = $1 and email = 'guest@example.test')`;
+  const eng3 = `(select i.id from issue i join team t on t.id = i.team_id
+                  where i.workspace_id = $1 and t.key = 'ENG' and i.number = 3)`;
+  const comments = `(select id from comment where issue_id = ${eng3} and author_id = ${guest})`;
+  await query(`delete from comment_edit where comment_id in ${comments}`, [workspaceId()]);
+  await query(`delete from comment where id in ${comments}`, [workspaceId()]);
+  await query(`delete from issue_subscriber where issue_id = ${eng3} and member_id = ${guest}`, [
+    workspaceId(),
+  ]);
+}
+test.beforeEach(cleanUp);
 test.afterAll(async () => {
   await restoreDemoLayoutNow();
-  await restoreDemoIssuesNow();
+  await cleanUp();
 });
 
 const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
