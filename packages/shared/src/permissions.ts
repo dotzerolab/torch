@@ -8,7 +8,8 @@
 //   creates and edits teams, manages the people of the teams they can see, and may add themselves to any team
 //   (a private team included, audited) because a private team could otherwise be lost for good;
 // - member: everything inside the teams they see;
-// - guest: only the teams they belong to, and only the people who share a team with them, never emails.
+// - guest: only the teams they belong to, and only the people who share a team with them, never emails; they
+//   create issues and edit only the ones they created, every other issue of their teams they read and comment on.
 // Nobody changes their own role or deactivates themselves, and the workspace always keeps one active owner
 // (a rule about counts: the service reads the count under a lock and asks `wouldLeaveNoOwner`).
 export type Role = 'owner' | 'admin' | 'member' | 'guest';
@@ -53,13 +54,23 @@ export function canSeeTeam(actor: Actor, team: TeamAccess): boolean {
   return actor.role !== 'guest' && !team.private;
 }
 
-/** P0d: whoever can see a team can edit its issues. P1 refines this (guests, read-only roles). */
-export function canEditIssues(actor: Actor, team: TeamAccess): boolean {
-  return canSeeTeam(actor, team);
+/**
+ * A guest edits only the issues they created; everybody else who sees the team edits all of them. The creator of
+ * an issue never changes (`creator_id`), so this judges the issue a request is made on, never the team alone. A
+ * member made a guest keeps the issues they created. Nobody edits in a team they cannot see.
+ */
+export function canEditIssue(
+  actor: Actor,
+  team: TeamAccess,
+  issue: { creatorId: string },
+): boolean {
+  return canSeeTeam(actor, team) && (actor.role !== 'guest' || issue.creatorId === actor.memberId);
 }
 
-/** Creating an issue follows editing: whoever can edit the issues of a team can start one there, a guest included. */
-export const canCreateIssue = canEditIssues;
+/** Creating an issue needs only to see the team: a guest creates issues and then edits them (`canEditIssue`). */
+export function canCreateIssue(actor: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(actor, team);
+}
 
 /** The ids of the teams the actor can see, in the order of `teams`. */
 export function visibleTeamIds(actor: Actor, teams: readonly TeamAccess[]): string[] {
