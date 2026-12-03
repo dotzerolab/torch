@@ -66,9 +66,9 @@ describe('outbox', () => {
     let finishSave: () => void = () => {};
     const slow = {
       ...storage,
-      add: (workspaceId: string, item: OutboxWrite) =>
+      addMany: (workspaceId: string, items: OutboxWrite[]) =>
         new Promise<void>((resolve) => {
-          finishSave = () => resolve(storage.add(workspaceId, item));
+          finishSave = () => resolve(storage.addMany(workspaceId, items));
         }),
     };
     const box = createOutbox({ storage: slow, send: net.send, sleep: net.sleep });
@@ -363,6 +363,9 @@ describe('outbox', () => {
         throw new Error('no indexedDB');
       },
       add: async () => {
+        throw new Error('quota');
+      },
+      addMany: async () => {
         throw new Error('quota');
       },
       remove: async () => {
@@ -928,7 +931,72 @@ describe('outbox saves', () => {
     expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
   });
 
+  it('a burst made in one go is one save, in order', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const numbers = Array.from({ length: 200 }, (_, index) => index + 1);
+    for (const n of numbers) void box.enqueueWrite(write(n)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([numbers.map((n) => `key-${n}`)]);
+
+    saves.release(0);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(200);
+    expect(saves.records.get(WS)?.map((item) => item.idempotencyKey)).toEqual(
+      numbers.map((n) => `key-${n}`),
+    );
+  });
+
+  it('a write made after a save failed is saved again, not swallowed', async () => {
+    const saves = gatedStorage({ failing: [0] });
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2']]);
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(2);
+    expect(saves.records.get(WS)?.map((item) => item.idempotencyKey)).toEqual(['key-2']);
+  });
+
+  it('stores the writes of a batch after what is already there, in array order', async () => {
+    const storage = memoryStorage();
+    await storage.add(WS, write(1), 'A');
+    await storage.addMany(WS, [write(3), write(2)], 'A');
+    expect((await storage.load(WS)).map((item) => item.idempotencyKey)).toEqual([
+      'key-1',
+      'key-3',
+      'key-2',
+    ]);
+  });
+
   it.todo('a write that is waiting for its save is unsaved, not waiting');
+
+  it('a save that commits after the workspace was wiped does not queue its writes again', async () => {
+    const saves = gatedStorage();
+    const { net, box } = await threeWrites(saves);
+    expect(saves.calls).toEqual([['key-1']]);
+
+    // The person signs out while the first save runs and two more writes wait for it.
+    await box.wipe(WS);
+    saves.release(0);
+    await settle();
+
+    expect(saves.calls).toEqual([['key-1']]);
+    expect(box.pendingCount(WS)).toBe(0);
+    net.goOnline();
+    await settle();
+    expect(net.sent).toEqual([]);
+  });
 
   it('a queue read while a save finishes neither sends the write twice nor loses its answer', async () => {
     const saves = gatedStorage();
