@@ -24,6 +24,7 @@ const CODES = [
   'relation_exists',
   'external_ref_exists',
   'idempotency_key_reused',
+  'view_limit',
 ] as const;
 
 describe('mutationErrorMessage', () => {
@@ -37,6 +38,17 @@ describe('mutationErrorMessage', () => {
     expect(it_).not.toBe('developer text');
     expect(it_).not.toBe(en);
     expect(en).not.toMatch(/^mutation\.error\./);
+  });
+
+  it('says how many views a person keeps in a team when the limit is reached', () => {
+    const error = new ApiError(409, 'view_limit', 'developer text');
+
+    expect(mutationErrorMessage('en', error)).toBe(
+      'You can keep at most 100 views in a team. Delete one first.',
+    );
+    expect(mutationErrorMessage('it', error)).toBe(
+      'In un team puoi tenere al massimo 100 viste. Eliminane una prima.',
+    );
   });
 
   it('a 403 says the person is not allowed, and names no issue rule for a write that is not an issue edit', () => {

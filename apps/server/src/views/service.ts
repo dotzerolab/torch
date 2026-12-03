@@ -13,6 +13,7 @@ import {
   type TeamAccess,
 } from '@torch/shared/permissions';
 import {
+  MAX_VIEWS_PER_MEMBER_PER_TEAM,
   type SavedViewDto,
   savedViewInput,
   savedViewUpdateInput,
@@ -111,6 +112,21 @@ export async function createView(
     const access = await visibleTeam(tx, actor, data.teamId);
     if (!access) return refuse('not_found', 404);
     if (!canCreateView(actor, access, data.shared)) return refuse('forbidden', 403);
+    // Two creates of one person in one team count one after the other, so the count below is the count the insert adds to.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`saved-views:${actor.memberId}:${access.id}`}, 0))`,
+    );
+    const [{ total } = { total: 0 }] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(savedView)
+      .where(
+        and(
+          eq(savedView.workspaceId, actor.workspaceId),
+          eq(savedView.teamId, access.id),
+          eq(savedView.ownerId, actor.memberId),
+        ),
+      );
+    if (total >= MAX_VIEWS_PER_MEMBER_PER_TEAM) return refuse('view_limit', 409);
     const [row] = await tx
       .insert(savedView)
       .values({

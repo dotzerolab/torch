@@ -111,6 +111,9 @@ export const DEFAULT_DISPLAY: ViewDisplay = {
   showArchived: false,
 };
 
+/** The most saved views one person keeps in one team, personal and shared together. */
+export const MAX_VIEWS_PER_MEMBER_PER_TEAM = 100;
+
 /** The longest name of a saved view, in characters. */
 export const MAX_VIEW_NAME_LENGTH = 80;
 

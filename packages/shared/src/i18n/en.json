@@ -84,6 +84,7 @@
   "mutation.error.relation_exists": "These issues already have this relation.",
   "mutation.error.external_ref_exists": "An issue with this external reference already exists.",
   "mutation.error.idempotency_key_reused": "This request was already sent with different content.",
+  "mutation.error.view_limit": "You can keep at most 100 views in a team. Delete one first.",
   "mutation.error.network": "Could not reach the server. Your change was not saved.",
   "mutation.error.unknown": "The change could not be saved.",
   "settings.nav": "Settings sections",

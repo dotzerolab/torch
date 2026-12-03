@@ -1,5 +1,9 @@
 import { member, savedView, teamMember } from '@torch/shared/db/schema';
-import { DEFAULT_DISPLAY, type SavedViewDto } from '@torch/shared/views';
+import {
+  DEFAULT_DISPLAY,
+  MAX_VIEWS_PER_MEMBER_PER_TEAM,
+  type SavedViewDto,
+} from '@torch/shared/views';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
@@ -148,6 +152,104 @@ describe.skipIf(!databaseUrl)('saved view service', () => {
       expect(
         refused(await createView(db.orm, member, input({ ownerId: crypto.randomUUID() }))).status,
       ).toBe(400);
+    });
+  });
+
+  describe('the limit of views per person and team', () => {
+    /** `count` views that `who` owns in `teamId`, put straight into the table (a loop of creates would take long). */
+    async function fill(
+      { db, f }: Awaited<ReturnType<typeof world>>,
+      who: Who,
+      teamId: string,
+      count: number,
+      sharedEvery = 0,
+    ) {
+      await db.orm.insert(savedView).values(
+        Array.from({ length: count }, (_, index) => ({
+          workspaceId: f.workspaceId,
+          teamId,
+          ownerId: f.members[who].id,
+          name: `Filled ${who} ${index}`,
+          filters: {},
+          display: DEFAULT_DISPLAY,
+          shared: sharedEvery > 0 && who !== 'guest' && index % sharedEvery === 0,
+        })),
+      );
+    }
+
+    it('the limit is 100', () => {
+      expect(MAX_VIEWS_PER_MEMBER_PER_TEAM).toBe(100);
+    });
+
+    it('refuses the 101st view of a person in a team with 409 view_limit, personal and shared counted together', async () => {
+      const w = await world();
+      await fill(w, 'member', w.f.teams.eng.id, MAX_VIEWS_PER_MEMBER_PER_TEAM - 1, 3);
+
+      expect(got(await createView(w.db.orm, await w.as('member'), w.input())).value.name).toBe(
+        'Urgent mine',
+      );
+      const over = await createView(w.db.orm, await w.as('member'), w.input({ shared: true }));
+
+      expect(refused(over)).toMatchObject({ status: 409, code: 'view_limit' });
+      const rows = await w.db.orm
+        .select()
+        .from(savedView)
+        .where(and(eq(savedView.ownerId, w.f.members.member.id)));
+      expect(rows).toHaveLength(MAX_VIEWS_PER_MEMBER_PER_TEAM);
+    });
+
+    it('counts only that person and that team', async () => {
+      const w = await world();
+      await fill(w, 'member', w.f.teams.eng.id, MAX_VIEWS_PER_MEMBER_PER_TEAM);
+
+      expect(refused(await createView(w.db.orm, await w.as('member'), w.input())).code).toBe(
+        'view_limit',
+      );
+      // Another person in the same team, and the same person in another team, still create.
+      expect(got(await createView(w.db.orm, await w.as('admin'), w.input())).value.shared).toBe(
+        false,
+      );
+      expect(
+        got(
+          await createView(
+            w.db.orm,
+            await w.as('member'),
+            w.input({ teamId: w.f.teams.ops.id, name: 'In ops' }),
+          ),
+        ).value.name,
+      ).toBe('In ops');
+    });
+
+    it('deleting a view frees a slot', async () => {
+      const w = await world();
+      await fill(w, 'member', w.f.teams.eng.id, MAX_VIEWS_PER_MEMBER_PER_TEAM - 1);
+      const last = await w.make('member');
+      expect(refused(await createView(w.db.orm, await w.as('member'), w.input())).code).toBe(
+        'view_limit',
+      );
+
+      got(await deleteView(w.db.orm, await w.as('member'), last.id));
+
+      expect(got(await createView(w.db.orm, await w.as('member'), w.input())).value.name).toBe(
+        'Urgent mine',
+      );
+    });
+
+    it('two creates at the same time with one slot left make one view', async () => {
+      const w = await world();
+      await fill(w, 'member', w.f.teams.eng.id, MAX_VIEWS_PER_MEMBER_PER_TEAM - 1);
+
+      const [one, two] = await Promise.all([
+        createView(w.db.orm, await w.as('member'), w.input({ name: 'One' })),
+        createView(w.db.orm, await w.as('member'), w.input({ name: 'Two' })),
+      ]);
+
+      expect([one.ok, two.ok].sort()).toEqual([false, true]);
+      const rows = await w.db.orm
+        .select()
+        .from(savedView)
+        .where(eq(savedView.ownerId, w.f.members.member.id));
+      expect(rows).toHaveLength(MAX_VIEWS_PER_MEMBER_PER_TEAM);
     });
   });
 
