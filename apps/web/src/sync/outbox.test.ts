@@ -1031,6 +1031,86 @@ describe('outbox saves', () => {
     expect(box.unsavedCount()).toBe(0);
   });
 
+  describe('a write made before the device read ends', () => {
+    /** An outbox whose first read of the device waits for `openDevice()`: the page has just opened. */
+    function coldStart() {
+      const saves = gatedStorage();
+      let openDevice!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        openDevice = resolve;
+      });
+      const storage: GatedStorage = {
+        ...saves.storage,
+        load: async (id) => {
+          await reading;
+          return saves.storage.load(id);
+        },
+      };
+      const net = network();
+      const box = createOutbox({ storage, send: net.send, sleep: net.sleep });
+      return { saves, box, openDevice };
+    }
+
+    it('is unsaved from the call on, so leaving then asks too', async () => {
+      const { saves, box, openDevice } = coldStart();
+      void box.enqueueWrite(write(1)).catch(() => {});
+      expect(box.unsavedCount()).toBe(1);
+      await flush();
+      expect(saves.calls).toEqual([]);
+
+      openDevice();
+      await flush();
+      expect(saves.calls).toEqual([['key-1']]);
+      expect(box.unsavedCount()).toBe(1);
+      saves.release(0);
+      await flush();
+      expect(box.unsavedCount()).toBe(0);
+    });
+
+    it('is not unsaved any more once the person signed out meanwhile', async () => {
+      const { saves, box, openDevice } = coldStart();
+      void box.enqueueWrite(write(1)).catch(() => {});
+      expect(box.unsavedCount()).toBe(1);
+
+      await box.wipe(WS);
+      openDevice();
+      await flush();
+      expect(saves.calls).toEqual([]);
+      expect(box.unsavedCount()).toBe(0);
+    });
+  });
+
+  it('an unsaved listener that throws does not stop the next write from being saved and queued', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const failure = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let thrown = false;
+    box.subscribeUnsaved(() => {
+      // Once, when the first write has been saved and the count falls back to 0.
+      if (box.unsavedCount() === 0 && !thrown) {
+        thrown = true;
+        throw new Error('listener failed');
+      }
+    });
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+    expect(thrown).toBe(true);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2']]);
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(2);
+    expect(box.unsavedCount()).toBe(0);
+    failure.mockRestore();
+  });
+
   it('writes that were waiting for a save when the person signed out are not unsaved any more', async () => {
     const saves = gatedStorage();
     const { box } = await threeWrites(saves);

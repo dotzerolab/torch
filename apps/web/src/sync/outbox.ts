@@ -310,7 +310,14 @@ export function createOutbox(options: OutboxOptions) {
   const unsavedListeners = new Set<() => void>();
   const addUnsaved = (change: number) => {
     unsaved += change;
-    for (const listener of [...unsavedListeners]) listener();
+    // A listener that fails must not leave the queue half way through a step.
+    for (const listener of [...unsavedListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(error);
+      }
+    }
   };
   const listeners = new Set<() => void>();
   const droppedListeners = new Set<DroppedListener>();
@@ -558,32 +565,36 @@ export function createOutbox(options: OutboxOptions) {
   async function flushOne(workspaceId: string) {
     const batch = pending.get(workspaceId) ?? [];
     pending.set(workspaceId, []);
-    // A tab that wiped the device must not write to it again: that creates the database that is about to be deleted.
-    if (batch.length > 0 && !wiped.has(workspaceId)) {
-      try {
-        await storage.addMany(
-          workspaceId,
-          batch.map((item) => item.write),
-          me,
-        );
-      } catch {
-        // Not on the device: the writes still go out from memory.
+    try {
+      // A tab that wiped the device must not write to it again: that creates the database that is about to be deleted.
+      if (batch.length > 0 && !wiped.has(workspaceId)) {
+        try {
+          await storage.addMany(
+            workspaceId,
+            batch.map((item) => item.write),
+            me,
+          );
+        } catch {
+          // Not on the device: the writes still go out from memory.
+        }
       }
-    }
-    // The commit and the join are one step. A person who signed out meanwhile left nothing to send: the records go with the
-    // device, and the writes are not queued again.
-    if (batch.length > 0 && !wiped.has(workspaceId)) {
-      const queue = queues.get(workspaceId) ?? [];
-      queue.push(...batch);
-      queues.set(workspaceId, queue);
-    }
-    addUnsaved(-batch.length);
-    // The next batch gets its own turn behind the reads and deletes that came in meanwhile. No `await` between the check
-    // and the removal: a write made after this point starts a new flush.
-    if ((pending.get(workspaceId) ?? []).length > 0) {
-      void afterSaves(workspaceId, () => flushOne(workspaceId));
-    } else {
-      flushing.delete(workspaceId);
+      // The commit and the join are one step. A person who signed out meanwhile left nothing to send: the records go with
+      // the device, and the writes are not queued again.
+      if (batch.length > 0 && !wiped.has(workspaceId)) {
+        const queue = queues.get(workspaceId) ?? [];
+        for (const item of batch) queue.push(item);
+        queues.set(workspaceId, queue);
+      }
+    } finally {
+      // Whatever happened, the next write must find the flush free: the next batch gets its own turn behind the reads and
+      // deletes that came in meanwhile, or the workspace is released. No `await` between the check and the release: a
+      // write made after this point starts a new flush.
+      if ((pending.get(workspaceId) ?? []).length > 0) {
+        void afterSaves(workspaceId, () => flushOne(workspaceId));
+      } else {
+        flushing.delete(workspaceId);
+      }
+      addUnsaved(-batch.length);
     }
     announce(workspaceId);
     notify();
@@ -592,6 +603,8 @@ export function createOutbox(options: OutboxOptions) {
 
   /** Queues a write and resolves with the server's `txid` once it is applied; rejects with `WriteDropped`. */
   async function enqueueWrite(write: OutboxWrite): Promise<{ txid: number }> {
+    // Unsaved from the call on: a page that ends before the device was even read loses this write too.
+    addUnsaved(1);
     await hydrate(write.workspaceId);
     let settle!: NonNullable<Item['settle']>;
     const result = new Promise<{ txid: number }>((resolve, reject) => {
@@ -600,7 +613,6 @@ export function createOutbox(options: OutboxOptions) {
     const batch = pending.get(write.workspaceId) ?? [];
     batch.push({ write, settle });
     pending.set(write.workspaceId, batch);
-    addUnsaved(1);
     if (!flushing.has(write.workspaceId)) {
       flushing.add(write.workspaceId);
       void afterSaves(write.workspaceId, () => flushOne(write.workspaceId));
