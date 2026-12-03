@@ -313,6 +313,8 @@ export function IssueList({
           const style = { height: virtual.size, transform: `translateY(${virtual.start}px)` };
           if (item.kind === 'section') {
             const { section } = item;
+            const shown = section.rows.filter((row) => !row.pending).length;
+            // What the checkbox selects: the issues of the section the person may edit.
             const ids = section.rows
               .filter((row) => !row.pending && canEdit(row.issue))
               .map((row) => row.id);
@@ -324,6 +326,7 @@ export function IssueList({
                   type="checkbox"
                   className="issue-section__check"
                   aria-label={t('issues.section.select', { name: title.text })}
+                  disabled={ids.length === 0}
                   checked={ids.length > 0 && selectedCount === ids.length}
                   ref={(box) => {
                     if (box) box.indeterminate = selectedCount > 0 && selectedCount < ids.length;
@@ -333,7 +336,7 @@ export function IssueList({
                 {title.color ? <StateDot color={title.color} /> : null}
                 <h2 className="issue-section__title">
                   {title.text}
-                  <span className="issue-section__count">{ids.length}</span>
+                  <span className="issue-section__count">{shown}</span>
                 </h2>
                 {renderHeaderAction ? (
                   <span className="issue-section__action">{renderHeaderAction(section)}</span>

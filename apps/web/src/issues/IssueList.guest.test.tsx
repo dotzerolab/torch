@@ -155,6 +155,16 @@ describe('IssueList for a guest', () => {
     expect(screen.getByTestId('selected').textContent).not.toContain('i3');
   });
 
+  it('the count of a section holds every issue in it; the checkbox of a section with nothing to select is off', () => {
+    render(<Harness who="guest" rows={[own(1), theirs(2), theirs(3)]} grouped />);
+
+    // Todo holds i1 and i3, In Progress holds i2: the counts are what the person sees, not what they may edit.
+    expect(screen.getByRole('heading', { name: 'Todo2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'In Progress1' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select Todo' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Select In Progress' })).toBeDisabled();
+  });
+
   it("the change of a value on somebody else's issue is never handed to the screen", async () => {
     const onUpdate = vi.fn();
     render(<Harness who="guest" rows={[theirs(1)]} onUpdate={onUpdate} />);
