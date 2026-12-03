@@ -1,5 +1,6 @@
 // The demo workspace as `seedDev` creates it, restored after the specs that change it (invite a person, create a
 // team, move memberships, deactivate) and before every run, so no spec sees what an earlier one left behind.
+import { defaultWorkflowStates } from '@torch/shared/db/workflow-defaults';
 import { createDb } from '../../../server/src/db.ts';
 
 const SEEDED = ['owner', 'admin', 'member', 'guest', 'outsider'].map(
@@ -92,6 +93,23 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
     await client.query(
       `update team set issue_counter = ${SEEDED_ISSUES} where workspace_id = ${demo} and key in ('ENG', 'OPS')`,
     );
+    // The six default states of each demo team, as `seedDev` made them: a spec that stopped half way leaves one archived,
+    // moved or renamed, and an extra one. They come back first, because the issues below are put into them.
+    const defaults = defaultWorkflowStates();
+    const stateNames = defaults.map((state) => state.name);
+    const stateTypes = defaults.map((state) => state.type);
+    await client.query(
+      `update workflow_state s set position = d.position, color = d.color, archived_at = null
+         from team t, unnest($1::text[], $2::text[], $3::int[], $4::text[]) d(name, type, position, color)
+        where s.team_id = t.id and t.workspace_id = ${demo} and t.key in ('ENG', 'OPS')
+          and s.name = d.name and s.type::text = d.type`,
+      [
+        stateNames,
+        stateTypes,
+        defaults.map((state) => state.position),
+        defaults.map((state) => state.color),
+      ],
+    );
     // The state, priority, assignee and order `seedDev` gave each issue (see its `insertIssues`), for the specs that change them.
     for (const [key, assignable] of [
       ['ENG', ['owner', 'admin', 'member']],
@@ -115,6 +133,15 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
         [key, assignable.map((role) => `${role}@example.test`), assignable.length],
       );
     }
+    // Extra states go once the issues no longer point at them.
+    await client.query(
+      `delete from workflow_state s using team t
+        where s.team_id = t.id and t.workspace_id = ${demo} and t.key in ('ENG', 'OPS')
+          and not exists (select 1 from unnest($1::text[], $2::text[]) d(name, type)
+                           where d.name = s.name and d.type = s.type::text)
+          and not exists (select 1 from issue i where i.state_id = s.id)`,
+      [stateNames, stateTypes],
+    );
     await client.query(`delete from idempotency_key where workspace_id = ${demo}`);
     await client.query(`delete from saved_view where workspace_id = ${demo}`);
     await client.query(`delete from issue_template where workspace_id = ${demo}`);
