@@ -1,11 +1,16 @@
 // Draws the "new issue" dialog and listens for `c`. It sits in the shell, so the header button, the keyboard, a "+" in a
 // list, a sub-issue button and the toast of a refused create all open the same dialog.
+import { canManageTemplates } from '@torch/shared/permissions';
 import { useSyncExternalStore } from 'react';
+import { useActor } from '../comments/useActor.ts';
+import { useToast } from '../design/components/Toast.tsx';
+import { useT } from '../design/locale.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { useLocation } from '../navigation.ts';
 import { parseRoute } from '../routes.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
+import { useTemplates } from '../templates/useTemplates.ts';
 import { CreateIssueDialog } from './CreateIssueDialog.tsx';
 import { createDialog } from './create-store.ts';
 import { useTeamData } from './data.ts';
@@ -25,7 +30,11 @@ function CreateIssueForTeam({
   initial: Parameters<typeof CreateIssueDialog>[0]['initial'];
   parentIdentifier: string | undefined;
 }) {
+  const t = useT();
+  const toast = useToast();
   const data = useTeamData(workspaceId, team.id);
+  const templates = useTemplates(workspaceId, team.id);
+  const { actor, team: access } = useActor(team.id);
   // The states arrive from the device copy in a moment; the dialog needs them for its default state.
   if (!data.statesReady) return null;
   return (
@@ -36,6 +45,12 @@ function CreateIssueForTeam({
       today={localDay()}
       initial={initial}
       parentIdentifier={parentIdentifier}
+      templates={templates.templates}
+      canManageTemplates={access !== null && canManageTemplates(actor, access)}
+      onSaveTemplate={async (name, fields) => {
+        await templates.create({ name, fields });
+        toast.show({ message: t('templates.saved') });
+      }}
       // The issue is queued and shown at once. A refusal comes back as a toast with "Edit again" (`useOutboxEvents`).
       onCreate={(input) => {
         createIssue(workspaceId, input).catch(() => {});

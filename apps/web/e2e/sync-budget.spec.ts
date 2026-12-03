@@ -5,6 +5,7 @@ import { restoreDemoIssuesNow } from './helpers/demo-layout.ts';
 import { startRename } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 import { shapesInFlight } from './helpers/shapes-in-flight.ts';
+import { clearTemplates, seedEngTemplate } from './helpers/templates.ts';
 
 // Vite's dev proxy speaks HTTP/1.1, where a browser allows about six connections per origin and every live shape holds
 // one for its long-poll. A page that keeps more shapes open than the budget leaves no connection for a write.
@@ -169,6 +170,68 @@ test('the palette opens no live shape while it searches, and a write is still qu
     { workspaceId: process.env.E2E_DEMO_WORKSPACE_ID as string, issueId },
   );
   await context.close();
+});
+
+test('the editor menus, the template picker and the palette used in one session open no live shape, and a write is still quick', async ({
+  browser,
+  baseURL,
+}) => {
+  await seedEngTemplate('Bug report');
+  const context = await browser.newContext({ baseURL });
+  await openSessionAs(context, baseURL, 'owner');
+  const page = await context.newPage();
+  const shapes = shapesInFlight(page);
+  const open = () => shapes.paths().join('\n');
+  try {
+    await page.goto('/teams/ENG');
+    await expect(page.getByTestId('issue-title-3')).toBeVisible();
+    await shapes.settle();
+    shapes.resetPeak();
+
+    // The new issue dialog: the template picker, then each menu of the editor (`/` `@` `#`).
+    await page.getByTestId('create-issue').click();
+    const dialog = page.getByRole('dialog', { name: 'New issue in Engineering' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Template' }).click();
+    await page.getByRole('option', { name: 'Bug report' }).click();
+    const description = dialog.getByRole('textbox', { name: 'Description' });
+    for (const trigger of ['/', '@', '#']) {
+      await description.click();
+      await description.fill('');
+      await page.keyboard.type(trigger);
+      await expect(page.getByTestId('editor-menu')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('editor-menu')).toHaveCount(0);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // The palette, with a search, in the same session.
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.getByRole('combobox')).toBeFocused();
+    const searched = page.waitForResponse((response) => response.url().includes('/search?'));
+    await page.keyboard.type('issue');
+    expect((await searched).status()).toBe(200);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('combobox')).toHaveCount(0);
+    expect(shapes.peak(), open()).toBeLessThanOrEqual(MAX_IN_FLIGHT_SYNC);
+
+    // A write after all of it.
+    const field = await startRename(page, 5, `Budget ${crypto.randomUUID().slice(0, 8)}`);
+    const write = page.waitForResponse(
+      (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
+    );
+    const started = Date.now();
+    await field.press('Enter');
+    const response = await write;
+    expect(response.status()).toBe(200);
+    expect(Date.now() - started).toBeLessThan(WRITE_MS);
+    expect(shapes.now(), open()).toBeLessThanOrEqual(MAX_IN_FLIGHT_SYNC);
+  } finally {
+    await context.close();
+    await clearTemplates();
+    await restoreDemoIssuesNow();
+  }
 });
 
 // ---- every view: what it keeps open, and a write while it is open ----

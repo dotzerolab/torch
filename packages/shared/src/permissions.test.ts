@@ -3,6 +3,7 @@ import {
   type Actor,
   canAddSelfToTeam,
   canAttach,
+  canBeMentioned,
   canChangeMemberRole,
   canComment,
   canCreateView,
@@ -21,6 +22,7 @@ import {
   canManageMembers,
   canManageTeamMembership,
   canManageTeams,
+  canManageTemplates,
   canManageWorkflow,
   canReadDocuments,
   canRemoveAttachment,
@@ -29,6 +31,7 @@ import {
   canSeeMemberEmail,
   canSeeTeam,
   canSeeView,
+  canUseTemplates,
   OBJECT_TYPES,
   type Role,
   type TeamAccess,
@@ -151,6 +154,8 @@ describe('OBJECT_TYPES', () => {
       'document',
       'saved_view',
       'search_hit',
+      'mention_candidate',
+      'issue_template',
     ]);
   });
 });
@@ -713,5 +718,89 @@ describe('canSearchIssues', () => {
   it('is never true for a private team the actor is not in, an owner or admin included', () => {
     expect(canSearchIssues(actor('owner', []), team({ private: true }))).toBe(false);
     expect(canSearchIssues(actor('admin', []), team({ private: true }))).toBe(false);
+  });
+});
+
+describe('canBeMentioned', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+  const RELATIONS = [
+    'in team',
+    'public, not in team',
+    'private, not in team',
+    'other workspace',
+  ] as const;
+
+  describe.each(ROLES)('candidate is a %s', (role) => {
+    it.each(RELATIONS)('equals canSeeTeam of the candidate (%s)', (relation) => {
+      const candidate = actor(
+        role,
+        relation === 'in team' || relation === 'other workspace' ? [TEAM] : [],
+      );
+      const t = team({
+        private: relation === 'private, not in team',
+        workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
+      });
+
+      expect(canBeMentioned(candidate, t)).toBe(canSeeTeam(candidate, t));
+    });
+  });
+
+  it('names who can be mentioned in a team, role by role', () => {
+    // in the team: everybody; public and not in it: all but a guest; private and not in it: nobody; another workspace: nobody
+    for (const role of ROLES) {
+      expect(canBeMentioned(actor(role, [TEAM]), team({ private: true }))).toBe(true);
+      expect(canBeMentioned(actor(role, []), team())).toBe(role !== 'guest');
+      expect(canBeMentioned(actor(role, []), team({ private: true }))).toBe(false);
+      expect(canBeMentioned(actor(role, [TEAM], OTHER_WORKSPACE), team())).toBe(false);
+    }
+  });
+});
+
+describe('issue templates', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+  const RELATIONS = [
+    'in team',
+    'public, not in team',
+    'private, not in team',
+    'other workspace',
+  ] as const;
+  const scenario = (role: Role, relation: (typeof RELATIONS)[number]) => ({
+    a: actor(role, relation === 'in team' || relation === 'other workspace' ? [TEAM] : []),
+    t: team({
+      private: relation === 'private, not in team',
+      workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
+    }),
+  });
+
+  describe.each(ROLES)('as %s', (role) => {
+    it.each(RELATIONS)('uses templates exactly where the team is visible (%s)', (relation) => {
+      const { a, t } = scenario(role, relation);
+
+      expect(canUseTemplates(a, t)).toBe(canSeeTeam(a, t));
+    });
+
+    it.each(RELATIONS)(
+      'manages them only as an owner or admin who sees the team (%s)',
+      (relation) => {
+        const { a, t } = scenario(role, relation);
+
+        expect(canManageTemplates(a, t)).toBe(
+          (role === 'owner' || role === 'admin') && canSeeTeam(a, t),
+        );
+      },
+    );
+  });
+
+  it('lets a guest use the templates of their own team and never manage them', () => {
+    expect(canUseTemplates(actor('guest', [TEAM]), team())).toBe(true);
+    expect(canManageTemplates(actor('guest', [TEAM]), team())).toBe(false);
+    expect(canManageTemplates(actor('member', [TEAM]), team())).toBe(false);
+  });
+
+  it('never lets an owner or admin outside a private team use or manage its templates', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      expect(canUseTemplates(actor(role, []), team({ private: true }))).toBe(false);
+      expect(canManageTemplates(actor(role, []), team({ private: true }))).toBe(false);
+    }
   });
 });

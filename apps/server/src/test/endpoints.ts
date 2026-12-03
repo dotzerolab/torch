@@ -11,6 +11,7 @@ import {
   issue,
   issueLink,
   issueRelation,
+  issueTemplate,
   label,
   member,
   savedView,
@@ -109,6 +110,10 @@ export type Ids = {
   privateSharedViewId: string;
   otherPersonalViewId: string;
   ownViewId: string;
+  /** A template of each team, new for the attempt (the earlier ones of the team are removed first). */
+  templateId: string;
+  privateTemplateId: string;
+  ownerOnlyTemplateId: string;
   /** A member (role `member`) who belongs to all three teams. */
   memberId: string;
   /** A member (role `member`) who belongs to no team. */
@@ -210,6 +215,9 @@ export const PLACEHOLDER_IDS: Ids = {
   privateSharedViewId: ':viewId',
   otherPersonalViewId: ':viewId',
   ownViewId: ':viewId',
+  templateId: ':templateId',
+  privateTemplateId: ':templateId',
+  ownerOnlyTemplateId: ':templateId',
   memberId: ':memberId',
   newcomerId: ':memberId',
   adminId: ':memberId',
@@ -253,6 +261,7 @@ type StateKey = 'stateId' | 'privateStateId' | 'ownerOnlyStateId';
 type AttachmentKey = 'attachmentId' | 'privateAttachmentId' | 'ownerOnlyAttachmentId';
 type FileKey = 'fileId' | 'privateFileId' | 'ownerOnlyFileId';
 type DocumentKey = 'documentId' | 'privateDocumentId' | 'ownerOnlyDocumentId';
+type TemplateKey = 'templateId' | 'privateTemplateId' | 'ownerOnlyTemplateId';
 
 /**
  * The three teams of a world with who may see (and edit the issues of) each and who may manage it, as the rules say:
@@ -270,6 +279,7 @@ const TEAMS: readonly {
   attachment: AttachmentKey;
   file: FileKey;
   document: DocumentKey;
+  template: TemplateKey;
   label: string;
   see: Rule;
   manage: Rule;
@@ -289,6 +299,7 @@ const TEAMS: readonly {
     attachment: 'attachmentId',
     file: 'fileId',
     document: 'documentId',
+    template: 'templateId',
     label: 'public team',
     see: { minRole: 'guest' },
     manage: { minRole: 'admin' },
@@ -306,6 +317,7 @@ const TEAMS: readonly {
     attachment: 'privateAttachmentId',
     file: 'privateFileId',
     document: 'privateDocumentId',
+    template: 'privateTemplateId',
     label: 'private team',
     see: { minRole: 'owner', alsoAllowed: ['member'] },
     manage: { minRole: 'owner' },
@@ -323,6 +335,7 @@ const TEAMS: readonly {
     attachment: 'ownerOnlyAttachmentId',
     file: 'ownerOnlyFileId',
     document: 'ownerOnlyDocumentId',
+    template: 'ownerOnlyTemplateId',
     label: 'public team with the owner only',
     see: { minRole: 'member' },
     manage: { minRole: 'admin' },
@@ -571,6 +584,16 @@ export const ENDPOINTS: EndpointCase[] = [
       method: 'GET',
       path: (ids) => `${api(ids)}/search`,
       query: (ids: Ids) => `q=plan&teamId=${ids[key]}`,
+      ...see,
+    }),
+  ),
+
+  // ---- mention candidates: the people of a team, asked by somebody who sees the team ----
+  ...TEAMS.map(
+    ({ team: key, label, see }): EndpointCase => ({
+      name: `mentions: ${label}`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/mention-candidates`,
       ...see,
     }),
   ),
@@ -865,6 +888,43 @@ export const ENDPOINTS: EndpointCase[] = [
     path: (ids) => `${api(ids)}/views/${ids.otherPersonalViewId}`,
     minRole: 'none',
   },
+
+  // ---- issue templates: everybody who sees the team reads them, owners and admins who see it write them ----
+  {
+    name: 'templates: list',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/templates`,
+    minRole: 'guest',
+  },
+  ...TEAMS.flatMap(({ team: key, template: templateKey, label, see, manage }): EndpointCase[] => [
+    {
+      name: `templates: list (${label})`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/templates`,
+      query: (ids: Ids) => `teamId=${ids[key]}`,
+      ...see,
+    },
+    {
+      name: `templates: create (${label})`,
+      method: 'POST',
+      path: (ids) => `${api(ids)}/templates`,
+      body: (ids: Ids) => ({ name: `Template ${ids.uid}`, teamId: ids[key], fields: {} }),
+      ...manage,
+    },
+    {
+      name: `templates: update (${label})`,
+      method: 'PATCH',
+      path: (ids) => `${api(ids)}/templates/${ids[templateKey]}`,
+      body: { name: 'Renamed' },
+      ...manage,
+    },
+    {
+      name: `templates: delete (${label})`,
+      method: 'DELETE',
+      path: (ids) => `${api(ids)}/templates/${ids[templateKey]}`,
+      ...manage,
+    },
+  ]),
 
   // ---- labels and workflow states ----
   { name: 'labels: list', method: 'GET', path: (ids) => `${api(ids)}/labels`, minRole: 'guest' },
@@ -1166,6 +1226,9 @@ export async function newAttempt(
     privateSharedViewId: UNUSED,
     otherPersonalViewId: UNUSED,
     ownViewId: UNUSED,
+    templateId: UNUSED,
+    privateTemplateId: UNUSED,
+    ownerOnlyTemplateId: UNUSED,
     memberId: UNUSED,
     newcomerId: UNUSED,
     adminId: UNUSED,
@@ -1386,6 +1449,23 @@ export async function newAttempt(
     ids.otherPersonalViewId = await viewOf('eng', ws.ownerId, false, 'Personal view');
   }
   if (needs.has('ownViewId')) ids.ownViewId = await viewOf('eng', actor.id, false, 'My view');
+
+  // A template of each team the case uses. The ones of earlier attempts are removed first: a team keeps at most 50, and
+  // nothing reads a template after its attempt.
+  for (const [name, templateKey] of [
+    ['eng', 'templateId'],
+    ['ops', 'privateTemplateId'],
+    ['pub', 'ownerOnlyTemplateId'],
+  ] as const) {
+    if (!needs.has(templateKey)) continue;
+    await orm.delete(issueTemplate).where(eq(issueTemplate.teamId, ws.teams[name]));
+    const [row] = await orm
+      .insert(issueTemplate)
+      .values({ workspaceId, teamId: ws.teams[name], name: `Template ${uid}`, fields: {} })
+      .returning({ id: issueTemplate.id });
+    if (!row) throw new Error('template insert returned no row');
+    ids[templateKey] = row.id;
+  }
 
   if (needs.has('memberId')) {
     const added = await addMember(orm, workspaceId, 'member', {

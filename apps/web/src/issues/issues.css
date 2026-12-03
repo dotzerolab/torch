@@ -830,6 +830,8 @@ button.issue-panel__description,
 }
 .create-issue__form {
   display: grid;
+  /* One column that may shrink below its content: a textarea's own width (its default columns) must not widen it past a phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 .create-issue__parent {
@@ -856,6 +858,27 @@ button.issue-panel__description,
 }
 .create-issue__properties {
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.create-issue__template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.create-issue__note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.create-issue__naming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.create-issue__naming .field {
+  flex: 1 1 200px;
+  width: auto;
 }
 .create-issue__footer {
   display: flex;

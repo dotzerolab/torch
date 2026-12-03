@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionWorkspace } from '../auth/useSession.ts';
-import { settingsSections } from './access.ts';
+import { canSeeTemplateSettings, settingsSections } from './access.ts';
 
 const as = (role: SessionWorkspace['role']): SessionWorkspace => ({
   id: 'w1',
@@ -17,6 +17,7 @@ describe('settingsSections', () => {
       'teams',
       'workflow',
       'labels',
+      'templates',
       'members',
     ]);
     expect(settingsSections(as('admin'))).toEqual([
@@ -24,9 +25,19 @@ describe('settingsSections', () => {
       'teams',
       'workflow',
       'labels',
+      'templates',
       'members',
     ]);
     expect(settingsSections(as('member'))).toEqual(['profile', 'teams', 'labels']);
     expect(settingsSections(as('guest'))).toEqual(['profile', 'teams']);
+  });
+});
+
+describe('canSeeTemplateSettings', () => {
+  it('is for owners and admins: a member and a guest use templates and do not manage them', () => {
+    expect(canSeeTemplateSettings(as('owner'))).toBe(true);
+    expect(canSeeTemplateSettings(as('admin'))).toBe(true);
+    expect(canSeeTemplateSettings(as('member'))).toBe(false);
+    expect(canSeeTemplateSettings(as('guest'))).toBe(false);
   });
 });

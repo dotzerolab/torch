@@ -1,0 +1,17 @@
+[
+  "Email",
+  "Offline",
+  "Owner",
+  "Admin",
+  "English",
+  "Italiano",
+  "Handle",
+  "Team",
+  "Triage",
+  "Backlog",
+  "Checklist",
+  "{names}",
+  "{identifier} {title}",
+  "+{count}",
+  "…"
+]

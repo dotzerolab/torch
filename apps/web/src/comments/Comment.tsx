@@ -1,13 +1,16 @@
+import { MAX_COMMENT_LENGTH } from '@torch/shared/mutations/comment';
 import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../design/cx.ts';
-import { Avatar, Button, IconButton, Menu, Textarea, useLocale, useT } from '../design/index.ts';
+import { Avatar, Button, IconButton, Menu, useLocale, useT } from '../design/index.ts';
+import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import type { SyncedMember } from '../sync/collections.ts';
 import { EditHistory } from './EditHistory.tsx';
 import { formatMoment } from './format.ts';
 import { MarkdownContent } from './MarkdownContent.tsx';
 import type { CommentView } from './pending.ts';
 import { ReactionBar } from './ReactionBar.tsx';
+import { useIssueKeys } from './useIssueKeys.ts';
 
 /**
  * One comment of a thread: who and when, the text (or a tombstone), its reactions, and the actions the person may take.
@@ -16,6 +19,7 @@ import { ReactionBar } from './ReactionBar.tsx';
 export function Comment({
   comment,
   workspaceId,
+  teamId,
   members,
   nameOf,
   mentions,
@@ -31,6 +35,7 @@ export function Comment({
 }: {
   comment: CommentView;
   workspaceId: string;
+  teamId: string;
   members: ReadonlyMap<string, SyncedMember>;
   /** The name to show for a person id, including the label for one the page does not hold (see `useMembers`). */
   nameOf?: (id: string) => string;
@@ -48,6 +53,7 @@ export function Comment({
 }) {
   const t = useT();
   const locale = useLocale();
+  const issueKeys = useIssueKeys();
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [history, setHistory] = useState(false);
@@ -137,11 +143,14 @@ export function Comment({
         <p className="comment__removed-note">{t('comments.removed')}</p>
       ) : editing !== null ? (
         <div className="comment__edit">
-          <Textarea
-            aria-label={t('comments.edit')}
+          <MarkdownEditor
+            label={t('comments.edit')}
             value={editing}
             rows={3}
-            onChange={(event) => setEditing(event.target.value)}
+            maxLength={MAX_COMMENT_LENGTH}
+            workspaceId={workspaceId}
+            teamId={teamId}
+            onChange={setEditing}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -160,7 +169,12 @@ export function Comment({
           </div>
         </div>
       ) : (
-        <MarkdownContent className="comment__body" source={comment.body} mentions={mentions} />
+        <MarkdownContent
+          className="comment__body"
+          source={comment.body}
+          mentions={mentions}
+          issueKeys={issueKeys}
+        />
       )}
 
       {confirming ? (

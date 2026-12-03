@@ -1,6 +1,7 @@
 // The admin calls the settings screens make: one function per server route, typed with what it answers.
 // Writes answer `{ txid }` when the change reaches a synced table; the caller waits for it (`awaitSynced`).
 import type { WorkflowStateType } from '@torch/shared/db/schema';
+import type { MentionCandidateDto } from '@torch/shared/mentions';
 import type { InviteCreateInput, ProfileUpdateInput } from '@torch/shared/mutations/admin';
 import type {
   LabelCreateInput,
@@ -9,6 +10,7 @@ import type {
   WorkflowStateUpdateInput,
 } from '@torch/shared/mutations/workflow';
 import type { Role } from '@torch/shared/permissions';
+import type { TemplateDto, TemplateInput, TemplateUpdateInput } from '@torch/shared/templates';
 import type { SavedViewDto, SavedViewInput, SavedViewUpdateInput } from '@torch/shared/views';
 import { apiFetch } from '../api.ts';
 
@@ -148,6 +150,27 @@ export const adminApi = {
     apiFetch<{ view: SavedViewDto }>(`${base(ws)}/views/${viewId}`, send('PATCH', patch)),
   deleteView: (ws: string, viewId: string) =>
     apiFetch<{ id: string }>(`${base(ws)}/views/${viewId}`, send('DELETE')),
+
+  // Issue templates of a team: read over REST (not synced), online writes.
+  templates: (ws: string, teamId: string) =>
+    apiFetch<{ templates: TemplateDto[] }>(
+      `${base(ws)}/templates?teamId=${encodeURIComponent(teamId)}`,
+    ),
+  createTemplate: (ws: string, input: TemplateInput) =>
+    apiFetch<{ template: TemplateDto }>(`${base(ws)}/templates`, send('POST', input)),
+  updateTemplate: (ws: string, templateId: string, patch: TemplateUpdateInput) =>
+    apiFetch<{ template: TemplateDto }>(
+      `${base(ws)}/templates/${templateId}`,
+      send('PATCH', patch),
+    ),
+  deleteTemplate: (ws: string, templateId: string) =>
+    apiFetch<{ id: string }>(`${base(ws)}/templates/${templateId}`, send('DELETE')),
+
+  // The people the `@` menu of a team offers: read over REST, never from the synced member list.
+  mentionCandidates: (ws: string, teamId: string) =>
+    apiFetch<{ members: MentionCandidateDto[] }>(
+      `${base(ws)}/teams/${encodeURIComponent(teamId)}/mention-candidates`,
+    ),
 
   // The two calls of the invitation page: the link holder is not signed in, so no workspace in the path.
   previewInvite: (token: string) =>

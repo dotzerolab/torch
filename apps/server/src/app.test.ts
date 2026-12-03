@@ -247,6 +247,8 @@ describe('body limits of the routes that take large bodies', () => {
     ['PATCH', `/api/w/${ws}/comments/${id}`],
     ['POST', `/api/w/${ws}/teams/${id}/documents`],
     ['PATCH', `/api/w/${ws}/documents/${id}`],
+    ['POST', `/api/w/${ws}/templates`],
+    ['PATCH', `/api/w/${ws}/templates/${id}`],
   ])('%s %s takes a 100 KiB body to the route', async (method, path) => {
     const res = await send(path, method, 100 * 1024);
 

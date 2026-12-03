@@ -35,6 +35,20 @@ export function t(locale: Locale, key: string, vars?: Record<string, string>): s
   );
 }
 
+/**
+ * Text for a count: `key.one` for one and `key.other` for every other number, in the language's own plural rule (English and
+ * Italian have the two forms). `{count}` is the number; `vars` fills the rest.
+ */
+export function tn(
+  locale: Locale,
+  key: string,
+  count: number,
+  vars?: Record<string, string>,
+): string {
+  const form = new Intl.PluralRules(locale).select(count) === 'one' ? 'one' : 'other';
+  return t(locale, `${key}.${form}`, { ...vars, count: String(count) });
+}
+
 /** Keys of the source locale that another locale lacks (an empty translation counts as lacking). */
 export function missingKeys(catalogs: Catalogs = shipped): { locale: Locale; key: string }[] {
   const missing: { locale: Locale; key: string }[] = [];
@@ -46,6 +60,30 @@ export function missingKeys(catalogs: Catalogs = shipped): { locale: Locale; key
     }
   }
   return missing;
+}
+
+/** The `{name}` placeholders of a text, each once, in order of first use. */
+export function placeholdersOf(text: string): string[] {
+  return [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1] as string))];
+}
+
+/**
+ * Keys whose text names other placeholders in one language than in the other: a `{count}` the Italian forgot would print
+ * as it is. A key one language lacks is `missingKeys`' business.
+ */
+export function placeholderMismatches(
+  catalogs: Catalogs = shipped,
+): { key: string; en: string[]; it: string[] }[] {
+  const found: { key: string; en: string[]; it: string[] }[] = [];
+  for (const [key, english] of Object.entries(catalogs.en)) {
+    if (!Object.hasOwn(catalogs.it, key)) continue;
+    const left = placeholdersOf(english);
+    const right = placeholdersOf(catalogs.it[key] as string);
+    if (left.length !== right.length || left.some((name) => !right.includes(name))) {
+      found.push({ key, en: left, it: right });
+    }
+  }
+  return found;
 }
 
 /** Locale for a browser language tag: `it`, `it-IT`... give Italian, everything else English. */

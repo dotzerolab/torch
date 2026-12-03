@@ -21,7 +21,7 @@ import {
   useShapesFrom,
 } from './registry.ts';
 import { roleOf } from './tabs.ts';
-import { forgetMyIssues } from './team-loss.ts';
+import { forgetMyIssues, forgetTeamLists } from './team-loss.ts';
 
 export const syncRegistry = createRegistry(collectionFactories, {
   role: roleOf,
@@ -32,6 +32,8 @@ export const syncRegistry = createRegistry(collectionFactories, {
     void outbox.dropTeamWrites(workspaceId, teamId).catch(() => {});
     // My Issues holds rows of every team, so the team's rows must leave its copy too.
     forgetMyIssues(syncRegistry, workspaceId, deleteMyIssuesRows);
+    // So do the lists the team's screens keep in memory (the people it offered to mention).
+    forgetTeamLists(workspaceId, teamId);
   },
   // A shape that started over (access changed) must not leave its old rows on the device for the next page load.
   onShapeRestarted: (key, baseId, keepId) => {

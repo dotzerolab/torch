@@ -16,6 +16,7 @@ import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
 import type { Mailer } from './mail/mailer.ts';
 import { createMemberRoutes } from './members/routes.ts';
+import { createMentionRoutes } from './mentions/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createSearchRoutes } from './search/routes.ts';
 import { type AccessBus, createAccessBus } from './sync/access-bus.ts';
@@ -23,6 +24,7 @@ import type { ElectricConfig } from './sync/config.ts';
 import { checkSyncHealth } from './sync/health.ts';
 import { createSyncRoutes } from './sync/routes.ts';
 import { createTeamRoutes } from './teams/routes.ts';
+import { createTemplateRoutes } from './templates/routes.ts';
 import { createViewRoutes } from './views/routes.ts';
 import { createWorkflowRoutes } from './workflow/routes.ts';
 
@@ -84,9 +86,9 @@ export function listRoutes(app: App): RouteInfo[] {
 const MAX_BODY_BYTES = 16 * 1024;
 
 // The issue, comment and document routes take texts of up to 100000 characters, so each carries its own, larger limit
-// (and sits behind the session check before it reads a byte of it).
+// (and sits behind the session check before it reads a byte of it); a template carries a description too, with the limit of an issue.
 const LARGE_BODY_PATH =
-  /^\/api\/w\/[^/]+\/(issues|comments|documents|teams\/[^/]+\/documents)(\/|$)/;
+  /^\/api\/w\/[^/]+\/(issues|comments|documents|templates|teams\/[^/]+\/documents)(\/|$)/;
 
 /** The SQLSTATE of a database error: `code` on the error or on the pg error that Drizzle wraps as its cause. */
 function databaseCode(error: Error): string | undefined {
@@ -178,6 +180,8 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createLabelRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createViewRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createSearchRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
+    app.route('/api', createMentionRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
+    app.route('/api', createTemplateRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));

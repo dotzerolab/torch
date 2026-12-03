@@ -1,6 +1,7 @@
 import { MAX_COMMENT_LENGTH } from '@torch/shared/mutations/comment';
 import { useEffect, useRef, useState } from 'react';
-import { Button, isMacPlatform, Textarea, useT } from '../design/index.ts';
+import { Button, isMacPlatform, useT } from '../design/index.ts';
+import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 
 // A draft lives in this tab only: it is gone when the tab closes, and never reaches the device store or the server.
 const draftKey = (scope: string) => `ui-comment-draft-${scope}`;
@@ -27,6 +28,8 @@ function writeDraft(scope: string, text: string) {
  * `sessionStorage`; sending clears it at once, and a refused send puts the text back. `disabled` says why through `note`.
  */
 export function Composer({
+  workspaceId,
+  teamId,
   scope,
   label,
   placeholder,
@@ -38,6 +41,9 @@ export function Composer({
   onSubmit,
   onCancel,
 }: {
+  /** The team the comment is for: the people and issues its menus offer. */
+  workspaceId: string;
+  teamId: string;
   /** What the draft belongs to: `<issueId>` or `<issueId>:<parentId>`. */
   scope: string;
   label: string;
@@ -101,14 +107,16 @@ export function Composer({
   const keys = isMacPlatform() ? '⌘↵' : 'Ctrl+↵';
   return (
     <div className="composer">
-      <Textarea
-        aria-label={label}
+      <MarkdownEditor
+        label={label}
         placeholder={placeholder}
         value={draft}
         rows={compact ? 2 : 3}
         maxLength={MAX_COMMENT_LENGTH}
         autoFocus={autoFocus || (compact && open)}
-        onChange={(event) => change(event.target.value)}
+        workspaceId={workspaceId}
+        teamId={teamId}
+        onChange={change}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();

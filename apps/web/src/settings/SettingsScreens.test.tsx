@@ -55,7 +55,14 @@ describe('SettingsLayout tabs for workflow and labels', () => {
   };
 
   it.each(['owner', 'admin'] as const)('lists workflow and labels for %s', (role) => {
-    expect(tabsOf(role)).toEqual(['Profile', 'Teams', 'Workflow', 'Labels', 'Members']);
+    expect(tabsOf(role)).toEqual([
+      'Profile',
+      'Teams',
+      'Workflow',
+      'Labels',
+      'Templates',
+      'Members',
+    ]);
   });
 
   it('member sees Labels but not Workflow', () => {

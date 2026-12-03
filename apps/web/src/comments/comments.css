@@ -61,6 +61,15 @@
 .md input[type="checkbox"] {
   margin-right: var(--space-1);
 }
+.md-issue-ref {
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  text-decoration: none;
+}
+.md-issue-ref:hover {
+  text-decoration: underline;
+}
 .md-mention {
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);

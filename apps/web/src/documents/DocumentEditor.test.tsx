@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.ts';
 import { LocaleProvider } from '../design/index.ts';
 
+vi.mock('../settings/admin-api.ts', () => ({
+  adminApi: { mentionCandidates: vi.fn(async () => ({ members: [] })) },
+}));
+
 const mocks = vi.hoisted(() => ({ enqueue: vi.fn() }));
 vi.mock('../sync/shapes.ts', () => ({
   syncRegistry: { get: () => ({}), refresh: () => {} },
@@ -161,5 +165,30 @@ describe('DocumentEditor: what others save, and restored versions', () => {
     expect(bodyField()).toHaveValue('Old text');
     expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+});
+
+describe('DocumentEditor: the Markdown editor', () => {
+  it('the body offers the slash menu, with the tabs of the document editor and no second pair', async () => {
+    const user = userEvent.setup();
+    render(view());
+
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    await user.click(bodyField());
+    await user.keyboard('{Control>}{End}{/Control}{Enter}/che');
+
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(bodyField()).toHaveValue('Original text\n- [ ] ');
+  });
+
+  it('Ctrl+S still saves from the body', async () => {
+    const user = userEvent.setup();
+    render(view());
+    await user.type(bodyField(), '!');
+
+    await user.keyboard('{Control>}s{/Control}');
+
+    await waitFor(() => expect(mocks.enqueue).toHaveBeenCalledTimes(1));
   });
 });

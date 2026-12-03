@@ -1,6 +1,6 @@
 import { expect, type Request, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
-import { persistedRowCount } from './helpers/device-store.ts';
+import { persistedRowCount, storedWriteCount } from './helpers/device-store.ts';
 import { issueTitle, renameIssue, revealIssue } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
@@ -108,6 +108,9 @@ test('two tabs edit offline, both reload, and every queued write reaches the ser
     await expect(a.getByTestId('offline-banner')).toBeVisible();
     await renameIssue(b, 8, titleB);
     await expect(b.getByTestId('offline-banner')).toBeVisible();
+    // The banner shows a write as soon as its tab holds it, a moment before IndexedDB does: both are on the device
+    // before the pages go away.
+    await expect.poll(() => storedWriteCount(b, workspaceId())).toBe(2);
 
     // Both pages go away and come back: what each tab queued must have survived the other tab's saves.
     await Promise.all([a.reload(), b.reload()]);

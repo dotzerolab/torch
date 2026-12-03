@@ -27,6 +27,8 @@ export const OBJECT_TYPES = [
   'document',
   'saved_view',
   'search_hit',
+  'mention_candidate',
+  'issue_template',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -296,4 +298,27 @@ export function canEditView(actor: Actor, team: TeamAccess, view: SavedViewAcces
 /** Find an issue by its text: finding an issue is seeing it, so only in the teams the actor can see. */
 export function canSearchIssues(actor: Actor, team: TeamAccess): boolean {
   return canSeeTeam(actor, team);
+}
+
+// ---- Mentions (P1g) ----
+
+/**
+ * Be offered when somebody writes `@` in a team: a person the team can see, which is a person who can themselves see
+ * the team. The candidate is judged as an actor of their own: another workspace, a private team they are not in and a
+ * guest outside a public team all drop out, an owner or admin outside a private team included.
+ */
+export function canBeMentioned(candidate: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(candidate, team);
+}
+
+// ---- Issue templates (P1g) ----
+
+/** Start an issue from a template: whoever can see the team, a guest too. */
+export function canUseTemplates(actor: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(actor, team);
+}
+
+/** Create, edit and delete the templates of a team: owners and admins, for the teams they can see. */
+export function canManageTemplates(actor: Actor, team: TeamAccess): boolean {
+  return isOwnerOrAdmin(actor) && canSeeTeam(actor, team);
 }

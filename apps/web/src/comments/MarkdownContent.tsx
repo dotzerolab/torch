@@ -2,11 +2,14 @@
 // Markdown means and nothing else: no raw HTML (it is dropped, not escaped into view), links only to http, https and mailto
 // opened with `noopener noreferrer` and no referrer, an image shown as the link text of its alt (nothing is fetched on
 // reading, so no remote image can report who read it), task boxes that cannot be ticked. There is no
-// `dangerouslySetInnerHTML` anywhere.
-import { type ComponentProps, type ReactNode, useMemo } from 'react';
+// `dangerouslySetInnerHTML` anywhere. An `@handle` and an identifier such as `ENG-12` are plain text beside the words; they
+// are drawn as a highlight and as a link inside the app only when the reader can see the person's team and the issue's.
+import { type ComponentProps, type MouseEvent, type ReactNode, useMemo } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cx } from '../design/cx.ts';
+import { navigate } from '../navigation.ts';
+import { ISSUE_KEY, splitIssueRefs } from './issue-refs.ts';
 import './comments.css';
 
 type Plugins = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins']>;
@@ -56,12 +59,13 @@ function splitMentions(text: string, handles: ReadonlySet<string>): Node[] | nul
   return parts;
 }
 
-function remarkMentions(handles: ReadonlySet<string>): Plugins[number] {
+/** A plugin that cuts the text nodes it is not forbidden to touch with `split`, which gives the nodes to put instead. */
+function remarkSplitting(split: (text: string) => Node[] | null): Plugins[number] {
   const walk = (node: Node) => {
     if (!node.children || NOT_MENTIONED.has(node.type)) return;
     const next: Node[] = [];
     for (const child of node.children) {
-      const parts = child.type === 'text' ? splitMentions(child.value ?? '', handles) : null;
+      const parts = child.type === 'text' ? split(child.value ?? '') : null;
       if (parts) next.push(...parts);
       else {
         walk(child);
@@ -72,6 +76,27 @@ function remarkMentions(handles: ReadonlySet<string>): Plugins[number] {
   };
   return () => (tree: Node) => walk(tree);
 }
+
+const remarkMentions = (handles: ReadonlySet<string>) =>
+  remarkSplitting((text) => splitMentions(text, handles));
+
+/** The identifiers of visible teams become a span carrying the identifier; the renderer below draws it as a link. */
+const remarkIssueRefs = (keys: ReadonlySet<string>) =>
+  remarkSplitting((text) => {
+    const parts = splitIssueRefs(text, keys);
+    return (
+      parts?.map(
+        (part): Node =>
+          part.ref
+            ? {
+                type: 'strong',
+                data: { hName: 'span', hProperties: { dataIssueRef: part.text } },
+                children: [{ type: 'text', value: part.text }],
+              }
+            : { type: 'text', value: part.text },
+      ) ?? null
+    );
+  });
 
 function Link({ href, children }: { href?: string; children?: ReactNode }) {
   const safe = safeUrl(href);
@@ -91,22 +116,52 @@ function Picture({ src, alt }: { src?: string | Blob; alt?: string }) {
   return <Link href={address}>{label}</Link>;
 }
 
-const COMPONENTS = { a: Link, img: Picture };
+/** An identifier drawn as a link to the issue; a plain click goes there through the app, a modified one is the browser's. */
+function IssueRef({ identifier }: { identifier: string }) {
+  const href = `/issues/${identifier}`;
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(href);
+  };
+  return (
+    <a className="md-issue-ref" href={href} onClick={open}>
+      {identifier}
+    </a>
+  );
+}
+
+/** The span the identifier plugin leaves; any other span (a mention) stays a span. The address is built here, never read. */
+function Span({ children, className, ...rest }: ComponentProps<'span'> & { node?: unknown }) {
+  const identifier = (rest as { 'data-issue-ref'?: unknown })['data-issue-ref'];
+  if (typeof identifier === 'string' && ISSUE_KEY.test(identifier)) {
+    return <IssueRef identifier={identifier} />;
+  }
+  return <span className={className}>{children}</span>;
+}
+
+const COMPONENTS = { a: Link, img: Picture, span: Span };
 
 export function MarkdownContent({
   source,
   className,
   mentions,
+  issueKeys,
 }: {
   source: string;
   className?: string;
-  /** Lower-case handles of the members of the workspace: an `@handle` that matches one is highlighted. */
-  mentions?: ReadonlySet<string>;
+  /** Lower-case handles of the people the text may name: an `@handle` that matches one is highlighted. */
+  mentions?: ReadonlySet<string> | undefined;
+  /** Upper-case keys of the teams the reader can see: an identifier such as `ENG-12` of one of them is a link. */
+  issueKeys?: ReadonlySet<string> | undefined;
 }) {
-  const plugins = useMemo<Plugins>(
-    () => (mentions && mentions.size > 0 ? [remarkGfm, remarkMentions(mentions)] : [remarkGfm]),
-    [mentions],
-  );
+  const plugins = useMemo<Plugins>(() => {
+    const list: Plugins = [remarkGfm];
+    if (mentions && mentions.size > 0) list.push(remarkMentions(mentions));
+    if (issueKeys && issueKeys.size > 0) list.push(remarkIssueRefs(issueKeys));
+    return list;
+  }, [mentions, issueKeys]);
   return (
     <div className={cx('md', className)}>
       <Markdown

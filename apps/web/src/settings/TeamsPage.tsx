@@ -9,7 +9,7 @@ import { Dialog } from '../design/components/Dialog.tsx';
 import { EmptyState } from '../design/components/EmptyState.tsx';
 import { Input } from '../design/components/Input.tsx';
 import { useToast } from '../design/components/Toast.tsx';
-import { useLocale, useT } from '../design/locale.tsx';
+import { useLocale, useT, useTn } from '../design/locale.tsx';
 import { adminFailureMessage } from '../errors.ts';
 import { useTeams } from '../shell/useTeams.ts';
 import { awaitSynced, type SyncedTeam } from '../sync/collections.ts';
@@ -125,6 +125,7 @@ function PrivateTeamDirectory({
   teams: DirectoryTeam[];
 }) {
   const t = useT();
+  const tn = useTn();
   const locale = useLocale();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -169,7 +170,7 @@ function PrivateTeamDirectory({
               <span className="team-list__key">{team.key}</span>
               <span className="team-list__name">{team.name}</span>
               <span className="team-list__count">
-                {t('settings.teams.directory.count', { count: String(team.memberCount) })}
+                {tn('settings.teams.directory.count', team.memberCount)}
               </span>
               <span className="team-list__actions">
                 {team.isMember ? (

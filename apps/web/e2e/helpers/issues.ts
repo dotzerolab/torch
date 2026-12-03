@@ -30,16 +30,42 @@ export async function revealIssue(page: Page, n: number | string): Promise<void>
   await expect(title).toBeVisible();
 }
 
-/** Opens the rename field of an issue (double-click on its title) and types a title in it, without saving. */
-export async function startRename(page: Page, n: number | string, title: string): Promise<Locator> {
+/**
+ * Opens the rename field of an issue from the keyboard: focus its row, press F2 (the key way of the double-click). A
+ * double-click is not a safe way to start a rename in a test, because its first click is also a click on the row: it
+ * selects it and opens the peek, and both change the page under the second click. The bulk bar appears below the list
+ * and takes the room of the rows at its bottom edge, the peek is a panel over the right 30 rem of the list, and the
+ * virtualized list moves its rows when it scrolls; Playwright scrolls a row into view by the least it takes (the bottom
+ * edge) and retries a click that met something else with another alignment. Whether the second click then still reaches
+ * the title depends on a few milliseconds, and when it does not no rename starts and the field never appears.
+ * `dblclickTitle` is for the one spec that checks the pointer way, on the first row of the list.
+ */
+export async function openRename(page: Page, n: number | string): Promise<Locator> {
   await revealIssue(page, n);
-  await issueTitle(page, n).dblclick();
+  await issueRow(page, n).focus();
+  await page.keyboard.press('F2');
   const input = issueTitleInput(page, n);
+  await expect(input).toBeFocused();
+  return input;
+}
+
+/**
+ * Double-clicks the text of the title of an issue at the top of the list, the pointer way to start a rename. At the left
+ * edge of the cell, not at its centre (where Playwright clicks by default): the cell is as wide as the row's free space
+ * and the peek, which the first click opens, covers its right part. Only for a row that is on screen without scrolling.
+ */
+export async function dblclickTitle(page: Page, n: number | string): Promise<void> {
+  await issueTitle(page, n).dblclick({ position: { x: 6, y: 6 } });
+}
+
+/** Opens the rename field of an issue and types a title in it, without saving. */
+export async function startRename(page: Page, n: number | string, title: string): Promise<Locator> {
+  const input = await openRename(page, n);
   await input.fill(title);
   return input;
 }
 
-/** Renames an issue the way a person does: double-click, type, Enter. */
+/** Renames an issue: open the field from the keyboard, type, Enter. */
 export async function renameIssue(page: Page, n: number | string, title: string): Promise<void> {
   const input = await startRename(page, n, title);
   await input.press('Enter');

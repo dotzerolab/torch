@@ -138,3 +138,18 @@ export function openTeamShapeInPage(
     { module: '/src/sync/shapes.ts', workspaceId, teamId, kind },
   );
 }
+
+/**
+ * How many writes the device holds in the outbox of the workspace, whichever tab queued them (read from IndexedDB, through
+ * the page's own copy of the outbox module). A tab's banner counts a write as soon as the tab holds it, a moment before
+ * IndexedDB does: a page that goes away in that moment takes the write with it.
+ */
+export function storedWriteCount(page: Page, workspaceId: string): Promise<number> {
+  return page.evaluate(
+    async ({ module, workspaceId }) => {
+      const { outbox } = await import(/* @vite-ignore */ module);
+      return (await outbox.storedCount(workspaceId)) as number;
+    },
+    { module: '/src/sync/outbox.ts', workspaceId },
+  );
+}

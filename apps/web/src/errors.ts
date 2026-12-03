@@ -4,13 +4,17 @@ import { ADMIN_ERROR_CODES, type AdminErrorCode } from '@torch/shared/mutations/
 import type { MutationErrorCode } from '@torch/shared/mutations/issue';
 import { ApiError } from './api.ts';
 
-const MUTATION_CODES: ReadonlySet<string> = new Set<MutationErrorCode>([
+const MUTATION_CODES: ReadonlySet<string> = new Set<MutationErrorCode | string>([
   'unauthenticated',
   'not_found',
   'forbidden',
   'invalid_input',
   'invalid_state',
   'invalid_assignee',
+  'parent_cycle',
+  'relation_exists',
+  'external_ref_exists',
+  'idempotency_key_reused',
 ]);
 
 /**

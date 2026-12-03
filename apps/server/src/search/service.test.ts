@@ -493,5 +493,28 @@ describe.skipIf(!databaseUrl)('issue search service', () => {
       expect(plan).toContain('issue_search_vector_idx');
       expect(plan).toContain('issue_title_trgm_idx');
     });
+
+    it('computes the search vector of a candidate once, for the match and the rank', async () => {
+      const { db, f } = await world();
+      const statement = buildSearchStatement(searchTerms('needle'), {
+        workspaceId: f.workspaceId,
+        teamIds: [f.teams.eng.id],
+        includeArchived: false,
+        limit: 20,
+        identifierTeamId: null,
+        numberTeamId: null,
+      });
+
+      const plan = await db.orm.transaction(async (tx) => {
+        const { rows } = await tx.execute<{ 'QUERY PLAN': string }>(
+          sql`explain (verbose, costs off) ${statement}`,
+        );
+        return rows.map((row) => row['QUERY PLAN']).join('\n');
+      });
+
+      // Verbose output writes the function body out. A node that outputs the vector alone computes it once and hands it
+      // to the match and the rank; a flattened subquery has no such node and writes the vector into both.
+      expect(plan).toMatch(/Output: \(setweight\(to_tsvector\([^\n]*COALESCE\(source\.title/);
+    });
   });
 });

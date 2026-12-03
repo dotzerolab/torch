@@ -88,3 +88,37 @@ Answers `{ hits }`, best first:
 | 404    | `not_found`      | A malformed workspace id, or a `teamId` the person cannot see or that does not exist. |
 | 429    | `rate_limited`   | More than 120 searches in a minute (see `Retry-After`).       |
 | 503    | `search_timeout` | The search ran longer than 2 seconds and was cancelled.       |
+
+## People who can be mentioned
+
+`GET /api/w/:workspaceId/teams/:teamId/mention-candidates`
+
+The people the `@` menu of the editor offers in a team. Answers `{ members }`, sorted by name (case and accents aside), the
+person who asks included:
+
+```json
+{
+  "members": [
+    { "id": "5f0b2c7e-3c1d-4d5a-8a62-0a1f6a9d7b10", "name": "Ada Example", "handle": "ada" }
+  ]
+}
+```
+
+- A candidate is an **active** member of the workspace who can **see the team** and whom the person who asks can see. So a
+  public team offers every owner, admin and member and the guests who belong to it, a private team offers only the people
+  in it (an owner or admin outside it is not offered), and a guest who asks is offered only the people who share a team
+  with them. A deactivated person and anybody of another workspace are never offered.
+- Each candidate is an `id`, a `name` and a `handle` and nothing else: never an email, a role or a time zone.
+- A team the person cannot see answers 404 `not_found`, **the same body** as an id that does not exist or belongs to
+  another workspace. The answer is read in one transaction with the permission check, so a person removed from a team
+  stops being offered on the very next request.
+- A mention is plain text, `@handle`, kept in the description or comment as typed; nothing else is stored and nothing is
+  sent to the person (notifications come with the Inbox, which re-checks who can see the team when it sends).
+- Nothing is cached: `Cache-Control: no-store`. One person asks at most 120 times a minute; more is 429 `rate_limited`
+  with a `Retry-After` header in seconds.
+
+| Status | `error`          | When                                                                           |
+| ------ | ---------------- | ------------------------------------------------------------------------------ |
+| 401    | `unauthenticated`| No session, or a session of another workspace.                                 |
+| 404    | `not_found`      | A malformed id, or a team the person cannot see or that does not exist.        |
+| 429    | `rate_limited`   | More than 120 requests in a minute (see `Retry-After`).                        |

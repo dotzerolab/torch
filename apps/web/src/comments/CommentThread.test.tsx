@@ -24,6 +24,7 @@ vi.mock('../api.ts', async (importOriginal) => ({
   apiFetch: mocks.apiFetch,
 }));
 
+import { resetMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { CommentThread } from './CommentThread.tsx';
 import { resetPendingForTests } from './pending.ts';
 
@@ -128,9 +129,14 @@ const typeAndSend = async (
 
 beforeEach(() => {
   resetPendingForTests();
+  resetMentionCandidates();
   sessionStorage.clear();
   mocks.enqueue.mockReset();
   mocks.apiFetch.mockReset();
+  // The people a team offers come from the server; by default nobody does.
+  mocks.apiFetch.mockImplementation(async (path: string) =>
+    path.includes('/mention-candidates') ? { members: [] } : undefined,
+  );
   mocks.enqueue.mockResolvedValue({ txid: 1, comment: { id: C3 } });
 });
 
@@ -184,11 +190,34 @@ describe('CommentThread: reading', () => {
     expect(screen.getByText('No comments yet.')).toBeInTheDocument();
   });
 
-  it('marks an @handle that belongs to a member and leaves another as plain text', async () => {
+  it('marks an @handle of a person the team may see and leaves another as plain text', async () => {
+    mocks.apiFetch.mockImplementation(async (path: string) =>
+      path.includes('/mention-candidates')
+        ? { members: [{ id: ME, name: 'Mia', handle: 'mia' }] }
+        : undefined,
+    );
     await setup([comment(C1, { body: 'cc @mia and @stranger' })]);
-    const marks = [...document.querySelectorAll('.md-mention')].map((el) => el.textContent);
-    expect(marks).toEqual(['@mia']);
+    await waitFor(() =>
+      expect([...document.querySelectorAll('.md-mention')].map((el) => el.textContent)).toEqual([
+        '@mia',
+      ]),
+    );
     expect(screen.getByText(/@stranger/)).toBeInTheDocument();
+  });
+
+  it('does not mark the handle of a member of the workspace the team may not see', async () => {
+    // `mia` is in the synced members, the server does not offer her for this team.
+    await setup([comment(C1, { body: 'cc @mia' })]);
+
+    await waitFor(() => expect(mocks.apiFetch).toHaveBeenCalled());
+    expect(document.querySelector('.md-mention')).toBeNull();
+  });
+
+  it('links an identifier of a team the reader sees', async () => {
+    await setup([comment(C1, { body: 'see ENG-1 and HIDDEN-2' })]);
+
+    expect(screen.getByRole('link', { name: 'ENG-1' })).toHaveAttribute('href', '/issues/ENG-1');
+    expect(screen.queryByRole('link', { name: 'HIDDEN-2' })).toBeNull();
   });
 
   it('renders the text of a comment through the inert renderer', async () => {
@@ -445,5 +474,61 @@ describe('CommentThread: compact', () => {
     expect(screen.getByText('edited')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add a comment…' }));
     expect(screen.getByRole('textbox', { name: 'Write a comment' })).toBeInTheDocument();
+  });
+});
+
+describe('CommentThread: the Markdown editor', () => {
+  it('the composer opens the slash menu, and Mod+Enter still sends', async () => {
+    const { user } = await setup([comment(C1)]);
+    const box = screen.getByRole('textbox', { name: 'Write a comment' });
+
+    await user.type(box, '/che');
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Enter}done{Control>}{Enter}{/Control}');
+
+    await waitFor(() => expect(mocks.enqueue).toHaveBeenCalledTimes(1));
+    expect(mocks.enqueue.mock.calls[0]?.[0].body).toMatchObject({ body: '- [ ] done' });
+  });
+
+  it('the edit box of a comment is the editor: Escape closes the menu first and the box after', async () => {
+    const { user } = await setup([comment(C1, { author_id: ME, body: 'Typo' })]);
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const box = screen.getByRole('textbox', { name: 'Edit' });
+
+    await user.type(box, ' /h1');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.clear(box);
+    await user.type(box, '/h1');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Edit' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Edit' })).toBeNull();
+  });
+
+  it('keeps a draft across a reload of the screen', async () => {
+    const first = await setup([comment(C1)]);
+    await first.user.type(
+      screen.getByRole('textbox', { name: 'Write a comment' }),
+      'Half **a** thought',
+    );
+    first.view.unmount();
+
+    await setup([comment(C1)]);
+
+    expect(screen.getByRole('textbox', { name: 'Write a comment' })).toHaveValue(
+      'Half **a** thought',
+    );
+  });
+
+  it('the compact composer opens on a press and is the editor', async () => {
+    const { user } = await setup([comment(C1)], { compact: true });
+
+    await user.click(screen.getByRole('button', { name: 'Add a comment…' }));
+    await user.type(screen.getByRole('textbox', { name: 'Write a comment' }), '/');
+
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 });
