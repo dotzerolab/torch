@@ -44,6 +44,8 @@ export type IssuePanelViewProps = {
   onClose: () => void;
   /** What follows the description: sub-issues, relations, links, followers, activity. */
   sections?: ReactNode;
+  /** The person may edit this issue (a guest edits only the ones they created); false shows it as text. */
+  editable?: boolean;
 };
 
 const PROPERTIES: { kind: PickerKind; label: string }[] = [
@@ -73,13 +75,14 @@ export function IssuePanelView({
   onCopy,
   onClose,
   sections,
+  editable = true,
 }: IssuePanelViewProps) {
   const t = useT();
   const locale = useLocale();
   const { issue } = row;
   const archived = issue.archived_at !== null;
   // A queued issue has no number yet and the server does not know it: nothing can be changed until it answers.
-  const readOnly = archived || row.pending;
+  const readOnly = archived || row.pending || !editable;
   const identifier = row.identifier || `${teamKey}-…`;
 
   // ---- title ----
@@ -123,7 +126,7 @@ export function IssuePanelView({
       },
       (failure: unknown) => {
         setSaving(false);
-        setDescriptionError(mutationErrorMessage(locale, failure));
+        setDescriptionError(mutationErrorMessage(locale, failure, 'issue'));
       },
     );
   };
@@ -222,7 +225,7 @@ export function IssuePanelView({
             />
           }
           items={[
-            ...(row.pending
+            ...(row.pending || !editable
               ? []
               : [
                   {
@@ -259,9 +262,11 @@ export function IssuePanelView({
       {archived ? (
         <p className="issue-panel__banner" role="status">
           {t('issue.archivedBanner')}
-          <Button size="sm" onClick={() => onSetArchived(false)}>
-            {t('issue.unarchive')}
-          </Button>
+          {editable ? (
+            <Button size="sm" onClick={() => onSetArchived(false)}>
+              {t('issue.unarchive')}
+            </Button>
+          ) : null}
         </p>
       ) : null}
       {error ? (
@@ -270,57 +275,74 @@ export function IssuePanelView({
         </p>
       ) : null}
 
-      <input
-        className="issue-panel__title"
-        aria-label={t('issue.titleLabel', { key: identifier })}
-        value={title}
-        maxLength={255}
-        readOnly={readOnly}
-        onChange={(event) => setTitle(event.target.value)}
-        onBlur={commitTitle}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commitTitle();
-          } else if (event.key === 'Escape') {
-            event.stopPropagation();
-            setTitle(issue.title);
-          }
-        }}
-      />
+      {editable ? (
+        <input
+          className="issue-panel__title"
+          aria-label={t('issue.titleLabel', { key: identifier })}
+          value={title}
+          maxLength={255}
+          readOnly={readOnly}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitTitle();
+            } else if (event.key === 'Escape') {
+              event.stopPropagation();
+              setTitle(issue.title);
+            }
+          }}
+        />
+      ) : (
+        <p className="issue-panel__title issue-panel__title--text" data-testid="issue-title-text">
+          {issue.title}
+        </p>
+      )}
 
       <fieldset className="issue-panel__properties">
         <legend>{t('issue.properties')}</legend>
-        {PROPERTIES.map(({ kind, label }) => (
-          <Popover
-            key={kind}
-            open={picker === kind}
-            onOpenChange={(open) => setPicker(open ? kind : null)}
-            label={t(label)}
-            trigger={
-              <button
-                type="button"
-                className="issue-panel__property"
-                disabled={readOnly}
-                aria-label={t(label)}
-                data-kind={kind}
-              >
-                <span className="issue-panel__property-name">{t(label)}</span>
-                <span className="issue-panel__property-value">{propertyValue(kind)}</span>
-              </button>
-            }
-          >
-            <PickerBody
-              kind={kind}
-              row={row}
-              data={data}
-              meId={meId}
-              today={today}
-              onUpdate={onUpdate}
-              onClose={() => setPicker(null)}
-            />
-          </Popover>
-        ))}
+        {PROPERTIES.map(({ kind, label }) =>
+          editable ? (
+            <Popover
+              key={kind}
+              open={picker === kind}
+              onOpenChange={(open) => setPicker(open ? kind : null)}
+              label={t(label)}
+              trigger={
+                <button
+                  type="button"
+                  className="issue-panel__property"
+                  disabled={readOnly}
+                  aria-label={t(label)}
+                  data-kind={kind}
+                >
+                  <span className="issue-panel__property-name">{t(label)}</span>
+                  <span className="issue-panel__property-value">{propertyValue(kind)}</span>
+                </button>
+              }
+            >
+              <PickerBody
+                kind={kind}
+                row={row}
+                data={data}
+                meId={meId}
+                today={today}
+                onUpdate={onUpdate}
+                onClose={() => setPicker(null)}
+              />
+            </Popover>
+          ) : (
+            <div
+              key={kind}
+              className="issue-panel__property issue-panel__property--readonly"
+              data-kind={kind}
+            >
+              <span className="issue-panel__property-name">{t(label)}</span>
+              <span className="issue-panel__property-value">{propertyValue(kind)}</span>
+            </div>
+          ),
+        )}
       </fieldset>
 
       <section className="issue-panel__description-block">

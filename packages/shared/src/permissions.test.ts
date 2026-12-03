@@ -6,13 +6,14 @@ import {
   canBeMentioned,
   canChangeMemberRole,
   canComment,
+  canCreateIssue,
   canCreateView,
   canDeactivateMember,
   canDeleteComment,
   canDeleteView,
   canEditComment,
   canEditDocuments,
-  canEditIssues,
+  canEditIssue,
   canEditView,
   canGrantRole,
   canInvite,
@@ -90,18 +91,83 @@ describe('canSeeTeam', () => {
 
       // Even with the team id in the actor's own list: the workspace check comes first.
       expect(canSeeTeam(actor(role, [TEAM]), other)).toBe(false);
-      expect(canEditIssues(actor(role, [TEAM]), other)).toBe(false);
+      expect(canEditIssue(actor(role, [TEAM]), other, { creatorId: SELF })).toBe(false);
     },
   );
 });
 
-describe('canEditIssues', () => {
-  it.each(MATRIX)(
-    '%s, private=%s, in team=%s -> %s (same as canSeeTeam in P0d)',
+describe('canEditIssue', () => {
+  it.each(MATRIX.filter(([role]) => role !== 'guest'))(
+    'canEditIssue: owner, admin and member edit any issue of a team they see (%s, private=%s, in team=%s -> %s)',
     (role, isPrivate, inTeam, expected) => {
-      const result = canEditIssues(actor(role, inTeam ? [TEAM] : []), team({ private: isPrivate }));
+      const a = actor(role, inTeam ? [TEAM] : []);
+      const t = team({ private: isPrivate });
 
-      expect(result).toBe(expected);
+      expect(canEditIssue(a, t, { creatorId: SELF })).toBe(expected);
+      expect(canEditIssue(a, t, { creatorId: OTHER_MEMBER })).toBe(expected);
+    },
+  );
+
+  it('canEditIssue: a guest edits an issue they created and not one somebody else created', () => {
+    const guest = actor('guest', [TEAM]);
+
+    expect(canEditIssue(guest, team(), { creatorId: SELF })).toBe(true);
+    expect(canEditIssue(guest, team(), { creatorId: OTHER_MEMBER })).toBe(false);
+    // A private team the guest belongs to follows the same rule.
+    expect(canEditIssue(guest, team({ private: true }), { creatorId: SELF })).toBe(true);
+    expect(canEditIssue(guest, team({ private: true }), { creatorId: OTHER_MEMBER })).toBe(false);
+  });
+
+  it('canEditIssue: a member made a guest (same actor, role guest) keeps the issues they created', () => {
+    const asMember = actor('member', [TEAM]);
+    const asGuest: Actor = { ...asMember, role: 'guest' };
+
+    expect(canEditIssue(asMember, team(), { creatorId: OTHER_MEMBER })).toBe(true);
+    expect(canEditIssue(asGuest, team(), { creatorId: SELF })).toBe(true);
+    expect(canEditIssue(asGuest, team(), { creatorId: OTHER_MEMBER })).toBe(false);
+  });
+
+  it('canEditIssue: a guest outside the team edits nothing, their own issue included', () => {
+    const guest = actor('guest', []);
+
+    for (const isPrivate of [false, true]) {
+      expect(canEditIssue(guest, team({ private: isPrivate }), { creatorId: SELF })).toBe(false);
+      expect(canEditIssue(guest, team({ private: isPrivate }), { creatorId: OTHER_MEMBER })).toBe(
+        false,
+      );
+    }
+  });
+
+  it('canEditIssue: nobody edits in another workspace', () => {
+    const other = team({ workspaceId: OTHER_WORKSPACE });
+
+    for (const role of ROLES) {
+      // Even with the team id in the actor's own list, and an issue the actor created.
+      expect(canEditIssue(actor(role, [TEAM]), other, { creatorId: SELF })).toBe(false);
+      expect(canEditIssue(actor(role, [TEAM]), other, { creatorId: OTHER_MEMBER })).toBe(false);
+    }
+  });
+});
+
+describe('canCreateIssue', () => {
+  it.each(MATRIX)(
+    'canCreateIssue: whoever sees the team creates, a guest included (%s, private=%s, in team=%s -> %s)',
+    (role, isPrivate, inTeam, expected) => {
+      const a = actor(role, inTeam ? [TEAM] : []);
+      const t = team({ private: isPrivate });
+
+      expect(canCreateIssue(a, t)).toBe(expected);
+      expect(canCreateIssue(a, t)).toBe(canSeeTeam(a, t));
+    },
+  );
+
+  it.each(MATRIX)(
+    'canUseTemplates equals canCreateIssue (%s, private=%s, in team=%s)',
+    (role, isPrivate, inTeam) => {
+      const a = actor(role, inTeam ? [TEAM] : []);
+      const t = team({ private: isPrivate });
+
+      expect(canUseTemplates(a, t)).toBe(canCreateIssue(a, t));
     },
   );
 });
@@ -416,7 +482,7 @@ describe('canAddSelfToTeam (owner or admin joins any team of their workspace, pr
 
     expect(canAddSelfToTeam(admin, secret)).toBe(true);
     expect(canSeeTeam(admin, secret)).toBe(false);
-    expect(canEditIssues(admin, secret)).toBe(false);
+    expect(canEditIssue(admin, secret, { creatorId: OTHER_MEMBER })).toBe(false);
   });
 });
 

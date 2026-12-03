@@ -45,13 +45,23 @@ export function Cell({
   label,
   className,
   onPick,
+  editable = true,
   children,
 }: {
   label: string;
   className: string;
   onPick: () => void;
+  /** False for an issue the person may not edit: the value is shown as text, with nothing to press. */
+  editable?: boolean;
   children: ReactNode;
 }) {
+  if (!editable) {
+    return (
+      <span className={`issue-cell issue-cell--readonly ${className}`} title={label}>
+        {children}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
@@ -83,11 +93,13 @@ export function TitleCell({
   renaming,
   testKey,
   handlers,
+  editable = true,
 }: {
   row: Row;
   renaming: boolean;
   testKey: string;
   handlers: RowHandlers;
+  editable?: boolean;
 }) {
   const t = useT();
   const [draft, setDraft] = useState(row.issue.title);
@@ -108,7 +120,7 @@ export function TitleCell({
         <span
           className="issue-row__title"
           data-testid={`issue-title-${testKey}`}
-          onDoubleClick={() => handlers.onStartRename(row)}
+          onDoubleClick={editable ? () => handlers.onStartRename(row) : undefined}
         >
           {row.issue.title}
         </span>
@@ -216,6 +228,60 @@ export function PickerBody({
   }
 }
 
+type Chip = { id: string; name: string; color: string };
+
+/** The label chips of a row: a button that opens the label picker, or plain chips when the issue is read-only. */
+export function LabelsCell({
+  editable,
+  label,
+  chips,
+  more,
+  onPick,
+}: {
+  editable: boolean;
+  label: string;
+  chips: Chip[];
+  more: number;
+  onPick: () => void;
+}) {
+  const t = useT();
+  const content = (
+    <>
+      {chips.slice(0, MAX_CHIPS).map((chip) => (
+        <span key={chip.id} className="label-chip">
+          <StateDot color={chip.color} />
+          {chip.name}
+        </span>
+      ))}
+      {more > 0 ? (
+        <span className="label-chip label-chip--more">
+          {t('issues.labels.more', { count: String(more) })}
+        </span>
+      ) : null}
+    </>
+  );
+  if (!editable) {
+    return (
+      <span className="issue-cell issue-cell--readonly issue-cell--labels" title={label}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="issue-cell issue-cell--labels"
+      aria-label={label}
+      onClick={(event) => {
+        event.stopPropagation();
+        onPick();
+      }}
+    >
+      {content}
+    </button>
+  );
+}
+
 export const IssueRow = memo(function IssueRow({
   row,
   data,
@@ -231,6 +297,7 @@ export const IssueRow = memo(function IssueRow({
   setElement,
   dragEnabled = false,
   reorderable = true,
+  editable = true,
 }: {
   row: Row;
   data: TeamData;
@@ -247,6 +314,8 @@ export const IssueRow = memo(function IssueRow({
   /** The row can be moved by dragging; `reorderable` is false while the list is not in manual order. */
   dragEnabled?: boolean;
   reorderable?: boolean;
+  /** The person may edit this issue (a guest edits only the ones they created); false shows every value as text. */
+  editable?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -266,7 +335,7 @@ export const IssueRow = memo(function IssueRow({
     state?.type !== 'canceled';
   const identifier = row.identifier || (row.pending ? `${teamKey}-…` : '');
   const close = () => handlers.onPicker(row, null);
-  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title);
+  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title, editable);
 
   return (
     <RadixPopover.Root open={picker !== null} onOpenChange={(open) => !open && close()}>
@@ -295,6 +364,7 @@ export const IssueRow = memo(function IssueRow({
           {dnd.handle({ active, reorderable })}
           {has('priority') ? (
             <Cell
+              editable={editable}
               label={t('picker.priority')}
               className="issue-cell--priority"
               onPick={() => handlers.onPicker(row, 'priority')}
@@ -312,6 +382,7 @@ export const IssueRow = memo(function IssueRow({
           ) : null}
           {has('state') ? (
             <Cell
+              editable={editable}
               label={state ? `${t('picker.state')}: ${state.name}` : t('picker.state')}
               className="issue-cell--state"
               onPick={() => handlers.onPicker(row, 'state')}
@@ -319,33 +390,26 @@ export const IssueRow = memo(function IssueRow({
               <StateDot color={state?.color ?? 'var(--fg-subtle)'} />
             </Cell>
           ) : null}
-          <TitleCell row={row} renaming={renaming} testKey={testKey} handlers={handlers} />
+          <TitleCell
+            row={row}
+            renaming={renaming}
+            testKey={testKey}
+            handlers={handlers}
+            editable={editable}
+          />
           <span className="issue-row__meta">
             {has('labels') ? (
-              <button
-                type="button"
-                className="issue-cell issue-cell--labels"
-                aria-label={t('picker.labels')}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handlers.onPicker(row, 'labels');
-                }}
-              >
-                {chips.slice(0, MAX_CHIPS).map((label) => (
-                  <span key={label.id} className="label-chip">
-                    <StateDot color={label.color} />
-                    {label.name}
-                  </span>
-                ))}
-                {chips.length > MAX_CHIPS ? (
-                  <span className="label-chip label-chip--more">
-                    {t('issues.labels.more', { count: String(chips.length - MAX_CHIPS) })}
-                  </span>
-                ) : null}
-              </button>
+              <LabelsCell
+                editable={editable}
+                label={t('picker.labels')}
+                chips={chips}
+                more={chips.length > MAX_CHIPS ? chips.length - MAX_CHIPS : 0}
+                onPick={() => handlers.onPicker(row, 'labels')}
+              />
             ) : null}
             {has('estimate') ? (
               <Cell
+                editable={editable}
                 label={t('picker.estimate')}
                 className="issue-cell--estimate"
                 onPick={() => handlers.onPicker(row, 'estimate')}
@@ -355,6 +419,7 @@ export const IssueRow = memo(function IssueRow({
             ) : null}
             {has('due') ? (
               <Cell
+                editable={editable}
                 label={t('issues.row.dueDate')}
                 className={overdue ? 'issue-cell--due issue-cell--overdue' : 'issue-cell--due'}
                 onPick={() => handlers.onPicker(row, 'due')}
@@ -369,6 +434,7 @@ export const IssueRow = memo(function IssueRow({
             ) : null}
             {has('assignee') ? (
               <Cell
+                editable={editable}
                 label={t('picker.assignee')}
                 className="issue-cell--assignee"
                 onPick={() => handlers.onPicker(row, 'assignee')}

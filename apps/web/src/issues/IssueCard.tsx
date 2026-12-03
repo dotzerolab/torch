@@ -6,8 +6,15 @@ import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { useRowDnd } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
-import { Cell, PickerBody, type RowHandlers, shortDay, TitleCell } from './IssueRow.tsx';
-import { PriorityIcon, StateDot } from './icons.tsx';
+import {
+  Cell,
+  LabelsCell,
+  PickerBody,
+  type RowHandlers,
+  shortDay,
+  TitleCell,
+} from './IssueRow.tsx';
+import { PriorityIcon } from './icons.tsx';
 import type { IssueRow as Row } from './model/engine.ts';
 import type { PickerKind } from './useListKeys.ts';
 
@@ -29,6 +36,7 @@ export const IssueCard = memo(function IssueCard({
   setElement,
   dragEnabled = false,
   reorderable = true,
+  editable = true,
 }: {
   row: Row;
   data: TeamData;
@@ -45,6 +53,8 @@ export const IssueCard = memo(function IssueCard({
   /** The card can be moved by dragging; `reorderable` is false while the board is not in manual order. */
   dragEnabled?: boolean;
   reorderable?: boolean;
+  /** The person may edit this issue (a guest edits only the ones they created); false shows every value as text. */
+  editable?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -64,7 +74,7 @@ export const IssueCard = memo(function IssueCard({
     state?.type !== 'canceled';
   const identifier = row.identifier || (row.pending ? `${teamKey}-…` : '');
   const close = () => handlers.onPicker(row, null);
-  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title);
+  const dnd = useRowDnd(row, dragEnabled, identifier || row.issue.title, editable);
 
   return (
     <RadixPopover.Root open={picker !== null} onOpenChange={(open) => !open && close()}>
@@ -102,6 +112,7 @@ export const IssueCard = memo(function IssueCard({
             ) : null}
             {has('priority') ? (
               <Cell
+                editable={editable}
                 label={t('picker.priority')}
                 className="issue-cell--priority"
                 onPick={() => handlers.onPicker(row, 'priority')}
@@ -110,33 +121,26 @@ export const IssueCard = memo(function IssueCard({
               </Cell>
             ) : null}
           </div>
-          <TitleCell row={row} renaming={renaming} testKey={testKey} handlers={handlers} />
+          <TitleCell
+            row={row}
+            renaming={renaming}
+            testKey={testKey}
+            handlers={handlers}
+            editable={editable}
+          />
           <div className="issue-card__meta">
             {has('labels') ? (
-              <button
-                type="button"
-                className="issue-cell issue-cell--labels"
-                aria-label={t('picker.labels')}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handlers.onPicker(row, 'labels');
-                }}
-              >
-                {chips.slice(0, MAX_CHIPS).map((label) => (
-                  <span key={label.id} className="label-chip">
-                    <StateDot color={label.color} />
-                    {label.name}
-                  </span>
-                ))}
-                {chips.length > MAX_CHIPS ? (
-                  <span className="label-chip label-chip--more">
-                    {t('issues.labels.more', { count: String(chips.length - MAX_CHIPS) })}
-                  </span>
-                ) : null}
-              </button>
+              <LabelsCell
+                editable={editable}
+                label={t('picker.labels')}
+                chips={chips}
+                more={chips.length > MAX_CHIPS ? chips.length - MAX_CHIPS : 0}
+                onPick={() => handlers.onPicker(row, 'labels')}
+              />
             ) : null}
             {has('due') ? (
               <Cell
+                editable={editable}
                 label={t('issues.row.dueDate')}
                 className={overdue ? 'issue-cell--due issue-cell--overdue' : 'issue-cell--due'}
                 onPick={() => handlers.onPicker(row, 'due')}
@@ -146,6 +150,7 @@ export const IssueCard = memo(function IssueCard({
             ) : null}
             {has('assignee') ? (
               <Cell
+                editable={editable}
                 label={t('picker.assignee')}
                 className="issue-cell--assignee"
                 onPick={() => handlers.onPicker(row, 'assignee')}

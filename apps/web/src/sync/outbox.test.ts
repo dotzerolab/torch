@@ -184,6 +184,67 @@ describe('outbox', () => {
     expect(box.pendingCount(WS)).toBe(0);
   });
 
+  it('a write answered 403 forbidden is dropped once, never retried', async () => {
+    let calls = 0;
+    const sleep = vi.fn(async () => {});
+    const box = createOutbox({
+      storage: memoryStorage(),
+      send: async () => {
+        calls += 1;
+        throw new ApiError(403, 'forbidden', 'Not allowed.');
+      },
+      sleep,
+    });
+    const heard: Array<{ kind: string; status: number; code: string }> = [];
+    box.subscribeDropped((_w, error) => {
+      heard.push({ kind: (error as WriteDropped).kind, status: error.status, code: error.code });
+    });
+
+    await expect(box.enqueueWrite(write(1))).rejects.toMatchObject({
+      kind: 'lost-access',
+      status: 403,
+      code: 'forbidden',
+    });
+    await flush();
+
+    expect(calls).toBe(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(heard).toEqual([{ kind: 'lost-access', status: 403, code: 'forbidden' }]);
+    expect(box.pendingCount(WS)).toBe(0);
+  });
+
+  it('three writes of a person made a guest are dropped one after the other and the queue ends empty', async () => {
+    const storage = memoryStorage();
+    let release: () => void = () => {};
+    const answer = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const box = createOutbox({
+      storage,
+      // The server answers only once all three writes wait in the queue.
+      send: async () => {
+        await answer;
+        throw new ApiError(403, 'forbidden', 'Not allowed.');
+      },
+      sleep: async () => {},
+    });
+    const counts: number[] = [];
+    box.subscribeDropped(() => counts.push(box.pendingCount(WS)));
+    const results = [1, 2, 3].map((n) => box.enqueueWrite(write(n)).catch((error) => error));
+    await flush();
+    expect(box.pendingCount(WS)).toBe(3);
+
+    release();
+    const errors = await Promise.all(results);
+    await flush();
+
+    // 2, 1, 0 left after each drop, in the order the writes were made.
+    expect(counts).toEqual([2, 1, 0]);
+    for (const error of errors) expect(error).toMatchObject({ kind: 'lost-access', status: 403 });
+    expect(box.pendingCount(WS)).toBe(0);
+    expect(storage.records.get(WS) ?? []).toEqual([]);
+  });
+
   it('tells subscribers about a dropped write, for as long as they listen', async () => {
     const box = createOutbox({
       storage: memoryStorage(),

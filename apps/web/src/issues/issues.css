@@ -262,6 +262,12 @@
 .issue-cell:hover {
   background: var(--bg-hover);
 }
+.issue-cell--readonly {
+  cursor: default;
+}
+.issue-cell--readonly:hover {
+  background: transparent;
+}
 .issue-cell--overdue {
   color: var(--danger);
 }
@@ -614,6 +620,10 @@
   border-bottom-color: var(--border-strong);
   outline: none;
 }
+.issue-panel__title--text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .issue-panel__properties {
   display: grid;
   gap: var(--space-1);
@@ -645,8 +655,12 @@
 .issue-panel__property:focus-visible {
   background: var(--bg-hover);
 }
-.issue-panel__property:disabled {
+.issue-panel__property:disabled,
+.issue-panel__property--readonly {
   cursor: default;
+}
+.issue-panel__property--readonly:hover {
+  background: transparent;
 }
 .issue-panel__property-name {
   flex: 0 0 6.5rem;

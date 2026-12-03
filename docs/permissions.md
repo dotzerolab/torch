@@ -7,12 +7,12 @@ decides with it on every request; the web app only uses it to hide what the serv
 
 ## Roles
 
-| Role   | Can do                                                                                                                                                                                  |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner  | Everything an admin can, plus granting and removing the admin and owner roles.                                                                                                          |
-| Admin  | Invite people, deactivate and reactivate members and guests, move people between member and guest, create and edit teams, and manage the people of the teams they can see.              |
-| Member | Work in every team they can see: read and edit its issues. Edit their own profile.                                                                                                      |
-| Guest  | Work only in the teams they belong to. See only the people who share a team with them.                                                                                                  |
+| Role   | Can do                                                                                                                                                                     |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything an admin can, plus granting and removing the admin and owner roles.                                                                                             |
+| Admin  | Invite people, deactivate and reactivate members and guests, move people between member and guest, create and edit teams, and manage the people of the teams they can see. |
+| Member | Work in every team they can see: read and edit its issues. Edit their own profile.                                                                                         |
+| Guest  | Work only in the teams they belong to: read every issue there, create issues and edit only the ones they created. See only the people who share a team with them.          |
 
 Everybody edits their own profile: name, handle, language and time zone. Nothing else about a person is a profile
 field.
@@ -27,52 +27,60 @@ Three rules hold for every role:
 
 ## What each role can do
 
-| Action                                                          | Owner | Admin | Member | Guest |
-| --------------------------------------------------------------- | :---: | :---: | :----: | :---: |
-| See and edit issues of the teams they can see                   |  yes  |  yes  |  yes   |  yes  |
-| Create issues; add or remove relations and links; subscribe     |  yes  |  yes  |  yes   |  yes  |
-| Comment, react and resolve threads on an issue they can see     |  yes  |  yes  |  yes   |  yes  |
-| Edit their own comment                                          |  yes  |  yes  |  yes   |  yes  |
-| Delete their own comment                                        |  yes  |  yes  |  yes   |  yes  |
-| Delete another person's comment                                 |  yes  |  yes  |   no   |  no   |
-| Attach files to an issue they can see, and read its files       |  yes  |  yes  |  yes   |  yes  |
-| Remove a file they uploaded                                     |  yes  |  yes  |  yes   |  yes  |
-| Remove a file somebody else uploaded                            |  yes  |  yes  |  yes   |  no   |
-| Read the documents of a team they can see                       |  yes  |  yes  |  yes   |  yes  |
-| Create, edit and archive the documents of a team they can see   |  yes  |  yes  |  yes   |  no   |
-| Add or remove another person as a subscriber                    |  yes  |  yes  |  yes   |  yes  |
-| Find an issue by its text: only in teams they can see           |  yes  |  yes  |  yes   |  yes  |
-| Mention a person (`@`) in a team they can see: see below        |  yes  |  yes  |  yes   |  yes  |
-| Keep a personal saved view in a team they can see               |  yes  |  yes  |  yes   |  yes  |
-| Share a saved view with the team                                |  yes  |  yes  |  yes   |  no   |
-| Start an issue from a template of a team they can see           |  yes  |  yes  |  yes   |  yes  |
-| Create, edit and delete the templates of a team they can see    |  yes  |  yes  |   no   |  no   |
-| Edit or delete the shared view of another person                |  yes  |  yes  |   no   |  no   |
-| Read the labels and workflow states of the teams they can see   |  yes  |  yes  |  yes   |  yes  |
-| Create, edit and archive labels of a team they can see          |  yes  |  yes  |  yes   |  no   |
-| Create, edit and archive labels of the workspace                |  yes  |  yes  |   no   |  no   |
-| Create, edit and archive workflow states of a team they can see |  yes  |  yes  |   no   |  no   |
-| Edit their own profile                                          |  yes  |  yes  |  yes   |  yes  |
-| See the list of people with their email addresses               |  yes  |  yes  |   no   |  no   |
-| Invite, resend and revoke invitations (member and guest roles)  |  yes  |  yes  |   no   |  no   |
-| Invite, resend and revoke invitations (admin and owner roles)   |  yes  |  no   |   no   |  no   |
-| Deactivate and reactivate members and guests                    |  yes  |  yes  |   no   |  no   |
-| Deactivate and reactivate admins and owners                     |  yes  |  no   |   no   |  no   |
-| Change a role between member and guest                          |  yes  |  yes  |   no   |  no   |
-| Grant or remove the admin and owner roles                       |  yes  |  no   |   no   |  no   |
-| Create teams                                                    |  yes  |  yes  |   no   |  no   |
-| Rename teams, make them public or private, manage their people  |  yes  |  yes  |   no   |  no   |
-| List the private teams of the workspace (name, key, head count) |  yes  |  yes  |   no   |  no   |
-| Add themselves to any team, a private one included              |  yes  |  yes  |   no   |  no   |
+| Action                                                                                           | Owner | Admin | Member | Guest |
+| ------------------------------------------------------------------------------------------------ | :---: | :---: | :----: | :---: |
+| See the issues of a team they can see                                                            |  yes  |  yes  |  yes   |  yes  |
+| Create an issue; follow or unfollow an issue themself                                            |  yes  |  yes  |  yes   |  yes  |
+| Edit, archive, relate or link any issue of a team they can see; add or remove another subscriber |  yes  |  yes  |  yes   |  no   |
+| The same on an issue they created themself                                                       |  yes  |  yes  |  yes   |  yes  |
+| Comment, react and resolve threads on an issue they can see                                      |  yes  |  yes  |  yes   |  yes  |
+| Edit their own comment                                                                           |  yes  |  yes  |  yes   |  yes  |
+| Delete their own comment                                                                         |  yes  |  yes  |  yes   |  yes  |
+| Delete another person's comment                                                                  |  yes  |  yes  |   no   |  no   |
+| Attach files to an issue they can see, and read its files                                        |  yes  |  yes  |  yes   |  yes  |
+| Remove a file they uploaded                                                                      |  yes  |  yes  |  yes   |  yes  |
+| Remove a file somebody else uploaded                                                             |  yes  |  yes  |  yes   |  no   |
+| Read the documents of a team they can see                                                        |  yes  |  yes  |  yes   |  yes  |
+| Create, edit and archive the documents of a team they can see                                    |  yes  |  yes  |  yes   |  no   |
+| Find an issue by its text: only in teams they can see                                            |  yes  |  yes  |  yes   |  yes  |
+| Mention a person (`@`) in a team they can see: see below                                         |  yes  |  yes  |  yes   |  yes  |
+| Keep a personal saved view in a team they can see                                                |  yes  |  yes  |  yes   |  yes  |
+| Share a saved view with the team                                                                 |  yes  |  yes  |  yes   |  no   |
+| Start an issue from a template of a team they can see                                            |  yes  |  yes  |  yes   |  yes  |
+| Create, edit and delete the templates of a team they can see                                     |  yes  |  yes  |   no   |  no   |
+| Edit or delete the shared view of another person                                                 |  yes  |  yes  |   no   |  no   |
+| Read the labels and workflow states of the teams they can see                                    |  yes  |  yes  |  yes   |  yes  |
+| Create, edit and archive labels of a team they can see                                           |  yes  |  yes  |  yes   |  no   |
+| Create, edit and archive labels of the workspace                                                 |  yes  |  yes  |   no   |  no   |
+| Create, edit and archive workflow states of a team they can see                                  |  yes  |  yes  |   no   |  no   |
+| Edit their own profile                                                                           |  yes  |  yes  |  yes   |  yes  |
+| See the list of people with their email addresses                                                |  yes  |  yes  |   no   |  no   |
+| Invite, resend and revoke invitations (member and guest roles)                                   |  yes  |  yes  |   no   |  no   |
+| Invite, resend and revoke invitations (admin and owner roles)                                    |  yes  |  no   |   no   |  no   |
+| Deactivate and reactivate members and guests                                                     |  yes  |  yes  |   no   |  no   |
+| Deactivate and reactivate admins and owners                                                      |  yes  |  no   |   no   |  no   |
+| Change a role between member and guest                                                           |  yes  |  yes  |   no   |  no   |
+| Grant or remove the admin and owner roles                                                        |  yes  |  no   |   no   |  no   |
+| Create teams                                                                                     |  yes  |  yes  |   no   |  no   |
+| Rename teams, make them public or private, manage their people                                   |  yes  |  yes  |   no   |  no   |
+| List the private teams of the workspace (name, key, head count)                                  |  yes  |  yes  |   no   |  no   |
+| Add themselves to any team, a private one included                                               |  yes  |  yes  |   no   |  no   |
 
 "Teams they can see" is explained next; managing a team (rename, privacy, people) needs a team the admin or owner can
 see, with one exception: joining it themselves.
 
 Issue rules in short, all inside the teams a person can see (a team they cannot see answers 404, never 403):
 
-- Anybody who can see a team creates and edits its issues, archives and unarchives them, and manages their relations,
-  links and subscribers. Everybody manages their own subscription; adding or removing someone else needs the right to
-  edit the issue, and the person added must be able to open it. An archived issue is read-only until unarchived.
+- Anybody who can see a team creates issues in it and reads all of them. An owner, admin or member also edits every
+  issue, archives and unarchives it, and manages its relations, links and subscribers. **A guest edits only the issues
+  they created; every other issue of their team they read and comment on.** Everybody manages their own subscription;
+  adding or removing someone else needs the right to edit the issue, and the person added must be able to open it. An
+  archived issue is read-only until unarchived.
+- The rule judges the issue a request is made on. A guest may relate an issue they created to any issue they can see,
+  and may create a sub-issue under an issue they did not create (the parent only gains a child); they cannot add or
+  remove a relation, a link or a sub-issue from the page of an issue they did not create. The creator of an issue never
+  changes, so a person made a guest keeps editing the issues they created, and an issue that is only assigned to a
+  guest stays read-only for them.
 - A relation or a sub-issue parent may point at an issue of another team only if the person can see that team. The
   relations a team syncs hold ids, never the title or number of an issue in a team the person cannot see, and not the
   team ids of either end. The related id of an issue in a hidden team is still visible, as an id alone.
@@ -119,7 +127,8 @@ Issue rules in short, all inside the teams a person can see (a team they cannot 
   while it has nobody in it.
 - The person who creates a team is its first member. A new team starts with six workflow states. A team key (such as
   `ENG`) is part of every issue identifier and never changes.
-- Anyone who can see a team can edit its issues.
+- A guest edits only the issues they created; every other issue of their team they read and comment on. Everybody else
+  who sees a team edits all of its issues.
 
 ## Guests
 
@@ -129,6 +138,9 @@ A guest is an outside person (a client, a contractor) who works in one or two te
 - They see themselves and the people who share a team with them, nobody else.
 - They never see email addresses.
 - A guest invitation must name at least one team, because a guest without a team could see nothing.
+- They create issues in their teams and edit only the issues they created (the creator never changes); every other
+  issue of their team they read and comment on. They also react, attach files, follow an issue themself and keep
+  personal saved views on every issue they can see. A write to an issue they did not create answers 403 `forbidden`.
 
 ## Who sees email addresses
 

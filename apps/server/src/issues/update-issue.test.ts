@@ -16,6 +16,7 @@ import {
   TEST_MEMBER_HEADER,
   TEST_ORIGIN,
 } from '../test/header-actor-resolver.ts';
+import { makeIssue } from '../test/issue-helpers.ts';
 import { updateIssue } from './update-issue.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -155,6 +156,46 @@ describe.skipIf(!databaseUrl)('PATCH /api/w/:workspaceId/issues/:issueId', () =>
       );
       expect(cleared.status).toBe(200);
       expect((await row(db, target.id)).assigneeId).toBeNull();
+    });
+  });
+
+  it('guest: an issue a member created -> 403 forbidden and untouched; an issue they created -> 200; creatorId -> 400', async () => {
+    await withTempDatabase(async (db) => {
+      const f = await createWorkspaceFixture(db.orm);
+      const theirs = f.issues.eng[0];
+      if (!theirs) throw new Error('fixture has no issue');
+      const mine = await makeIssue(db, f, f.teams.eng.id, 'Guest issue', {}, 'guest');
+      const app = buildApp(db);
+      const before = await row(db, theirs.id);
+
+      const refused = await patch(
+        app,
+        f.workspaceId,
+        theirs.id,
+        { title: 'x' },
+        f.members.guest.id,
+      );
+      const allowed = await patch(
+        app,
+        f.workspaceId,
+        mine.id,
+        { title: 'Changed' },
+        f.members.guest.id,
+      );
+      const grab = await patch(
+        app,
+        f.workspaceId,
+        theirs.id,
+        { creatorId: f.members.guest.id },
+        f.members.guest.id,
+      );
+
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ error: 'forbidden' });
+      expect(allowed.status).toBe(200);
+      expect((await row(db, mine.id)).title).toBe('Changed');
+      expect(grab.status).toBe(400);
+      expect(await row(db, theirs.id)).toEqual(before);
     });
   });
 

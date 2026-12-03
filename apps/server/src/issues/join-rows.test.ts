@@ -50,6 +50,8 @@ describe.skipIf(!databaseUrl)('issue relations, subscribers and links', () => {
       guest: await actorOf(db, f, 'guest'),
       a: await makeIssue(db, f, t.team.id, 'First'),
       b: await makeIssue(db, f, t.team.id, 'Second'),
+      // Created by the guest: a guest edits only the issues they created, so their tests work on this one.
+      mine: await makeIssue(db, f, t.team.id, 'Guest issue', {}, 'guest'),
     };
   }
 
@@ -167,13 +169,13 @@ describe.skipIf(!databaseUrl)('issue relations, subscribers and links', () => {
       const hidden = w.f.issues.ops[0];
       if (!hidden) throw new Error('no OPS issue');
       // The guest is in neither the private team nor allowed to see it.
-      const refused = await addRelation(w.db.orm, w.guest, w.a.id, {
+      const refused = await addRelation(w.db.orm, w.guest, w.mine.id, {
         relatedIssueId: hidden.id,
         type: 'related',
       });
       expect(refused).toMatchObject({ ok: false, status: 404 });
       const rows = await w.db.orm.select().from(issueRelation);
-      expect(rows.filter((row) => row.issueId === w.a.id)).toHaveLength(0);
+      expect(rows.filter((row) => row.issueId === w.mine.id)).toHaveLength(0);
     });
 
     it('a hidden end is an id only: no identifier, no title', async () => {
@@ -316,7 +318,7 @@ describe.skipIf(!databaseUrl)('issue relations, subscribers and links', () => {
     it('a guest cannot subscribe a member they share no team with', async () => {
       const w = await world('SBG');
       const outsider = await actorOf(w.db, w.f, 'outsider');
-      const refused = await addSubscriber(w.db.orm, w.guest, w.a.id, outsider.memberId);
+      const refused = await addSubscriber(w.db.orm, w.guest, w.mine.id, outsider.memberId);
       expect(refused).toMatchObject({
         ok: false,
         status: 422,
@@ -324,8 +326,8 @@ describe.skipIf(!databaseUrl)('issue relations, subscribers and links', () => {
         details: { field: 'memberId' },
       });
       // A co-member is fine, and the guest can follow the issue themself.
-      expect((await addSubscriber(w.db.orm, w.guest, w.a.id, w.member.memberId)).ok).toBe(true);
-      expect((await addSubscriber(w.db.orm, w.guest, w.a.id, w.guest.memberId)).ok).toBe(true);
+      expect((await addSubscriber(w.db.orm, w.guest, w.mine.id, w.member.memberId)).ok).toBe(true);
+      expect((await addSubscriber(w.db.orm, w.guest, w.mine.id, w.guest.memberId)).ok).toBe(true);
     });
 
     it('a subscription on an unseen issue is 404 and on an archived issue 409', async () => {

@@ -71,10 +71,17 @@ const shell = {
   team,
 } as never;
 
-function wrap(children: React.ReactNode) {
+const guestShell = {
+  workspace: { id: 'w', memberId: 'me', role: 'guest' },
+  teams: [team],
+  teamsReady: true,
+  team,
+} as never;
+
+function wrap(children: React.ReactNode, value: unknown = shell) {
   return (
     <LocaleProvider locale="en">
-      <ShellContext.Provider value={shell}>
+      <ShellContext.Provider value={value as never}>
         <ToastProvider>{children}</ToastProvider>
       </ShellContext.Provider>
     </LocaleProvider>
@@ -287,6 +294,155 @@ describe('IssuePanel', () => {
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(screen.getByText('This issue is no longer available.')).toBeInTheDocument();
+  });
+});
+
+describe('IssuePanel for a guest, who edits only the issues they created', () => {
+  const asGuest = (variant: 'peek' | 'page' = 'peek') =>
+    wrap(
+      <IssuePanel
+        workspaceId="w"
+        team={team}
+        identifier="ENG-3"
+        variant={variant}
+        onClose={() => {}}
+      />,
+      guestShell,
+    );
+  const somebodyElses = () => {
+    hub.rows = [makeRow(3, { creator_id: 'a-member' }), makeRow(4, { creator_id: 'me' })];
+    hub.detail = {
+      ...hub.detail,
+      relations: [
+        {
+          id: 'r1',
+          workspace_id: 'w',
+          issue_id: 'i3',
+          related_issue_id: 'i4',
+          type: 'related',
+          created_by: 'a-member',
+          created_at: '2026-11-01T00:00:00Z',
+        },
+      ],
+      links: [
+        {
+          id: 'l1',
+          workspace_id: 'w',
+          team_id: 't',
+          issue_id: 'i3',
+          url: 'https://example.test/spec',
+          title: 'Spec',
+          created_by: 'a-member',
+          created_at: '2026-11-01T00:00:00Z',
+        },
+      ],
+    };
+  };
+
+  it("the panel of somebody else's issue shows the title and the description as text, with no editor, picker, archive, relation or link control", async () => {
+    somebodyElses();
+    const user = userEvent.setup();
+    render(asGuest());
+
+    // Title and description are text.
+    expect(screen.queryByRole('textbox', { name: /Title of ENG-3/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Issue 3')).toBeInTheDocument();
+    expect(screen.getByTestId('issue-description')).toHaveTextContent('Hello');
+    await user.click(screen.getByTestId('issue-description'));
+    expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    // The properties are text: nothing to press.
+    for (const name of [/State/, /Priority/, /Assignee/, /Labels/, /Due date/, /Estimate/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByText('Priority')).toBeInTheDocument();
+    // Archive is not in the menu.
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Copy link/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    // The relation and the link are listed, with nothing to add or remove.
+    expect(screen.getByTestId('relation-related')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Spec' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Relation type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'URL' })).not.toBeInTheDocument();
+    // What a guest may still do: comment and attach (their panels get no read-only mark), follow, add a sub-issue.
+    const thread = JSON.parse(screen.getByTestId('comment-thread').dataset.props ?? '{}');
+    expect(thread.readOnly).toBe(false);
+    const files = JSON.parse(screen.getByTestId('attachment-list').dataset.props ?? '{}');
+    expect(files.readOnly).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add sub-issue' })).toBeInTheDocument();
+  });
+
+  it("the panel of the guest's own issue has the editor, the pickers, archive, relations and links", async () => {
+    somebodyElses();
+    hub.rows = [makeRow(3, { creator_id: 'me' }), makeRow(4, { creator_id: 'me' })];
+    const user = userEvent.setup();
+    render(asGuest());
+
+    expect(screen.getByRole('textbox', { name: /Title of ENG-3/ })).toHaveValue('Issue 3');
+    for (const name of [/State/, /Priority/, /Assignee/, /Labels/, /Due date/, /Estimate/]) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    await user.click(screen.getByTestId('issue-description'));
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('combobox', { name: 'Relation type' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Remove/ }).length).toBeGreaterThan(0);
+  });
+
+  it("a guest can follow an issue themself and cannot add another subscriber to somebody else's", async () => {
+    somebodyElses();
+    const user = userEvent.setup();
+    render(asGuest());
+
+    await user.click(screen.getByRole('button', { name: 'Subscribe' }));
+    expect(mocks.setSubscribed).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'i3' }),
+      'me',
+      true,
+    );
+    expect(screen.queryByRole('combobox', { name: 'Add a follower' })).not.toBeInTheDocument();
+  });
+
+  it('a guest adds another follower to an issue they created', () => {
+    hub.rows = [makeRow(3, { creator_id: 'me' })];
+    render(asGuest());
+
+    expect(screen.getByRole('combobox', { name: 'Add a follower' })).toBeInTheDocument();
+  });
+
+  it('an archived issue of somebody else has no Unarchive button for a guest', () => {
+    hub.rows = [makeRow(3, { creator_id: 'a-member', archived_at: '2026-11-01T00:00:00Z' })];
+    render(asGuest());
+
+    expect(screen.getByText('This issue is archived and read-only.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unarchive' })).not.toBeInTheDocument();
+  });
+
+  it('a member keeps every control on an issue somebody else created', async () => {
+    hub.rows = [makeRow(3, { creator_id: 'a-member' })];
+    const user = userEvent.setup();
+    render(
+      wrap(
+        <IssuePanel
+          workspaceId="w"
+          team={team}
+          identifier="ENG-3"
+          variant="peek"
+          onClose={() => {}}
+        />,
+      ),
+    );
+
+    expect(screen.getByRole('textbox', { name: /Title of ENG-3/ })).toHaveValue('Issue 3');
+    expect(screen.getByRole('button', { name: /Priority/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
   });
 });
 

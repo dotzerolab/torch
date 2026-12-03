@@ -178,7 +178,7 @@ do not know. Answers are never cached (`Cache-Control: no-store`).
 | 400    | `invalid_state`                               | The state is not a usable state of the issue's team (another team, or archived). |
 | 400    | `invalid_assignee`                            | The assignee must be an active member who can see the issue.               |
 | 401    | `unauthenticated`                             | Not signed in.                                                             |
-| 403    | `forbidden`                                   | Allowed to see it, not to change it.                                       |
+| 403    | `forbidden`                                   | Allowed to see it, not to change it: a guest writing to an issue they did not create. |
 | 404    | `not_found`                                   | Missing, in another workspace, or invisible to the caller: all look alike. |
 | 409    | `issue_archived`                              | The issue is archived: unarchive it first.                                 |
 | 409    | `relation_exists`                             | These two issues already have this relation.                               |
@@ -191,6 +191,8 @@ do not know. Answers are never cached (`Cache-Control: no-store`).
 | 422    | `idempotency_key_reused`                      | The key was used before with a different body.                             |
 | 422    | `workflow_state_required`                     | The team would be left without a needed state.                             |
 | 422    | `move_target_required`                        | The state has issues: say where they move.                                 |
+
+A guest edits only the issues they created: an update, an archive or unarchive, a relation or a link added or removed, or another person added or removed as a subscriber, on an issue they did not create, answers 403 `forbidden` and changes nothing. Following oneself, comments, files and creating issues are open to a guest on every issue they can see.
 
 A refusal never confirms that something exists. A relation or a parent that points at an issue of a team the caller
 cannot see is refused like one that does not exist, and a read never returns the title or number of such an issue.

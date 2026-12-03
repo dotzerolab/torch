@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useToast } from '../design/components/Toast.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
-import { mutationErrorMessage } from '../errors.ts';
+import { issueEditPath, mutationErrorMessage } from '../errors.ts';
 import { createDialog } from '../issues/create-store.ts';
 import { outbox } from '../sync/outbox.ts';
 
@@ -41,8 +41,11 @@ export function useOutboxEvents(workspaceId: string): void {
         // A write dropped because the team was lost is always told: the screen of that team leaves with the team, and
         // its own message with it.
         if (handled && error.kind !== 'lost-access') return;
+        const subject = issueEditPath(write.path) ? 'issue' : undefined;
         show({
-          message: t('shell.writeDropped', { message: mutationErrorMessage(locale, error) }),
+          message: t('shell.writeDropped', {
+            message: mutationErrorMessage(locale, error, subject),
+          }),
           tone: 'error',
         });
       }),

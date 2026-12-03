@@ -6,10 +6,11 @@ import {
   issueLink,
   issueRelation,
   issueSubscriber,
+  member as memberTable,
   teamMember,
 } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, freshTeam, makeIssue, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -18,17 +19,6 @@ import { addLink, removeLink } from './links.ts';
 import { addRelation, removeRelation } from './relations.ts';
 import { addSubscriber, removeSubscriber } from './subscribers.ts';
 import { updateIssue } from './update-issue.ts';
-
-// `canEditIssues` is true for everybody who sees the team today; a test turns it off to stand for a role that reads only.
-const editing = vi.hoisted(() => ({ denied: false }));
-vi.mock('@torch/shared/permissions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@torch/shared/permissions')>();
-  return {
-    ...actual,
-    canEditIssues: (...args: Parameters<typeof actual.canEditIssues>) =>
-      !editing.denied && actual.canEditIssues(...args),
-  };
-});
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -218,8 +208,10 @@ describe.skipIf(!databaseUrl)('idempotent edits and deletes', () => {
     });
 
     it('a replay by somebody who can no longer see the issue is 404, not the stored answer', async () => {
-      const { db, f, t, first, as } = await world();
+      const { db, f, t, as } = await world();
       const actor = await as('guest');
+      // An issue the guest created themself: a guest edits no other.
+      const first = await makeIssue(db, f, t.team.id, 'Guest issue', {}, 'guest');
       got(
         await updateIssue(db.orm, actor, first.id, { priority: 3 }, { idempotencyKey: 'patch-6' }),
       );
@@ -239,26 +231,45 @@ describe.skipIf(!databaseUrl)('idempotent edits and deletes', () => {
     });
 
     it('a replay by somebody who still sees the issue but can no longer edit it is 403, not the stored answer', async () => {
-      const { db, first, as } = await world();
+      const { db, f, first, as } = await world();
       const actor = await as('member');
       got(
         await updateIssue(db.orm, actor, first.id, { priority: 3 }, { idempotencyKey: 'patch-7' }),
       );
-      // Today anybody who sees a team edits its issues; this stands for the day a read-only role exists.
-      editing.denied = true;
-      try {
-        const replay = await updateIssue(
-          db.orm,
-          actor,
-          first.id,
-          { priority: 3 },
-          { idempotencyKey: 'patch-7' },
-        );
+      // The member is made a guest; the issue was created by the owner, so the guest may read it and no longer edit it.
+      await db.orm
+        .update(memberTable)
+        .set({ role: 'guest' })
+        .where(and(eq(memberTable.workspaceId, f.workspaceId), eq(memberTable.id, actor.memberId)));
 
-        expect(refused(replay).status).toBe(403);
-      } finally {
-        editing.denied = false;
-      }
+      const replay = await updateIssue(
+        db.orm,
+        actor,
+        first.id,
+        { priority: 3 },
+        { idempotencyKey: 'patch-7' },
+      );
+
+      expect(refused(replay).status).toBe(403);
+    });
+
+    it('a replay of an edit of an issue the person created themself is still the stored answer after they became a guest', async () => {
+      const { db, f, t, as } = await world();
+      const actor = await as('member');
+      const mine = await makeIssue(db, f, t.team.id, 'Mine', {}, 'member');
+      const stored = got(
+        await updateIssue(db.orm, actor, mine.id, { priority: 2 }, { idempotencyKey: 'patch-8' }),
+      );
+      await db.orm
+        .update(memberTable)
+        .set({ role: 'guest' })
+        .where(and(eq(memberTable.workspaceId, f.workspaceId), eq(memberTable.id, actor.memberId)));
+
+      const replay = got(
+        await updateIssue(db.orm, actor, mine.id, { priority: 2 }, { idempotencyKey: 'patch-8' }),
+      );
+
+      expect(replay.txid).toBe(stored.txid);
     });
 
     it('two requests with the same key at once make one change', async () => {

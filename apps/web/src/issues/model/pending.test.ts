@@ -143,6 +143,14 @@ describe('pendingCreates', () => {
     }
   });
 
+  it('a queued create carries the creator of the signed-in person', () => {
+    // The screens decide "may this person edit this issue" from `creator_id`: a guest edits the issues they made, also
+    // the ones that wait in the queue.
+    const rows = pendingCreates([create('One', 'k1')], TEAM, { ...context, meId: 'guest-member' });
+
+    expect(rows.map((row) => row.issue.creator_id)).toEqual(['guest-member']);
+  });
+
   it('takes state, priority, assignee, labels, estimate, due date and parent from the draft', () => {
     const [row] = pendingCreates(
       [

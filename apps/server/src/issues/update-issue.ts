@@ -11,7 +11,7 @@ import {
   workflowState,
 } from '@torch/shared/db/schema';
 import { type IssueUpdateInput, issueUpdateInput } from '@torch/shared/mutations/issue';
-import { canEditIssues, canSeeTeam, type TeamAccess } from '@torch/shared/permissions';
+import { canEditIssue, canSeeTeam, type TeamAccess } from '@torch/shared/permissions';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { recordIssueChange } from '../activity/record.ts';
 import type { Orm, Tx } from '../db.ts';
@@ -100,7 +100,7 @@ export async function lockEditableIssue(
     .where(and(eq(team.workspaceId, actor.workspaceId), eq(team.id, row.teamId)));
   if (!access || !canSeeTeam(actor, access))
     return { ok: false, refusal: refuse('not_found', 404) };
-  if (need === 'edit' && !canEditIssues(actor, access)) {
+  if (need === 'edit' && !canEditIssue(actor, access, { creatorId: row.creatorId })) {
     return { ok: false, refusal: refuse('forbidden', 403) };
   }
   return { ok: true, row, access, actor };

@@ -70,6 +70,25 @@ afterEach(() => {
   paletteStore.close();
 });
 
+describe('AppShell for a guest', () => {
+  it('offers Create issue in the header: a guest creates issues', async () => {
+    window.history.replaceState({}, '', '/teams/ENG');
+    render(
+      <AppShell
+        brand={brand}
+        workspaces={[{ id: 'w1', name: 'Demo', slug: 'demo', memberId: 'g1', role: 'guest' }]}
+        locale="en"
+      >
+        <p>Page content</p>
+      </AppShell>,
+    );
+
+    const create = await screen.findByTestId('create-issue');
+    expect(create).toHaveTextContent('Create issue');
+    expect(create).toBeEnabled();
+  });
+});
+
 describe('AppShell on a desktop', () => {
   it('shows the brand logo with the product name as its alt text', () => {
     renderShell();

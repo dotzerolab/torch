@@ -81,7 +81,10 @@ describe('SaveViewDialog', () => {
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Shared one');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You are not allowed to make this change.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('issues you created');
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Shared one');
   });

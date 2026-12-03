@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_DISPLAY, type SavedViewDto } from '@torch/shared/views';
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { SavedViewBar } from './SavedViewBar.tsx';
 
@@ -106,5 +107,17 @@ describe('SavedViewBar', () => {
     setup({ canEdit: false, canDelete: false });
 
     expect(screen.queryByRole('button', { name: 'Delete view' })).not.toBeInTheDocument();
+  });
+
+  it('a refused save of a view says the person is not allowed, not a rule about issues', async () => {
+    const onSave = vi.fn().mockRejectedValue(new ApiError(403, 'forbidden', 'No.'));
+    const { user } = setup({ modified: true, onSave });
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You are not allowed to make this change.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('issues you created');
   });
 });

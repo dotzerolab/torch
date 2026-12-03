@@ -6,7 +6,12 @@ import { ADMIN_ERROR_CODES } from '@torch/shared/mutations/admin';
 import { describe, expect, it } from 'vitest';
 import { ISSUE_ERROR_CODES } from '../../server/src/issues/errors.ts';
 import { ApiError } from './api.ts';
-import { adminErrorMessage, adminFailureMessage, mutationErrorMessage } from './errors.ts';
+import {
+  adminErrorMessage,
+  adminFailureMessage,
+  issueEditPath,
+  mutationErrorMessage,
+} from './errors.ts';
 
 const CODES = [
   'unauthenticated',
@@ -34,6 +39,33 @@ describe('mutationErrorMessage', () => {
     expect(en).not.toMatch(/^mutation\.error\./);
   });
 
+  it('a 403 says the person is not allowed, and names no issue rule for a write that is not an issue edit', () => {
+    const error = new ApiError(403, 'forbidden', 'developer text');
+
+    expect(mutationErrorMessage('en', error)).toBe('You are not allowed to make this change.');
+    expect(mutationErrorMessage('it', error)).toBe('Non hai il permesso di fare questa modifica.');
+  });
+
+  it('a 403 on an issue edit says a guest edits only the issues they created', () => {
+    const error = new ApiError(403, 'forbidden', 'developer text');
+
+    expect(mutationErrorMessage('en', error, 'issue')).toBe(
+      'You can edit only the issues you created.',
+    );
+    expect(mutationErrorMessage('it', error, 'issue')).toBe(
+      'Puoi modificare solo le issue che hai creato.',
+    );
+  });
+
+  it('the issue text is only for a 403: every other code reads the same with or without the subject', () => {
+    for (const code of CODES.filter((c) => c !== 'forbidden')) {
+      const error = new ApiError(400, code, 'developer text');
+
+      expect(mutationErrorMessage('en', error, 'issue')).toBe(mutationErrorMessage('en', error));
+      expect(mutationErrorMessage('it', error, 'issue')).toBe(mutationErrorMessage('it', error));
+    }
+  });
+
   it('says the server could not be reached when there was no answer', () => {
     expect(mutationErrorMessage('en', new ApiError(0, 'network', 'x'))).toBe(
       'Could not reach the server. Your change was not saved.',
@@ -48,6 +80,34 @@ describe('mutationErrorMessage', () => {
 
   it('shows a generic text for anything that is not an API error', () => {
     expect(mutationErrorMessage('en', new Error('boom'))).toBe('The change could not be saved.');
+  });
+});
+
+describe('issueEditPath', () => {
+  it.each([
+    '/api/w/w1/issues/i1',
+    '/api/w/w1/issues/i1/archive',
+    '/api/w/w1/issues/i1/unarchive',
+    '/api/w/w1/issues/i1/relations',
+    '/api/w/w1/issues/i1/relations/r1',
+    '/api/w/w1/issues/i1/links',
+    '/api/w/w1/issues/i1/links/l1',
+    '/api/w/w1/issues/i1/subscribers/m1',
+  ])('%s is an issue edit', (path) => {
+    expect(issueEditPath(path)).toBe(true);
+  });
+
+  it.each([
+    undefined,
+    '/api/w/w1/issues',
+    '/api/w/w1/issues/i1/comments',
+    '/api/w/w1/issues/i1/attachments',
+    '/api/w/w1/comments/c1',
+    '/api/w/w1/documents/d1',
+    '/api/w/w1/views/v1',
+    '/api/w/w1/teams/t1/templates',
+  ])('%s is not', (path) => {
+    expect(issueEditPath(path)).toBe(false);
   });
 });
 

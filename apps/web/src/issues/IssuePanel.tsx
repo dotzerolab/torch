@@ -33,6 +33,7 @@ import {
 import { Relations } from './Relations.tsx';
 import { SubIssues } from './SubIssues.tsx';
 import { Subscribers } from './Subscribers.tsx';
+import { useCanEditIssue } from './useCanEditIssue.ts';
 import { useIssue } from './useIssue.ts';
 import { useIssueDetail } from './useIssueDetail.ts';
 
@@ -72,7 +73,7 @@ function Loaded({
   const today = useMemo(() => localDay(), []);
   const [error, setError] = useState<string | null>(null);
   const fail = useCallback(
-    (failure: unknown) => setError(mutationErrorMessage(locale, failure)),
+    (failure: unknown) => setError(mutationErrorMessage(locale, failure, 'issue')),
     [locale],
   );
 
@@ -99,7 +100,10 @@ function Loaded({
   };
 
   const archived = row.issue.archived_at !== null;
-  const readOnly = archived || row.pending;
+  // A guest edits only the issues they created; on the others they read, comment, attach, follow and add sub-issues.
+  const editable = useCanEditIssue()(row.issue);
+  const waiting = archived || row.pending;
+  const readOnly = waiting || !editable;
   const relations = useMemo(
     () => relationsOf(detail.relations, row.id),
     [detail.relations, row.id],
@@ -129,7 +133,7 @@ function Loaded({
         done={progress.done}
         data={data}
         onAdd={
-          readOnly
+          waiting
             ? undefined
             : () =>
                 createDialog.open({ teamId: row.issue.team_id, parentId: row.id }, row.identifier)
@@ -154,7 +158,8 @@ function Loaded({
         members={data.members}
         membersById={data.membersById}
         meId={meId}
-        readOnly={readOnly}
+        readOnly={waiting}
+        othersLocked={!editable}
         onAdd={(memberId) => run(setSubscribed(row.issue, memberId, true))}
         onRemoveSelf={() => run(setSubscribed(row.issue, meId, false))}
       />
@@ -172,6 +177,7 @@ function Loaded({
 
   return (
     <IssuePanelView
+      editable={editable}
       sections={sections}
       row={row}
       data={data}
