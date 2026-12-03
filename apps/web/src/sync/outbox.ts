@@ -6,8 +6,9 @@
 // what happens next:
 //   2xx          done; the caller waits for its txid to come back through the shape.
 //   no answer / 5xx / 429   keep it, keep the order, try again later (the shape client's own timings).
-//   403 / 404    the person lost access to what the write touches (a team they were removed from): dropped with a
-//                message, never sent again.
+//   403 / 404    the person lost access to what the write touches (a team they were removed from), or the right to
+//                change it (made a guest, who edits only the issues they created): dropped with a message, never
+//                sent again.
 //   other 4xx    the server refuses the change: dropped, the caller rolls the optimistic change back and shows why.
 import type { IssueCreateInput } from '@torch/shared/mutations/issue';
 import { ApiError, apiFetch } from '../api.ts';
