@@ -63,6 +63,7 @@ async function setup({
     name: 'Mia',
     handle: 'mia',
     role: 'member',
+    kind: 'person',
     locale: 'en',
     deactivated_at: null,
     created_at: '2026-11-01T10:00:00Z',

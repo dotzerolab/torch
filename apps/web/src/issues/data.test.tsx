@@ -72,12 +72,17 @@ const label = (id: string, extra: Partial<SyncedLabel> = {}): SyncedLabel => ({
   created_at: '2025-01-01T00:00:00Z',
   ...extra,
 });
-const member = (id: string, deactivated = false): SyncedMember => ({
+const member = (
+  id: string,
+  deactivated = false,
+  kind: SyncedMember['kind'] = 'person',
+): SyncedMember => ({
   id,
   workspace_id: WS,
   name: id,
   handle: id,
-  role: 'member',
+  role: kind === 'service' ? 'guest' : 'member',
+  kind,
   locale: 'en',
   deactivated_at: deactivated ? '2026-01-01T00:00:00Z' : null,
   created_at: '2025-01-01T00:00:00Z',
@@ -116,6 +121,7 @@ function Probe() {
         ready: data.ready,
         archivedLabelKnown: data.labelsById.has('old'),
         deactivatedKnown: data.membersById.has('gone'),
+        serviceKnown: data.membersById.get('svc')?.name ?? null,
       })}
     </p>
   );
@@ -164,7 +170,10 @@ beforeEach(() => {
     (r) => r.id,
   ) as never;
   store.workspaceLabels = local([label('ws', { team_id: null })], (r) => r.id) as never;
-  store.members = local([member('m1'), member('gone', true)], (r) => r.id) as never;
+  store.members = local(
+    [member('m1'), member('gone', true), member('svc', false, 'service')],
+    (r) => r.id,
+  ) as never;
   store.issues = local([issue('i1', 1), issue('i2', 2)], (r) => r.id) as never;
   store.issueLabels = local(
     [{ workspace_id: WS, team_id: 't1', issue_id: 'i1', label_id: 'c1' }] as SyncedIssueLabel[],
@@ -187,6 +196,14 @@ describe('useTeamData', () => {
     // They stay known by id, so a chip or a name of what was archived or deactivated can still be drawn.
     expect(data.archivedLabelKnown).toBe(true);
     expect(data.deactivatedKnown).toBe(true);
+  });
+
+  it('leaves a service account out of the people pickers but still names it, so what it created shows who made it', async () => {
+    render(<Probe />);
+    await act(async () => {});
+    const data = read('data');
+    expect(data.members).not.toContain('svc');
+    expect(data.serviceKnown).toBe('svc');
   });
 });
 

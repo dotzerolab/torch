@@ -33,6 +33,7 @@ export const MEMBERS: SyncedMember[] = [
   name: name as string,
   handle: (name as string).toLowerCase().replace(' ', '.'),
   role: 'member' as const,
+  kind: 'person' as const,
   locale: 'en' as const,
   deactivated_at: deactivated as string | null,
   created_at: '2026-01-01T00:00:00Z',

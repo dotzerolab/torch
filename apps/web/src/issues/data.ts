@@ -11,6 +11,7 @@ import type {
   SyncedTeam,
   SyncedWorkflowState,
 } from '../sync/collections.ts';
+import { isPerson } from '../sync/members.ts';
 import { type OutboxWrite, outbox } from '../sync/outbox.ts';
 import { useShape } from '../sync/shapes.ts';
 import { useIssuesFeed, useSnapshot } from '../sync/snapshot-hooks.ts';
@@ -66,7 +67,8 @@ export function composeTeamData(input: {
   return {
     states: orderedStates,
     labels: usable,
-    members: input.members.filter((member) => member.deactivated_at === null),
+    // The people to pick from: active, and never a service account. `membersById` below keeps every row, so a name still resolves.
+    members: input.members.filter((member) => member.deactivated_at === null && isPerson(member)),
     statesById: new Map(orderedStates.map((state) => [state.id, state])),
     labelsById: new Map(allLabels.map((label) => [label.id, label])),
     membersById: new Map(input.members.map((member) => [member.id, member])),

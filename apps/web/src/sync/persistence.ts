@@ -19,8 +19,9 @@ import { TEAM_KINDS } from './registry.ts';
  * 2: the stored issue row carries the estimate, due date, parent, sort order and state timestamps.
  * 3: comments, files and documents are stored kinds (per-issue comments and files, team documents, document bodies).
  * 4: My Issues is a stored collection (one copy of the person's issues across teams); a v3 store has no such copy.
+ * 5: the synced member row carries `kind` (person or service account); a v4 store would offer an integrator as a person.
  */
-export const LOCAL_SCHEMA_VERSION = 4;
+export const LOCAL_SCHEMA_VERSION = 5;
 
 /** Names carry no product name: the same origin may host other apps. */
 export const storeName = (workspaceId: string, version = LOCAL_SCHEMA_VERSION) =>

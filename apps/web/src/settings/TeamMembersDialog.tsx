@@ -9,6 +9,7 @@ import { Select } from '../design/components/Select.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { adminFailureMessage } from '../errors.ts';
 import { awaitSynced, type SyncedTeam } from '../sync/collections.ts';
+import { isPerson } from '../sync/members.ts';
 import { useShape } from '../sync/shapes.ts';
 import { adminApi } from './admin-api.ts';
 
@@ -35,8 +36,10 @@ export function TeamMembersDialog({
   const [busy, setBusy] = useState(false);
 
   const memberIds = new Set(inTeam.data.map((row) => row.member_id));
-  const current = people.data.filter((member) => memberIds.has(member.id));
-  const candidates = people.data.filter(
+  // People only: a service account holds a seat in a team but is never added or removed here (its own routes do that).
+  const everyone = people.data.filter(isPerson);
+  const current = everyone.filter((member) => memberIds.has(member.id));
+  const candidates = everyone.filter(
     (member) => !memberIds.has(member.id) && !member.deactivated_at,
   );
 

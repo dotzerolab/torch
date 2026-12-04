@@ -107,6 +107,7 @@ const member = (id: string): SyncedMember => ({
   name: `Name ${id}`,
   handle: id,
   role: 'member',
+  kind: 'person',
   locale: 'en',
   deactivated_at: null,
   created_at: '2025-01-01T00:00:00Z',

@@ -42,6 +42,7 @@ const member = (id: string, name: string, role: SyncedMember['role'] = 'member')
   name,
   handle: name.toLowerCase(),
   role,
+  kind: 'person',
   locale: 'en',
   deactivated_at: null,
   created_at: '2026-11-01T10:00:00Z',

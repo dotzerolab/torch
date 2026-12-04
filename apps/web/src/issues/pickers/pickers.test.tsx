@@ -78,6 +78,7 @@ const member = (id: string, name: string, deactivated = false): SyncedMember => 
   name,
   handle: name.toLowerCase(),
   role: 'member',
+  kind: 'person',
   locale: 'en',
   deactivated_at: deactivated ? '2026-01-01T00:00:00Z' : null,
   created_at: '2025-01-01T00:00:00Z',
@@ -96,6 +97,24 @@ describe('AssigneePicker', () => {
     inEnglish(
       <AssigneePicker
         members={members}
+        meId="me"
+        value={null}
+        onChange={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(names()).toEqual(['No assignee', 'BMeBea', 'AAna', 'CCleo']);
+  });
+
+  it('never offers a service account, though it was handed every member of the team', () => {
+    const integrator = {
+      ...member('svc', 'Zed Integrator'),
+      role: 'guest' as const,
+      kind: 'service' as const,
+    };
+    inEnglish(
+      <AssigneePicker
+        members={[...members, integrator]}
         meId="me"
         value={null}
         onChange={() => {}}

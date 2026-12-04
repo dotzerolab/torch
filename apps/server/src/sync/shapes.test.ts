@@ -166,10 +166,13 @@ describe('membersShape', () => {
       'name',
       'handle',
       'role',
+      'kind',
       'locale',
       'deactivated_at',
       'created_at',
     ]);
+    // `kind` is what lets a device keep an integrator's account out of the people pickers while still naming it.
+    expect(MEMBER_COLUMNS).toContain('kind');
     expect(MEMBER_COLUMNS).not.toContain('email');
     expect(MEMBER_COLUMNS).not.toContain('timezone');
   });
