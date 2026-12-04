@@ -28,13 +28,16 @@ import {
   workspace,
 } from '@torch/shared/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import type pg from 'pg';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Db } from '../db.ts';
 import {
   createWorkspaceFixture,
   pgErrorCode,
   type WorkspaceFixture,
   withTempDatabase,
 } from '../test/fixtures.ts';
+import { useSharedDatabase } from '../test/shared-database.ts';
 import { runMigrations } from './migrate.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -54,6 +57,7 @@ const TABLES = [
   'document',
   'document_revision',
   'event',
+  'event_sequence',
   'external_ref',
   'idempotency_key',
   'issue_activity',
@@ -1487,5 +1491,229 @@ describe.skipIf(!databaseUrl)('schema (Postgres)', () => {
       expect(b.members.owner.email).toBe('shared@example.test');
       expect(a.members.admin.email).not.toBe('shared@example.test');
     });
+  });
+});
+
+// The outbox is numbered per workspace by a deferred constraint trigger as the transaction commits (event_assign_seq):
+// a reader that has seen number N has seen every committed event below N, and a rolled back transaction uses none.
+describe.skipIf(!databaseUrl)('event numbering at commit (Postgres)', () => {
+  const getDb = useSharedDatabase();
+
+  // The invariant of the whole file: whatever a test did, no committed row is left without a number.
+  afterEach(async () => {
+    const { rows } = await getDb().pool.query<{ unnumbered: string }>(
+      'select count(*) as unnumbered from event where seq is null',
+    );
+    expect(rows[0]?.unnumbered).toBe('0');
+  });
+
+  type Queryable = Pick<pg.Pool, 'query'>;
+  type Inserted = { id: string; ord: string };
+
+  /** `count` plain event rows in one statement, the way the recorders insert them (no number). */
+  const insertEvents = async (
+    q: Queryable,
+    f: WorkspaceFixture,
+    count = 1,
+  ): Promise<Inserted[]> => {
+    const { rows } = await q.query<Inserted>(
+      `insert into event (workspace_id, team_id, type, version, actor_id, client, subject_type, subject_id, data)
+       select $1::uuid, $2::uuid, 'issue.created', 1, $3::uuid, 'web', 'issue', gen_random_uuid(), '{}'::jsonb
+         from generate_series(1, $4::int)
+       returning id, ord`,
+      [f.workspaceId, f.teams.eng.id, f.members.owner.id, count],
+    );
+    return rows;
+  };
+
+  const seqsOf = async (q: Queryable, ids: string[]): Promise<(string | null)[]> => {
+    const { rows } = await q.query<{ id: string; seq: string | null }>(
+      'select id, seq from event where id = any($1::uuid[])',
+      [ids],
+    );
+    return ids.map((id) => rows.find((row) => row.id === id)?.seq ?? null);
+  };
+
+  const inTransaction = async <T>(
+    db: Db,
+    run: (client: pg.PoolClient) => Promise<T>,
+  ): Promise<T> => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('begin');
+      const value = await run(client);
+      await client.query('commit');
+      return value;
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+
+  it('an event inserted and committed has a seq', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const [row] = await insertEvents(db.pool, f);
+    expect(row).toBeDefined();
+    expect(await seqsOf(db.pool, [row?.id ?? ''])).toEqual(['1']);
+  });
+
+  it('an event is unnumbered inside its own transaction and numbered after the commit', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const writer = await db.pool.connect();
+    try {
+      await writer.query('begin');
+      const [row] = await insertEvents(writer, f);
+      const id = row?.id ?? '';
+      expect(await seqsOf(writer, [id])).toEqual([null]);
+      // Another connection cannot see the row at all before the commit.
+      expect((await db.pool.query('select 1 from event where id = $1', [id])).rowCount).toBe(0);
+      await writer.query('commit');
+      expect(await seqsOf(db.pool, [id])).toEqual(['1']);
+    } finally {
+      writer.release();
+    }
+  });
+
+  it('a batch of three events in one transaction gets three consecutive numbers in ord order', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    await insertEvents(db.pool, f, 2);
+    const batch = await inTransaction(db, async (client) => {
+      const first = await insertEvents(client, f, 1);
+      const rest = await insertEvents(client, f, 2);
+      return [...first, ...rest];
+    });
+    const { rows } = await db.pool.query<{ id: string; seq: string }>(
+      'select id, seq from event where id = any($1::uuid[]) order by ord',
+      [batch.map((row) => row.id)],
+    );
+    expect(rows.map((row) => row.id)).toEqual(batch.map((row) => row.id));
+    expect(rows.map((row) => row.seq)).toEqual(['3', '4', '5']);
+  });
+
+  it('a rolled back transaction uses no number', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const [first] = await insertEvents(db.pool, f);
+    const abandoned = await db.pool.connect();
+    try {
+      await abandoned.query('begin');
+      await insertEvents(abandoned, f, 3);
+      await abandoned.query('rollback');
+    } finally {
+      abandoned.release();
+    }
+    const [second] = await insertEvents(db.pool, f);
+    expect(await seqsOf(db.pool, [first?.id ?? '', second?.id ?? ''])).toEqual(['1', '2']);
+    const sequence = await db.pool.query<{ last_seq: string }>(
+      'select last_seq from event_sequence where workspace_id = $1',
+      [f.workspaceId],
+    );
+    expect(sequence.rows[0]?.last_seq).toBe('2');
+  });
+
+  it('two workspaces number independently', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const inA = await insertEvents(db.pool, a, 3);
+    const inB = await insertEvents(db.pool, b, 1);
+    const moreA = await insertEvents(db.pool, a, 1);
+    expect(
+      await seqsOf(
+        db.pool,
+        inB.map((row) => row.id),
+      ),
+    ).toEqual(['1']);
+    expect(
+      await seqsOf(
+        db.pool,
+        [...inA, ...moreA].map((row) => row.id),
+      ),
+    ).toEqual(['1', '2', '3', '4']);
+  });
+
+  it('a transaction that writes two workspaces numbers both', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const both = await inTransaction(db, async (client) => [
+      ...(await insertEvents(client, a, 2)),
+      ...(await insertEvents(client, b, 1)),
+    ]);
+    expect(
+      await seqsOf(
+        db.pool,
+        both.map((row) => row.id),
+      ),
+    ).toEqual(['1', '2', '1']);
+  });
+
+  it('a savepoint that is rolled back leaves no number gap', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const kept = await inTransaction(db, async (client) => {
+      const before = await insertEvents(client, f);
+      await client.query('savepoint attempt');
+      await insertEvents(client, f, 2);
+      await client.query('rollback to savepoint attempt');
+      const after = await insertEvents(client, f);
+      return [...before, ...after];
+    });
+    expect(
+      await seqsOf(
+        db.pool,
+        kept.map((row) => row.id),
+      ),
+    ).toEqual(['1', '2']);
+  });
+
+  it('event.ord increases in insertion order across a multi-row insert', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const rows = await insertEvents(db.pool, f, 5);
+    const ords = rows.map((row) => BigInt(row.ord));
+    expect(ords).toHaveLength(5);
+    for (let i = 1; i < ords.length; i++) expect(ords[i]).toBeGreaterThan(ords[i - 1] ?? 0n);
+  });
+
+  it('event_sequence has one row per workspace that has events', async () => {
+    const db = getDb();
+    const withEvents = await createWorkspaceFixture(db.orm);
+    const without = await createWorkspaceFixture(db.orm);
+    await insertEvents(db.pool, withEvents, 3);
+    const { rows } = await db.pool.query<{
+      workspace_id: string;
+      last_seq: string;
+      pruned_through: string;
+    }>(
+      'select workspace_id, last_seq, pruned_through from event_sequence where workspace_id = any($1::uuid[])',
+      [[withEvents.workspaceId, without.workspaceId]],
+    );
+    expect(rows).toEqual([
+      { workspace_id: withEvents.workspaceId, last_seq: '3', pruned_through: '0' },
+    ]);
+    const mismatched = await db.pool.query(
+      `select 1 from (select distinct workspace_id from event) e
+         full join event_sequence s using (workspace_id)
+        where e.workspace_id is null or s.workspace_id is null`,
+    );
+    expect(mismatched.rowCount).toBe(0);
+  });
+
+  it('the event table has the unique number per workspace and the index of open transactions', async () => {
+    const db = getDb();
+    const { rows } = await db.pool.query<{ indexname: string; indexdef: string }>(
+      "select indexname, indexdef from pg_indexes where tablename = 'event'",
+    );
+    const byName = new Map(rows.map((row) => [row.indexname, row.indexdef]));
+    expect(byName.get('event_workspace_seq_unique')).toMatch(
+      /UNIQUE INDEX .*\(workspace_id, seq\)/,
+    );
+    expect(byName.get('event_unnumbered_idx')).toMatch(/\(workspace_id\) WHERE \(seq IS NULL\)/);
   });
 });

@@ -3,6 +3,7 @@
 // can never point at another workspace's or another team's data, whatever the application code does.
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -602,6 +603,14 @@ export const issueActivity = pgTable(
 /**
  * The transactional outbox (spec section 11): every state change writes its event in the same transaction. Never synced;
  * delivery and the pull API come later. `subject_id` is polymorphic (no foreign key); the envelope is built on read.
+ *
+ * `seq` is the per-workspace position of the event in commit order. Writers insert it null; the deferred constraint
+ * trigger `event_assign_seq` (see migration 0009) numbers the transaction's rows as the commit starts, so a reader that
+ * has seen number N has seen every committed event below N. It stays nullable because NOT NULL cannot be deferred:
+ * a test pins that no committed row is null. `ord` is the insertion order and only ranks the rows of one transaction.
+ * A transaction that writes events must run at read committed: at repeatable read or serializable its commit fails with
+ * 40001 when another transaction numbered the same workspace after its snapshot. Only read only transactions may use
+ * those levels (a test checks the server code).
  */
 export const event = pgTable(
   'event',
@@ -619,9 +628,14 @@ export const event = pgTable(
     subjectType: text('subject_type').notNull(),
     subjectId: uuid('subject_id').notNull(),
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    seq: bigint('seq', { mode: 'number' }),
+    ord: bigint('ord', { mode: 'number' }).generatedAlwaysAsIdentity().notNull(),
   },
   (t) => [
     index('event_workspace_occurred_idx').on(t.workspaceId, t.occurredAt, t.id),
+    uniqueIndex('event_workspace_seq_unique').on(t.workspaceId, t.seq),
+    // Holds only the rows of transactions that have not committed yet: the trigger finds its own rows through it.
+    index('event_unnumbered_idx').on(t.workspaceId).where(sql`${t.seq} is null`),
     foreignKey({
       name: 'event_team_fk',
       columns: [t.workspaceId, t.teamId],
@@ -634,6 +648,18 @@ export const event = pgTable(
     }),
   ],
 );
+
+/**
+ * One row per workspace that has events: the last number handed out and the highest number the retention job removed
+ * (everything at or below `pruned_through` is gone). Written only by the `event_assign_seq` trigger and the prune job.
+ */
+export const eventSequence = pgTable('event_sequence', {
+  workspaceId: uuid('workspace_id')
+    .primaryKey()
+    .references(() => workspace.id),
+  lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
+  prunedThrough: bigint('pruned_through', { mode: 'number' }).notNull().default(0),
+});
 
 /**
  * A (source, external id, url) triple on any object, for idempotent imports and links back. An external id is used once

@@ -35,7 +35,12 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   login_token: { system: 'sign-in; the auth tests cover it' },
   session: { system: 'sign-in; the auth tests cover it' },
   audit_log: { system: 'written by the server; there is no read route yet' },
-  event: { system: 'outbound events; the integrator API reads them later' },
+  event: {
+    system: 'read by the integrator API (events/read.ts); numbered at commit by event_assign_seq',
+  },
+  event_sequence: {
+    system: 'event numbering; written only by the event_assign_seq trigger',
+  },
   idempotency_key: { system: 'server bookkeeping for replayed writes' },
 };
 

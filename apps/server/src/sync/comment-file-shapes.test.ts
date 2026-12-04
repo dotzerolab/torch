@@ -532,6 +532,7 @@ describe.skipIf(!databaseUrl || !electricUrl)(
         const where = 'where workspace_id = $1';
         for (const table of [
           'event',
+          'event_sequence',
           'comment',
           'attachment',
           'document',
