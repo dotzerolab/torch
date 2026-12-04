@@ -608,6 +608,9 @@ export const issueActivity = pgTable(
  * trigger `event_assign_seq` (see migration 0009) numbers the transaction's rows as the commit starts, so a reader that
  * has seen number N has seen every committed event below N. It stays nullable because NOT NULL cannot be deferred:
  * a test pins that no committed row is null. `ord` is the insertion order and only ranks the rows of one transaction.
+ * A transaction that writes events must run at read committed: at repeatable read or serializable its commit fails with
+ * 40001 when another transaction numbered the same workspace after its snapshot. Only read only transactions may use
+ * those levels (a test checks the server code).
  */
 export const event = pgTable(
   'event',

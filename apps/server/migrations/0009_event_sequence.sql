@@ -3,6 +3,9 @@
 -- statement ever waits on the sequence row (it is locked only while the commit runs). `seq` stays nullable because NOT NULL
 -- cannot be deferred; a test pins that no committed row is null. Nothing may switch constraints to immediate (that would
 -- fire the trigger in the middle of a transaction); a test forbids it. `ord` ranks the rows of one transaction only.
+-- Isolation: a transaction that writes events must run at read committed (the default). At repeatable read or serializable
+-- its commit fails with 40001 when another transaction numbered the same workspace after its snapshot; only read only
+-- transactions (the event reader) may use those levels, and a test checks it.
 CREATE TABLE "event_sequence" (
 	"workspace_id" uuid PRIMARY KEY NOT NULL,
 	"last_seq" bigint DEFAULT 0 NOT NULL,

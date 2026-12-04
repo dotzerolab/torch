@@ -70,6 +70,17 @@ async function expectGapFree(q: Queryable, workspaceId: string): Promise<Numbere
   return rows;
 }
 
+/** A throwaway database; once the test is done, no committed event row anywhere in it is left without a number. */
+const inDatabase = <T>(fn: (db: Db, url: string) => Promise<T>): Promise<T> =>
+  withTempDatabase(async (db, url) => {
+    const value = await fn(db, url);
+    const { rows } = await db.pool.query<{ unnumbered: string }>(
+      'select count(*) as unnumbered from event where seq is null',
+    );
+    expect(rows[0]?.unnumbered).toBe('0');
+    return value;
+  });
+
 /** "ok", the refusal code, or `threw <pg code>` for a call that rejected (a deadlock victim is `threw 40P01`). */
 function outcome(settled: PromiseSettledResult<unknown>): string {
   if (settled.status === 'rejected') {
@@ -142,7 +153,7 @@ const isEventInsert = (text: string) => /^insert into "event"/i.test(text.trim()
 
 describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
   it('two transactions numbered in turn get consecutive numbers in commit order', async () => {
-    await withTempDatabase(async (db) => {
+    await inDatabase(async (db) => {
       const f = await createWorkspaceFixture(db.orm);
       const a = await db.pool.connect();
       const b = await db.pool.connect();
@@ -181,8 +192,62 @@ describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
     });
   });
 
+  it('two transactions writing the same two workspaces in opposite order commit together without a deadlock', async () => {
+    await inDatabase(async (db) => {
+      const a = await createWorkspaceFixture(db.orm);
+      const b = await createWorkspaceFixture(db.orm);
+      // Both sequence rows exist, so the commits below only ever update them.
+      await insertEvents(db.pool, a);
+      await insertEvents(db.pool, b);
+      // The window the cycle needs: every update of a sequence row sleeps while it holds the row.
+      await db.pool.query(
+        `create function slow_sequence() returns trigger language plpgsql as
+         $$ begin perform pg_sleep(0.2); return new; end $$`,
+      );
+      await db.pool.query(
+        `create trigger slow_sequence before update on event_sequence
+         for each row execute function slow_sequence()`,
+      );
+      const x = await db.pool.connect();
+      const y = await db.pool.connect();
+      try {
+        await x.query('begin');
+        await y.query('begin');
+        // X writes A then B, Y writes B then A: fired in insert order, the two commits would lock the rows crosswise.
+        const xInA = await insertEvents(x, a, 2);
+        const xInB = await insertEvents(x, b, 1);
+        const yInB = await insertEvents(y, b, 2);
+        const yInA = await insertEvents(y, a, 1);
+        const settled = await Promise.allSettled([x.query('commit'), y.query('commit')]);
+        expect(
+          settled.map((result) =>
+            result.status === 'fulfilled' ? 'ok' : `threw ${pgErrorCode(result.reason)}`,
+          ),
+        ).toEqual(['ok', 'ok']);
+
+        const inOrder = async (workspace: Workspace) => {
+          const rows = await expectGapFree(db.pool, workspace.workspaceId);
+          expect(rows).toHaveLength(4);
+          return (ids: string[]) => ids.map((id) => Number(rows.find((row) => row.id === id)?.seq));
+        };
+        const seqsInA = await inOrder(a);
+        const seqsInB = await inOrder(b);
+        // One transaction's rows in one workspace are numbered together.
+        const [x1, x2] = seqsInA(xInA);
+        expect(x2).toBe((x1 ?? 0) + 1);
+        const [y1, y2] = seqsInB(yInB);
+        expect(y2).toBe((y1 ?? 0) + 1);
+        expect(seqsInA(yInA)).toHaveLength(1);
+        expect(seqsInB(xInB)).toHaveLength(1);
+      } finally {
+        x.release();
+        y.release();
+      }
+    });
+  });
+
   it('a transaction that inserts events and then waits on a row another one holds, while that one also inserted events, does not deadlock', async () => {
-    await withTempDatabase(async (db) => {
+    await inDatabase(async (db) => {
       const f = await createWorkspaceFixture(db.orm);
       const t = await freshTeam(db, f, 'ABA');
       const shared = await makeIssue(db, f, t.team.id, 'The row both want');
@@ -218,7 +283,7 @@ describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
   });
 
   it('archiving a state with moveIssuesTo while a PATCH holds one of its issues (workflow/service.ts:279-291)', async () => {
-    await withTempDatabase(async (db, url) => {
+    await inDatabase(async (db, url) => {
       const f = await createWorkspaceFixture(db.orm);
       const t = await freshTeam(db, f, 'ARC');
       const owner = await actorOf(db, f, 'owner');
@@ -268,7 +333,7 @@ describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
   });
 
   it('a rejected attachment completion (touchIssue, files/attachments.ts:336-347) while a PATCH holds that issue', async () => {
-    await withTempDatabase(async (db, url) => {
+    await inDatabase(async (db, url) => {
       const f = await createWorkspaceFixture(db.orm);
       const t = await freshTeam(db, f, 'ATT');
       const owner = await actorOf(db, f, 'owner');
@@ -343,7 +408,7 @@ describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
   });
 
   it('an update with labels (two recorder calls) while a comment is written on the same issue (update-issue.ts:218-220)', async () => {
-    await withTempDatabase(async (db, url) => {
+    await inDatabase(async (db, url) => {
       const f = await createWorkspaceFixture(db.orm);
       const t = await freshTeam(db, f, 'LBL');
       const owner = await actorOf(db, f, 'owner');
@@ -382,7 +447,7 @@ describe.skipIf(!databaseUrl)('events are numbered in commit order', () => {
   });
 
   it('an issue create and an issue update on the same team run together', async () => {
-    await withTempDatabase(async (db) => {
+    await inDatabase(async (db) => {
       const f = await createWorkspaceFixture(db.orm);
       const t = await freshTeam(db, f, 'CRU');
       const owner = await actorOf(db, f, 'owner');
@@ -514,7 +579,7 @@ describe.skipIf(!databaseUrl)('a poller on the event numbers (fifty concurrent w
   // Both tests read the same five runs: the writers are the expensive part.
   let runs: Promise<Race[]> | undefined;
   const races = (): Promise<Race[]> => {
-    runs ??= withTempDatabase(async (db, url) => {
+    runs ??= inDatabase(async (db, url) => {
       const results: Race[] = [];
       for (let i = 0; i < REPEATS; i++) {
         const f = await createWorkspaceFixture(db.orm);
@@ -549,7 +614,18 @@ describe.skipIf(!databaseUrl)('a poller on the event numbers (fifty concurrent w
   }, 60_000);
 });
 
-describe('no server code can make the numbering trigger fire early', () => {
+/** Where `text` asks for a repeatable read or serializable transaction without saying `read only` close by. */
+function isolationOffences(text: string): number[] {
+  const lines: number[] = [];
+  for (const match of text.matchAll(/repeatable[\s_-]*read|serializable/gi)) {
+    const at = match.index ?? 0;
+    const near = text.slice(Math.max(0, at - 200), at + match[0].length + 200);
+    if (!/read[\s_-]*only/i.test(near)) lines.push(text.slice(0, at).split('\n').length);
+  }
+  return lines;
+}
+
+describe('no server code can make the numbering trigger fire early or fail at commit', () => {
   const serverRoot = fileURLToPath(new URL('..', import.meta.url));
   const sharedRoot = fileURLToPath(new URL('../../../../packages/shared/src', import.meta.url));
   const migrations = fileURLToPath(new URL('../../migrations', import.meta.url));
@@ -560,17 +636,45 @@ describe('no server code can make the numbering trigger fire early', () => {
       return statSync(path).isDirectory() ? filesUnder(path, accept) : accept(name) ? [path] : [];
     });
   const source = (name: string) => name.endsWith('.ts') && !name.endsWith('.test.ts');
+  const sourceFiles = () => [...filesUnder(serverRoot, source), ...filesUnder(sharedRoot, source)];
 
   it('no server code sets constraints', () => {
-    const files = [
-      ...filesUnder(serverRoot, source),
-      ...filesUnder(sharedRoot, source),
-      ...filesUnder(migrations, (name) => name.endsWith('.sql')),
-    ];
+    const files = [...sourceFiles(), ...filesUnder(migrations, (name) => name.endsWith('.sql'))];
     expect(files.length).toBeGreaterThan(50);
     const offenders = files
       .filter((file) => /\bset\s+constraints\b/i.test(readFileSync(file, 'utf8')))
       .map((file) => relative(serverRoot, file));
     expect(offenders).toEqual([]);
+  });
+
+  // A writer that runs at repeatable read or serializable and commits after another transaction numbered the same
+  // workspace fails at commit with 40001 (the trigger updates a row that changed after its snapshot). Only a read only
+  // transaction, like the one of `readEvents`, may use these levels; nothing may make them the connection default.
+  it('every repeatable read or serializable transaction in the server is read only', () => {
+    const offenders = sourceFiles().flatMap((file) =>
+      isolationOffences(readFileSync(file, 'utf8')).map(
+        (line) => `${relative(serverRoot, file)}:${line}`,
+      ),
+    );
+    expect(offenders).toEqual([]);
+    const defaults = sourceFiles().filter((file) =>
+      /default_transaction_isolation/i.test(readFileSync(file, 'utf8')),
+    );
+    expect(defaults.map((file) => relative(serverRoot, file))).toEqual([]);
+  });
+
+  it('the isolation scan flags a writer and accepts a read only reader', () => {
+    expect(
+      isolationOffences(`orm.transaction(run, { isolationLevel: 'serializable' });`),
+    ).toHaveLength(1);
+    expect(
+      isolationOffences(`orm.transaction(run, { isolationLevel: 'repeatable read' });`),
+    ).toHaveLength(1);
+    expect(
+      isolationOffences(
+        `orm.transaction(run, { isolationLevel: 'repeatable read', accessMode: 'read only' });`,
+      ),
+    ).toEqual([]);
+    expect(isolationOffences(`begin isolation level serializable read only`)).toEqual([]);
   });
 });
