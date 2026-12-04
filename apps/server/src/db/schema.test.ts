@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   attachment,
   auditLog,
@@ -21,6 +22,7 @@ import {
   loginToken,
   member,
   savedView,
+  serviceToken,
   session,
   team,
   teamMember,
@@ -75,6 +77,7 @@ const TABLES = [
   'issue_subscriber',
   'label',
   'login_token',
+  'service_token',
   'session',
   'invite',
   'invite_team',
@@ -1147,6 +1150,260 @@ describe.skipIf(!databaseUrl)('schema (Postgres)', () => {
         expect(stored?.shared).toBe(false);
         const [tpl] = await db.orm.select().from(issueTemplate).limit(1);
         expect(tpl?.fields).toEqual({});
+      });
+    });
+  });
+
+  describe('service accounts and service tokens', () => {
+    const SECRET_HASH = (n: number) => String(n).padStart(64, 'a');
+    const serviceRow = (
+      workspaceId: string,
+      over: Partial<typeof member.$inferInsert> = {},
+    ): typeof member.$inferInsert => {
+      const id = randomUUID();
+      return {
+        id,
+        workspaceId,
+        email: `${id}@service.invalid`,
+        name: 'Importer',
+        handle: `svc-${id.slice(0, 8)}`,
+        role: 'guest',
+        kind: 'service',
+        ...over,
+      };
+    };
+    const outcome = (insertion: PromiseLike<unknown>) =>
+      Promise.resolve(insertion)
+        .then(() => 'inserted')
+        .catch(pgErrorCode);
+
+    it('a member is a person unless it says otherwise, and a person is unaffected by the service rules', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+
+        expect(a.members.owner.kind).toBe('person');
+        await expect(
+          outcome(
+            db.orm.insert(member).values({
+              workspaceId: a.workspaceId,
+              email: 'admin2@example.test',
+              name: 'Second admin',
+              handle: 'admin2',
+              role: 'admin',
+            }),
+          ),
+        ).resolves.toBe('inserted');
+      });
+    });
+
+    it('a service member must be a guest', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+
+        for (const role of ['owner', 'admin', 'member'] as const) {
+          await expect(
+            outcome(db.orm.insert(member).values(serviceRow(a.workspaceId, { role }))),
+          ).resolves.toBe('23514');
+        }
+        await expect(
+          outcome(db.orm.insert(member).values(serviceRow(a.workspaceId))),
+        ).resolves.toBe('inserted');
+      });
+    });
+
+    it('a service member must carry the reserved email', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+
+        await expect(
+          outcome(
+            db.orm
+              .insert(member)
+              .values(serviceRow(a.workspaceId, { email: 'importer@example.test' })),
+          ),
+        ).resolves.toBe('23514');
+      });
+    });
+
+    it('a service member cannot be promoted or renamed to a real address afterwards', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const row = serviceRow(a.workspaceId);
+        await db.orm.insert(member).values(row);
+
+        await expect(
+          outcome(
+            db.orm
+              .update(member)
+              .set({ role: 'admin' })
+              .where(eq(member.id, row.id as string)),
+          ),
+        ).resolves.toBe('23514');
+        await expect(
+          outcome(
+            db.orm
+              .update(member)
+              .set({ email: 'importer@example.test' })
+              .where(eq(member.id, row.id as string)),
+          ),
+        ).resolves.toBe('23514');
+      });
+    });
+
+    const tokenRow = (
+      workspaceId: string,
+      memberId: string,
+      over: Partial<typeof serviceToken.$inferInsert> = {},
+    ): typeof serviceToken.$inferInsert => ({
+      workspaceId,
+      memberId,
+      name: 'Production importer',
+      prefix: 'trch_AbCdEfG',
+      tokenHash: SECRET_HASH(1),
+      ...over,
+    });
+
+    it('a token stores defaults: 300 requests per minute, never used, not revoked, no creator', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const [account] = await db.orm
+          .insert(member)
+          .values(serviceRow(a.workspaceId))
+          .returning({ id: member.id });
+
+        const [stored] = await db.orm
+          .insert(serviceToken)
+          .values(tokenRow(a.workspaceId, account?.id as string))
+          .returning();
+
+        expect(stored?.rateLimitPerMinute).toBe(300);
+        expect(stored?.lastUsedAt).toBeNull();
+        expect(stored?.revokedAt).toBeNull();
+        expect(stored?.createdBy).toBeNull();
+        expect(stored?.createdAt).toBeInstanceOf(Date);
+      });
+    });
+
+    it('token_hash is unique across the whole table', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        const [accountA] = await db.orm
+          .insert(member)
+          .values(serviceRow(a.workspaceId))
+          .returning({ id: member.id });
+        const [accountB] = await db.orm
+          .insert(member)
+          .values(serviceRow(b.workspaceId))
+          .returning({ id: member.id });
+        await db.orm.insert(serviceToken).values(tokenRow(a.workspaceId, accountA?.id as string));
+
+        await expect(
+          outcome(
+            db.orm.insert(serviceToken).values(tokenRow(a.workspaceId, accountA?.id as string)),
+          ),
+        ).resolves.toBe('23505');
+        await expect(
+          outcome(
+            db.orm.insert(serviceToken).values(tokenRow(b.workspaceId, accountB?.id as string)),
+          ),
+        ).resolves.toBe('23505');
+      });
+    });
+
+    it('the per-token rate limit is 1 to 6000 requests per minute', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const [account] = await db.orm
+          .insert(member)
+          .values(serviceRow(a.workspaceId))
+          .returning({ id: member.id });
+        const insertLimit = (limit: number, n: number) =>
+          outcome(
+            db.orm.insert(serviceToken).values(
+              tokenRow(a.workspaceId, account?.id as string, {
+                rateLimitPerMinute: limit,
+                tokenHash: SECRET_HASH(n),
+              }),
+            ),
+          );
+
+        await expect(insertLimit(0, 1)).resolves.toBe('23514');
+        await expect(insertLimit(-5, 2)).resolves.toBe('23514');
+        await expect(insertLimit(6001, 3)).resolves.toBe('23514');
+        await expect(insertLimit(1, 4)).resolves.toBe('inserted');
+        await expect(insertLimit(6000, 5)).resolves.toBe('inserted');
+      });
+    });
+
+    it('a token name is 1 to 80 characters', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const [account] = await db.orm
+          .insert(member)
+          .values(serviceRow(a.workspaceId))
+          .returning({ id: member.id });
+        const insertName = (name: string, n: number) =>
+          outcome(
+            db.orm.insert(serviceToken).values(
+              tokenRow(a.workspaceId, account?.id as string, {
+                name,
+                tokenHash: SECRET_HASH(n),
+              }),
+            ),
+          );
+
+        await expect(insertName('', 1)).resolves.toBe('23514');
+        await expect(insertName('x'.repeat(81), 2)).resolves.toBe('23514');
+        await expect(insertName('x'.repeat(80), 3)).resolves.toBe('inserted');
+      });
+    });
+
+    it('a token cannot name a member of another workspace', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        const [accountB] = await db.orm
+          .insert(member)
+          .values(serviceRow(b.workspaceId))
+          .returning({ id: member.id });
+
+        await expect(
+          outcome(
+            db.orm.insert(serviceToken).values(tokenRow(a.workspaceId, accountB?.id as string)),
+          ),
+        ).resolves.toBe('23503');
+      });
+    });
+
+    it('a token cannot be created by a member of another workspace', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        const [account] = await db.orm
+          .insert(member)
+          .values(serviceRow(a.workspaceId))
+          .returning({ id: member.id });
+
+        await expect(
+          outcome(
+            db.orm.insert(serviceToken).values(
+              tokenRow(a.workspaceId, account?.id as string, {
+                createdBy: b.members.owner.id,
+              }),
+            ),
+          ),
+        ).resolves.toBe('23503');
+        await expect(
+          outcome(
+            db.orm.insert(serviceToken).values(
+              tokenRow(a.workspaceId, account?.id as string, {
+                createdBy: a.members.owner.id,
+                tokenHash: SECRET_HASH(2),
+              }),
+            ),
+          ),
+        ).resolves.toBe('inserted');
       });
     });
   });

@@ -26,6 +26,7 @@ import {
 import {
   ACTIVITY_CLIENTS,
   ISSUE_RELATION_TYPES,
+  MEMBER_KINDS,
   MEMBER_LOCALES,
   MEMBER_ROLES,
   WORKFLOW_STATE_TYPES,
@@ -36,8 +37,10 @@ export {
   type ActivityClient,
   ISSUE_RELATION_TYPES,
   type IssueRelationType,
+  MEMBER_KINDS,
   MEMBER_LOCALES,
   MEMBER_ROLES,
+  type MemberKind,
   type MemberLocale,
   type MemberRole,
   WORKFLOW_STATE_TYPES,
@@ -60,13 +63,26 @@ export const AUDIT_ACTIONS = [
   'team.member_removed',
   'team.admin_joined',
   'team.emptied',
+  'service_account.created',
+  'service_account.teams_changed',
+  'service_account.deactivated',
+  'service_token.created',
+  'service_token.revoked',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_TARGET_TYPES = ['member', 'invite', 'team', 'team_member'] as const;
+export const AUDIT_TARGET_TYPES = [
+  'member',
+  'invite',
+  'team',
+  'team_member',
+  'service_account',
+  'service_token',
+] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
 export const memberRole = pgEnum('member_role', MEMBER_ROLES);
+export const memberKind = pgEnum('member_kind', MEMBER_KINDS);
 export const locale = pgEnum('locale', MEMBER_LOCALES);
 export const workflowStateType = pgEnum('workflow_state_type', WORKFLOW_STATE_TYPES);
 export const issueRelationType = pgEnum('issue_relation_type', ISSUE_RELATION_TYPES);
@@ -97,6 +113,8 @@ export const member = pgTable(
     name: text('name').notNull(),
     handle: text('handle').notNull(),
     role: memberRole('role').notNull(),
+    /** `service` rows are integrator accounts: bearer tokens only, never a sign-in, never a person to pick. */
+    kind: memberKind('kind').notNull().default('person'),
     locale: locale('locale').notNull().default('en'),
     timezone: text('timezone').notNull().default('UTC'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
@@ -108,6 +126,10 @@ export const member = pgTable(
     // Target of the composite foreign keys of every table that points at a member.
     unique('member_workspace_id_unique').on(t.workspaceId, t.id),
     check('member_email_normalised', sql`${t.email} = lower(btrim(${t.email}))`),
+    // A service account can only ever be the most restricted role, and its address is reserved (RFC 2606: it never
+    // receives mail), so no sign-in link can reach it and no role change can widen it by accident.
+    check('member_service_is_guest', sql`${t.kind} = 'person' or ${t.role} = 'guest'`),
+    check('member_service_email', sql`${t.kind} = 'person' or ${t.email} like '%@service.invalid'`),
   ],
 );
 
@@ -465,6 +487,45 @@ export const session = pgTable(
       columns: [t.workspaceId, t.memberId],
       foreignColumns: [member.workspaceId, member.id],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A bearer token of a service account (`member.kind = 'service'`). Only the SHA-256 of the secret is stored; `prefix`
+ * (the first 11 characters of the secret) is shown to admins so a token can be told apart. One account holds several
+ * tokens (rotation: make the new one, switch the integrator, revoke the old one).
+ */
+export const serviceToken = pgTable(
+  'service_token',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    name: text('name').notNull(),
+    prefix: text('prefix').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    rateLimitPerMinute: integer('rate_limit_per_minute').notNull().default(300),
+    /** The admin who made it; null when the operator command line did. */
+    createdBy: uuid('created_by'),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('service_token_token_hash_unique').on(t.tokenHash),
+    index('service_token_member_idx').on(t.workspaceId, t.memberId),
+    check('service_token_name_length', sql`char_length(${t.name}) between 1 and 80`),
+    check('service_token_rate_limit_range', sql`${t.rateLimitPerMinute} between 1 and 6000`),
+    foreignKey({
+      name: 'service_token_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'service_token_created_by_fk',
+      columns: [t.workspaceId, t.createdBy],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
   ],
 );
 

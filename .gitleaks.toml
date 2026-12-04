@@ -9,3 +9,10 @@ paths = [
   '''(^|/)dist/''',
   '''(^|/)\.worktrees/''',
 ]
+
+# Service tokens (docs/service-tokens.md): `trch_` plus 43 base64url characters. The default rules do not know the shape.
+[[rules]]
+id = "torch-service-token"
+description = "Torch service token"
+regex = '''trch_[A-Za-z0-9_-]{43}'''
+keywords = ["trch_"]
