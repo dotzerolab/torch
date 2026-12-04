@@ -6,6 +6,9 @@
 // what happens next:
 //   2xx          done; the caller waits for its txid to come back through the shape.
 //   no answer / 5xx / 429   keep it, keep the order, try again later (the shape client's own timings).
+//   401          the session ended while the write waited: kept on the device, in its place in the queue, and nothing is
+//                sent for that workspace until the person signs in again (`resume`). The write is not refused, only
+//                unsigned, and the person who signs in is the one who made it (the device names carry the member).
 //   403 / 404    the person lost access to what the write touches (a team they were removed from), or the right to
 //                change it (made a guest, who edits only the issues they created): dropped with a message, never
 //                sent again.
@@ -289,6 +292,8 @@ export function createOutbox(options: OutboxOptions) {
   const foreign = new Map<string, StoredWrite[]>();
   const hydrating = new Map<string, Promise<void>>();
   const draining = new Set<string>();
+  // Workspaces whose session ended (a write was answered 401): nothing is sent for them until `resume`.
+  const signInNeeded = new Set<string>();
   // Writes that ended (sent or dropped) and whose record is not deleted yet: reading the store must not bring them back.
   const over = new Set<string>();
   // Workspaces whose queue this tab wiped (sign-out): its database is deleted next, and a read would create it again.
@@ -320,10 +325,17 @@ export function createOutbox(options: OutboxOptions) {
     }
   };
   const listeners = new Set<() => void>();
+  const signInListeners = new Set<() => void>();
   const droppedListeners = new Set<DroppedListener>();
   const appliedListeners = new Set<(write: OutboxWrite) => void>();
   const notify = () => {
     for (const listener of [...listeners]) listener();
+  };
+  const setSignInNeeded = (workspaceId: string, needed: boolean) => {
+    if (signInNeeded.has(workspaceId) === needed) return;
+    if (needed) signInNeeded.add(workspaceId);
+    else signInNeeded.delete(workspaceId);
+    for (const listener of [...signInListeners]) listener();
   };
 
   /** This page holds its lock from its first write or read of the queue on, until it ends. */
@@ -507,7 +519,7 @@ export function createOutbox(options: OutboxOptions) {
   }
 
   async function drain(workspaceId: string) {
-    if (draining.has(workspaceId) || closed) return;
+    if (draining.has(workspaceId) || closed || signInNeeded.has(workspaceId)) return;
     draining.add(workspaceId);
     try {
       let attempt = 0;
@@ -527,6 +539,12 @@ export function createOutbox(options: OutboxOptions) {
           attempt = 0;
         } catch (error) {
           const status = error instanceof ApiError ? error.status : 0;
+          // The session ended: the write stays where it is (first in the queue, its record on the device) and so does
+          // everything behind it. No timer, no retry: the person signs in, and `resume` sends the queue again.
+          if (status === 401) {
+            setSignInNeeded(workspaceId, true);
+            return;
+          }
           if (status === 0 || status === 429 || status >= 500) {
             const { initialDelay, maxDelay, multiplier } = OUTBOX_BACKOFF;
             await sleep(Math.min(maxDelay, initialDelay * multiplier ** attempt));
@@ -627,8 +645,22 @@ export function createOutbox(options: OutboxOptions) {
 
   /** Sends what a previous visit left behind. Call once per workspace when the page opens it. */
   async function resume(workspaceId: string) {
+    // The person is signed in again (or this is a new visit): ask the server once more. A session that is still over is
+    // answered 401 by the first write and the workspace waits again.
+    setSignInNeeded(workspaceId, false);
     await hydrate(workspaceId);
     void drain(workspaceId);
+  }
+
+  /** True while a write of the workspace was answered 401 and waits for the person to sign in. */
+  const needsSignIn = (workspaceId: string) => signInNeeded.has(workspaceId);
+
+  /** Calls `listener` whenever `needsSignIn` changes for any workspace. */
+  function subscribeNeedsSignIn(listener: () => void): () => void {
+    signInListeners.add(listener);
+    return () => {
+      signInListeners.delete(listener);
+    };
   }
 
   /** What the device holds for the workspace that is not sent yet, whichever tab queued it (the offline banner). */
@@ -687,6 +719,7 @@ export function createOutbox(options: OutboxOptions) {
   /** Forgets every queued write of the workspace, for good (sign-out, after the person agreed). */
   async function wipe(workspaceId: string) {
     wiped.add(workspaceId);
+    setSignInNeeded(workspaceId, false);
     queues.set(workspaceId, []);
     // The writes that wait for a save are gone with the device. The batch that is being saved leaves the count when its save ends.
     const waiting = pending.get(workspaceId)?.length ?? 0;
@@ -750,6 +783,8 @@ export function createOutbox(options: OutboxOptions) {
   return {
     enqueueWrite,
     resume,
+    needsSignIn,
+    subscribeNeedsSignIn,
     pendingCount,
     pendingWrites,
     storedCount,
@@ -771,3 +806,5 @@ export const outbox = createOutbox({ storage: indexedDbStorage });
 export const enqueueWrite = outbox.enqueueWrite;
 export const pendingCount = outbox.pendingCount;
 export const subscribePending = outbox.subscribe;
+export const needsSignIn = outbox.needsSignIn;
+export const subscribeNeedsSignIn = outbox.subscribeNeedsSignIn;

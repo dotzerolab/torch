@@ -436,6 +436,261 @@ describe('outbox', () => {
   });
 });
 
+describe('a write answered 401 (the session ended)', () => {
+  /** A server whose session of the person ended: it answers 401 to every write until `signIn()`. */
+  function endedSession() {
+    let signedIn = false;
+    const attempts: string[] = [];
+    const sent: OutboxWrite[] = [];
+    return {
+      attempts,
+      sent,
+      send: async (w: OutboxWrite) => {
+        attempts.push(w.idempotencyKey);
+        if (!signedIn) throw new ApiError(401, 'unauthenticated', 'Sign in to continue.');
+        sent.push(w);
+        return { txid: sent.length };
+      },
+      signIn() {
+        signedIn = true;
+      },
+    };
+  }
+  const keysOf = (storage: ReturnType<typeof memoryStorage>) =>
+    (storage.records.get(WS) ?? []).map((record) => record.idempotencyKey);
+
+  it('stays queued and stays in storage, and nobody is told it was dropped', async () => {
+    const server = endedSession();
+    const storage = memoryStorage();
+    const box = createOutbox({ storage, send: server.send, sleep: async () => {} });
+    const dropped = vi.fn();
+    box.subscribeDropped(dropped);
+    const settled = vi.fn();
+    void box.enqueueWrite(write(1)).then(settled, settled);
+    await flush();
+    await flush();
+
+    expect(server.attempts).toEqual(['key-1']);
+    expect(box.pendingCount(WS)).toBe(1);
+    expect(keysOf(storage)).toEqual(['key-1']);
+    expect(dropped).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
+    expect(box.needsSignIn(WS)).toBe(true);
+  });
+
+  it('tells its subscribers when sign-in becomes needed and when it no longer is, for as long as they listen', async () => {
+    const server = endedSession();
+    const box = createOutbox({
+      storage: memoryStorage(),
+      send: server.send,
+      sleep: async () => {},
+    });
+    const heard = vi.fn();
+    const stop = box.subscribeNeedsSignIn(heard);
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    expect(heard).toHaveBeenCalled();
+    expect(box.needsSignIn(WS)).toBe(true);
+    expect(box.needsSignIn('22222222-2222-4222-8222-222222222222')).toBe(false);
+
+    heard.mockClear();
+    server.signIn();
+    await box.resume(WS);
+    await flush();
+    expect(heard).toHaveBeenCalled();
+    expect(box.needsSignIn(WS)).toBe(false);
+
+    stop();
+    heard.mockClear();
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('stops the drain: the writes behind it are not sent, the ones made later wait too, and the order is kept', async () => {
+    const server = endedSession();
+    const storage = memoryStorage();
+    const box = createOutbox({ storage, send: server.send, sleep: async () => {} });
+    for (const n of [1, 2, 3]) void box.enqueueWrite(write(n)).catch(() => {});
+    await flush();
+    await flush();
+    expect(server.attempts).toEqual(['key-1']);
+
+    // A write made while the sign-in is awaited is stored, counted and not sent.
+    void box.enqueueWrite(write(4)).catch(() => {});
+    await flush();
+    await flush();
+    expect(server.attempts).toEqual(['key-1']);
+    expect(box.pendingCount(WS)).toBe(4);
+    expect(keysOf(storage)).toEqual(['key-1', 'key-2', 'key-3', 'key-4']);
+  });
+
+  it('is not retried by any timer: ten minutes later the server was asked once', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = endedSession();
+      const sleep = vi.fn((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      const box = createOutbox({ storage: memoryStorage(), send: server.send, sleep });
+      void box.enqueueWrite(write(1)).catch(() => {});
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+      expect(server.attempts).toEqual(['key-1']);
+      expect(sleep).not.toHaveBeenCalled();
+      expect(box.pendingCount(WS)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is sent after `resume` with a good session: in order, once each, and the records are removed', async () => {
+    const server = endedSession();
+    const storage = memoryStorage();
+    const box = createOutbox({ storage, send: server.send, sleep: async () => {} });
+    const answers = [1, 2, 3].map((n) => box.enqueueWrite(write(n)));
+    await flush();
+    await flush();
+    expect(server.sent).toEqual([]);
+
+    server.signIn();
+    await box.resume(WS);
+
+    await expect(Promise.all(answers)).resolves.toEqual([{ txid: 1 }, { txid: 2 }, { txid: 3 }]);
+    expect(server.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
+    expect(server.attempts).toEqual(['key-1', 'key-1', 'key-2', 'key-3']);
+    expect(box.pendingCount(WS)).toBe(0);
+    expect(keysOf(storage)).toEqual([]);
+    expect(box.needsSignIn(WS)).toBe(false);
+  });
+
+  it('is asked 401 again, and kept again, when `resume` runs before the person signed in', async () => {
+    const server = endedSession();
+    const box = createOutbox({
+      storage: memoryStorage(),
+      send: server.send,
+      sleep: async () => {},
+    });
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    await flush();
+
+    await box.resume(WS);
+    await flush();
+
+    expect(server.attempts).toEqual(['key-1', 'key-1']);
+    expect(box.needsSignIn(WS)).toBe(true);
+    expect(box.pendingCount(WS)).toBe(1);
+  });
+
+  it('survives a reload while blocked, and the next visit sends it after sign-in', async () => {
+    const storage = memoryStorage();
+    const before = endedSession();
+    const first = createOutbox({ storage, send: before.send, sleep: async () => {} });
+    for (const n of [1, 2]) void first.enqueueWrite(write(n)).catch(() => {});
+    await flush();
+    await flush();
+    expect(keysOf(storage)).toEqual(['key-1', 'key-2']);
+
+    // The page was sent to /login and the person signed in: a new page reads the device and sends what it holds.
+    const after = endedSession();
+    after.signIn();
+    const next = createOutbox({ storage, send: after.send, sleep: async () => {} });
+    await next.resume(WS);
+    await flush();
+    await flush();
+
+    expect(after.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2']);
+    expect(next.pendingCount(WS)).toBe(0);
+    expect(keysOf(storage)).toEqual([]);
+  });
+
+  it('is sent with the key it was made with, and the answer to the replay settles the caller', async () => {
+    const calls: Array<{ key: string | null; status: number }> = [];
+    let signedIn = false;
+    vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
+      const key = new Headers(init.headers).get('idempotency-key');
+      if (!signedIn) {
+        calls.push({ key, status: 401 });
+        return new Response(JSON.stringify({ error: 'unauthenticated', message: 'Sign in.' }), {
+          status: 401,
+        });
+      }
+      calls.push({ key, status: 200 });
+      return new Response(JSON.stringify({ txid: 42 }), {
+        status: 200,
+        headers: { 'Idempotent-Replayed': 'true' },
+      });
+    });
+    const box = createOutbox({ storage: memoryStorage(), sleep: async () => {} });
+    const answer = box.enqueueWrite(
+      write(1, {
+        method: 'POST',
+        path: `/api/w/${WS}/issues`,
+        idempotencyKey: 'create-key-1',
+      }),
+    );
+    await flush();
+    await flush();
+    signedIn = true;
+    await box.resume(WS);
+
+    await expect(answer).resolves.toEqual({ txid: 42 });
+    expect(calls).toEqual([
+      { key: 'create-key-1', status: 401 },
+      { key: 'create-key-1', status: 200 },
+    ]);
+  });
+
+  it('is left alone by a team that was lost: the 404 rule still drops the writes of that team only', async () => {
+    const server = endedSession();
+    const storage = memoryStorage();
+    const box = createOutbox({ storage, send: server.send, sleep: async () => {} });
+    void box
+      .enqueueWrite(write(1, { teamId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }))
+      .catch(() => {});
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    await flush();
+
+    await box.dropTeamWrites(WS, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+
+    expect(keysOf(storage)).toEqual(['key-2']);
+    expect(box.pendingCount(WS)).toBe(1);
+  });
+
+  it('is not changed for the other refusals: 403 and 404 stay lost access, 422 stays rejected, 503 keeps its backoff', async () => {
+    const answers = new Map<number, 'lost-access' | 'rejected' | 'retried'>([
+      [403, 'lost-access'],
+      [404, 'lost-access'],
+      [422, 'rejected'],
+      [503, 'retried'],
+    ]);
+    for (const [status, outcome] of answers) {
+      let calls = 0;
+      const waits: number[] = [];
+      const box = createOutbox({
+        storage: memoryStorage(),
+        send: async () => {
+          calls += 1;
+          if (status === 503 && calls > 1) return { txid: 1 };
+          throw new ApiError(status, 'refused', 'Refused.');
+        },
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      });
+      const done = box.enqueueWrite(write(1));
+      if (outcome === 'retried') {
+        await expect(done).resolves.toEqual({ txid: 1 });
+        expect(waits).toEqual([1000]);
+      } else {
+        await expect(done).rejects.toMatchObject({ kind: outcome, status });
+        expect(calls).toBe(1);
+      }
+      expect(box.needsSignIn(WS)).toBe(false);
+    }
+  });
+});
+
 describe('sign-out', () => {
   /** The tabs of one browser: a message posted on a channel reaches the open channels of the other tabs. */
   function tabsHub() {
