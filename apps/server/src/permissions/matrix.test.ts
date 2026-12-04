@@ -700,6 +700,16 @@ const HTTP_ROWS: HttpRow[] = [
   http('members: reactivate an admin', 200, 403, 403, 403),
   http('profile: edit own profile', 200, 200, 200, 200),
 
+  // Service accounts: owners and admins list, make and change them and their tokens. A private team is listed on an
+  // account only by someone who sees it: an admin who is not in it gets 404, as for editing the team.
+  http('service accounts: list', 200, 200, 403, 403),
+  http('service accounts: create', 201, 201, 403, 403),
+  http('service accounts: create (private team)', 201, 404, 403, 403),
+  http('service accounts: change teams', 200, 200, 403, 403),
+  http('service accounts: make a token', 201, 201, 403, 403),
+  http('service accounts: revoke a token', 200, 200, 403, 403),
+  http('service accounts: deactivate', 200, 200, 403, 403),
+
   // Teams: owners and admins create teams and edit the teams they can see; a member sees a team they are in or a
   // public one but may not manage it; a guest sees only the teams they are in. An owner or admin may add
   // themselves to a private team they cannot see (and nobody else may be added to it by them).

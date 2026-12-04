@@ -125,7 +125,7 @@ describe.skipIf(!databaseUrl)('createServiceAccount', () => {
     });
   });
 
-  it('a team the admin cannot see is refused as invalid_input, and so is an unknown or foreign one', async () => {
+  it('a team the admin cannot see is not found, and so is an unknown or foreign one; a malformed list is invalid_input', async () => {
     await withTempDatabase(async (db) => {
       const { f, admin } = await setup(db);
       const other = await createWorkspaceFixture(db.orm);
@@ -135,10 +135,13 @@ describe.skipIf(!databaseUrl)('createServiceAccount', () => {
         [f.teams.eng.id, f.teams.ops.id],
         [UNKNOWN_UUID],
         [other.teams.eng.id], // a team of another workspace
-        ['not-a-uuid'],
-        [],
-        [f.teams.eng.id, f.teams.eng.id],
       ]) {
+        // The same answer for a team that is private, one that does not exist and one of another workspace.
+        expect(await createServiceAccount(db.orm, admin, { name: 'x', teamIds })).toEqual(
+          refusal('not_found', 404),
+        );
+      }
+      for (const teamIds of [['not-a-uuid'], [], [f.teams.eng.id, f.teams.eng.id]]) {
         expect(await createServiceAccount(db.orm, admin, { name: 'x', teamIds })).toEqual(
           refusal('invalid_input', 400),
         );
@@ -491,11 +494,14 @@ describe.skipIf(!databaseUrl)('setServiceAccountTeams', () => {
       expect(await teamIdsOf(db, accountId)).toEqual([design.id, f.teams.ops.id].sort());
       // Naming it as a new team is refused, and so is an unknown one.
       const other = await makeAccount(db, owner, [f.teams.eng.id], 'Other');
-      for (const teamIds of [[f.teams.ops.id], [UNKNOWN_UUID], ['nope']]) {
+      for (const teamIds of [[f.teams.ops.id], [UNKNOWN_UUID]]) {
         expect(await setServiceAccountTeams(db.orm, admin, other, teamIds)).toEqual(
-          refusal('invalid_input', 400),
+          refusal('not_found', 404),
         );
       }
+      expect(await setServiceAccountTeams(db.orm, admin, other, ['nope'])).toEqual(
+        refusal('invalid_input', 400),
+      );
       expect(await teamIdsOf(db, other)).toEqual([f.teams.eng.id]);
       // The owner sees both and can remove it.
       const ownerView = successOf(await listServiceAccounts(db.orm, owner));
@@ -556,7 +562,7 @@ describe.skipIf(!databaseUrl)('the audit log of service accounts', () => {
 
       expect(
         await createServiceAccount(db.orm, admin, { name: 'x', teamIds: [f.teams.ops.id] }),
-      ).toEqual(refusal('invalid_input', 400));
+      ).toEqual(refusal('not_found', 404));
 
       expect(await auditRows(db, f.workspaceId)).toEqual([]);
       expect(await db.orm.select().from(member).where(eq(member.kind, 'service'))).toEqual([]);

@@ -116,6 +116,7 @@ const takesOtherIds = (c: EndpointCase) =>
 /** Endpoints whose request holds no id but the workspace's: there is nothing of workspace B to put in them. */
 const WITHOUT_OTHER_IDS = [
   'members: list',
+  'service accounts: list',
   'profile: edit own profile',
   'teams: create',
   'teams: private team directory',

@@ -31,7 +31,8 @@ import { createFakeStorage, type FakeStorage } from '../files/fake-storage.ts';
 import { stagingKeyOf } from '../files/keys.ts';
 import { createIssue } from '../issues/create-issue.ts';
 import { createMemoryMailer } from '../mail/mailer.ts';
-import { loadClientActor } from '../permissions/load-actor.ts';
+import { loadActor, loadClientActor } from '../permissions/load-actor.ts';
+import { createServiceAccount, createServiceToken } from '../service-accounts/service.ts';
 import { openSession } from './admin-helpers.ts';
 import { testBrand } from './auth-app.ts';
 import { addMember, createWorkspaceFixture } from './fixtures.ts';
@@ -133,6 +134,9 @@ export type Ids = {
   /** A pending invite for the role `member`, and one for the role `admin`. */
   inviteId: string;
   adminInviteId: string;
+  /** A service account of the public team, with one live token, new for the attempt. */
+  serviceAccountId: string;
+  serviceTokenId: string;
 };
 
 export type EndpointCase = {
@@ -235,6 +239,8 @@ export const PLACEHOLDER_IDS: Ids = {
   deactivatedAdminId: ':memberId',
   inviteId: ':inviteId',
   adminInviteId: ':inviteId',
+  serviceAccountId: ':accountId',
+  serviceTokenId: ':tokenId',
 };
 
 /** `METHOD /route/pattern`, the form `listRoutes` entries are compared in. */
@@ -439,6 +445,55 @@ export const ENDPOINTS: EndpointCase[] = [
     path: (ids) => `${api(ids)}/me`,
     body: { name: 'New Name' },
     minRole: 'guest',
+  },
+
+  // ---- service accounts and their tokens (owners and admins; a private team is listed only by someone who sees it) ----
+  {
+    name: 'service accounts: list',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/service-accounts`,
+    minRole: 'admin',
+  },
+  {
+    name: 'service accounts: create',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/service-accounts`,
+    body: (ids: Ids) => ({ name: `Importer ${ids.uid}`, teamIds: [ids.teamId] }),
+    minRole: 'admin',
+  },
+  {
+    name: 'service accounts: create (private team)',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/service-accounts`,
+    body: (ids: Ids) => ({ name: `Importer ${ids.uid}`, teamIds: [ids.privateTeamId] }),
+    minRole: 'owner',
+  },
+  {
+    name: 'service accounts: change teams',
+    method: 'PUT',
+    path: (ids) => `${api(ids)}/service-accounts/${ids.serviceAccountId}/teams`,
+    body: (ids: Ids) => ({ teamIds: [ids.teamId] }),
+    minRole: 'admin',
+  },
+  {
+    name: 'service accounts: make a token',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/service-accounts/${ids.serviceAccountId}/tokens`,
+    body: { name: 'Rotation' },
+    minRole: 'admin',
+  },
+  {
+    name: 'service accounts: revoke a token',
+    method: 'DELETE',
+    path: (ids) =>
+      `${api(ids)}/service-accounts/${ids.serviceAccountId}/tokens/${ids.serviceTokenId}`,
+    minRole: 'admin',
+  },
+  {
+    name: 'service accounts: deactivate',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/service-accounts/${ids.serviceAccountId}/deactivate`,
+    minRole: 'admin',
   },
 
   // ---- teams: create, edit, the people of a team, the private-team directory ----
@@ -1320,6 +1375,8 @@ export async function newAttempt(
     deactivatedAdminId: UNUSED,
     inviteId: UNUSED,
     adminInviteId: UNUSED,
+    serviceAccountId: UNUSED,
+    serviceTokenId: UNUSED,
   };
 
   const deactivated = async (memberRole: 'member' | 'admin') => {
@@ -1600,6 +1657,22 @@ export async function newAttempt(
   if (needs.has('adminId')) ids.adminId = (await addMember(orm, workspaceId, 'admin')).id;
   if (needs.has('deactivatedId')) ids.deactivatedId = await deactivated('member');
   if (needs.has('deactivatedAdminId')) ids.deactivatedAdminId = await deactivated('admin');
+  if (needs.has('serviceAccountId') || needs.has('serviceTokenId')) {
+    // Made as the workspace owner through the service functions, so the rows are what an admin would have made.
+    const owner = await loadActor(orm, workspaceId, ws.ownerId);
+    if (!owner) throw new Error('the workspace owner has no actor');
+    const created = await createServiceAccount(orm, owner, {
+      name: `Importer ${uid}`,
+      teamIds: [ws.teams.eng],
+    });
+    if (!created.ok) throw new Error(`service account setup answered ${created.code}`);
+    ids.serviceAccountId = created.value.account.id;
+    const minted = await createServiceToken(orm, owner, ids.serviceAccountId, {
+      name: `Token ${uid}`,
+    });
+    if (!minted.ok) throw new Error(`service token setup answered ${minted.code}`);
+    ids.serviceTokenId = minted.value.token.id;
+  }
   if (needs.has('inviteId')) ids.inviteId = await pendingInvite('member');
   if (needs.has('adminInviteId')) ids.adminInviteId = await pendingInvite('admin');
   return { cookie, ids };

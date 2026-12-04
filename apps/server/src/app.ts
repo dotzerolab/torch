@@ -19,6 +19,7 @@ import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createSearchRoutes } from './search/routes.ts';
+import { createServiceAccountRoutes } from './service-accounts/routes.ts';
 import { type AccessBus, createAccessBus } from './sync/access-bus.ts';
 import type { ElectricConfig } from './sync/config.ts';
 import { checkSyncHealth } from './sync/health.ts';
@@ -195,6 +196,7 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createTemplateRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
+    app.route('/api', createServiceAccountRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
   }
 

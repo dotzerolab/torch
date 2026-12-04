@@ -132,7 +132,7 @@ function toTokenDto(row: typeof serviceToken.$inferSelect): ServiceTokenDto {
 
 /**
  * The team rows of this workspace named by `teamIds`, locked in id order. Null when one of them is not in the
- * workspace (unknown, or of another workspace): the caller answers `invalid_input` without telling which.
+ * workspace (unknown, or of another workspace): the caller answers `not_found` without telling which.
  */
 export async function lockTeams(
   tx: Tx,
@@ -319,8 +319,8 @@ const scopeOf = (actor: Actor): Scope => ({
 });
 
 /**
- * Makes an account listed in 1 to 10 teams the actor can see (`invalid_input` for any other id: unknown, of another
- * workspace, or a private team they are not in). The answer carries no secret: tokens are made one by one.
+ * Makes an account listed in 1 to 10 teams the actor can see (`not_found` for any other id: unknown, of another
+ * workspace, or a private team they are not in, all alike). The answer carries no secret: tokens are made one by one.
  */
 export async function createServiceAccount(
   orm: Orm,
@@ -338,8 +338,9 @@ export async function createServiceAccount(
       const teams = await lockTeams(tx, actor.workspaceId, teamIds);
       const now = await stillManager(tx, actor);
       if (!now) return refuse('forbidden', 403);
+      // A team that is private to the actor, unknown or of another workspace answers alike: not found.
       if (!teams || ![...teams.values()].every((row) => canAssignTeamToServiceAccount(now, row))) {
-        return refuse('invalid_input', 400);
+        return refuse('not_found', 404);
       }
       const accountId = await insertServiceAccountRows(tx, scopeOf(actor), { name, teamIds });
       const [account] = await readServiceAccounts(tx, actor.workspaceId, {
@@ -354,7 +355,7 @@ export async function createServiceAccount(
 
 /**
  * Replaces the teams of an account with `teamIds`. Teams the actor cannot see are outside the call: one already on
- * the account stays (it is not listed to them and cannot be removed by them), one that is not is `invalid_input`.
+ * the account stays (it is not listed to them and cannot be removed by them), one that is not is `not_found`.
  * Removing a team removes the row, so the account's next list of that team's issues is empty.
  */
 export async function setServiceAccountTeams(
@@ -383,14 +384,14 @@ export async function setServiceAccountTeams(
     const teams = await lockTeams(tx, actor.workspaceId, [...new Set([...wanted, ...listed])]);
     const now = await stillManager(tx, actor);
     if (!now) return refuse('forbidden', 403);
-    if (!teams) return refuse('invalid_input', 400);
+    if (!teams) return refuse('not_found', 404);
 
     const mayList = (teamId: string) => {
       const row = teams.get(teamId);
       return row !== undefined && canAssignTeamToServiceAccount(now, row);
     };
     const toAdd = [...wanted].filter((teamId) => !listed.has(teamId));
-    if (!toAdd.every(mayList)) return refuse('invalid_input', 400);
+    if (!toAdd.every(mayList)) return refuse('not_found', 404);
     const toRemove = [...listed].filter((teamId) => !wanted.has(teamId) && mayList(teamId));
 
     if (toAdd.length > 0) {
