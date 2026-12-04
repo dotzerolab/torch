@@ -104,4 +104,70 @@ describe.skipIf(!databaseUrl)('migration data steps', () => {
       canceled_at: null,
     });
   });
+
+  it('0009 numbers the events of each workspace 1..n by occurred_at then id and counts them in event_sequence', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    // Leading comment lines belong to the statement that follows them.
+    const code = (statement: string) => statement.replace(/^(--[^\n]*\n)+/, '');
+    const backfill = statementsOf('0009_event_sequence.sql')
+      .map(code)
+      .filter(
+        (statement) =>
+          statement.startsWith('UPDATE "event"') ||
+          statement.startsWith('INSERT INTO "event_sequence"'),
+      );
+    expect(backfill).toHaveLength(2);
+
+    // Ids are chosen so that the order of insertion, of occurred_at and of id all differ.
+    const same = '2026-01-02T03:04:05Z';
+    const rows: { workspace: string; id: string; at: string }[] = [
+      { workspace: a.workspaceId, id: '00000000-0000-4000-8000-00000000000c', at: same },
+      { workspace: a.workspaceId, id: '00000000-0000-4000-8000-00000000000a', at: same },
+      {
+        workspace: a.workspaceId,
+        id: '00000000-0000-4000-8000-00000000000b',
+        at: '2026-01-01T00:00:00Z',
+      },
+      { workspace: b.workspaceId, id: '00000000-0000-4000-8000-00000000000e', at: same },
+      { workspace: b.workspaceId, id: '00000000-0000-4000-8000-00000000000d', at: same },
+    ];
+    for (const row of rows) {
+      await db.pool.query(
+        `insert into event (id, workspace_id, type, version, occurred_at, client, subject_type, subject_id)
+         values ($1, $2, 'issue.created', 1, $3, 'system', 'issue', gen_random_uuid())`,
+        [row.id, row.workspace, row.at],
+      );
+    }
+    // A database from before the step: no numbers and no sequence rows anywhere (the other tests of this file wrote events).
+    const ids = rows.map((row) => row.id);
+    await db.pool.query('update event set seq = null');
+    await db.pool.query('delete from event_sequence');
+
+    for (const statement of backfill) await db.pool.query(statement);
+
+    const numbered = await db.pool.query<{ workspace_id: string; id: string; seq: string }>(
+      'select workspace_id, id, seq from event where id = any($1::uuid[]) order by workspace_id, seq',
+      [ids],
+    );
+    const inOrder = (workspace: string) =>
+      numbered.rows
+        .filter((row) => row.workspace_id === workspace)
+        .map((row) => `${row.seq}:${row.id.slice(-1)}`);
+    expect(inOrder(a.workspaceId)).toEqual(['1:b', '2:a', '3:c']);
+    expect(inOrder(b.workspaceId)).toEqual(['1:d', '2:e']);
+    const sequence = await db.pool.query<{
+      workspace_id: string;
+      last_seq: string;
+      pruned_through: string;
+    }>(
+      'select workspace_id, last_seq, pruned_through from event_sequence where workspace_id = any($1::uuid[]) order by last_seq desc',
+      [[a.workspaceId, b.workspaceId]],
+    );
+    expect(sequence.rows).toEqual([
+      { workspace_id: a.workspaceId, last_seq: '3', pruned_through: '0' },
+      { workspace_id: b.workspaceId, last_seq: '2', pruned_through: '0' },
+    ]);
+  });
 });
