@@ -34,10 +34,7 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   workspace: { system: 'the tenant root: every other table hangs off it' },
   login_token: { system: 'sign-in; the auth tests cover it' },
   session: { system: 'sign-in; the auth tests cover it' },
-  service_token: {
-    system:
-      'bearer tokens of service accounts; the permission object arrives with the admin routes',
-  },
+  service_token: { object: 'service_account' },
   audit_log: { system: 'written by the server; there is no read route yet' },
   event: {
     system: 'read by the integrator API (events/read.ts); numbered at commit by event_assign_seq',

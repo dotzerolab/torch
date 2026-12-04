@@ -10,6 +10,8 @@
 // - member: everything inside the teams they see;
 // - guest: only the teams they belong to, and only the people who share a team with them, never emails; they
 //   create issues and edit only the ones they created, every other issue of their teams they read and comment on.
+// - service account: a guest member that can never sign in (kind `service`); only an owner or admin makes one
+//   and lists teams on it, and its token changes only the issues its account created;
 // Nobody changes their own role or deactivates themselves, and the workspace always keeps one active owner
 // (a rule about counts: the service reads the count under a lock and asks `wouldLeaveNoOwner`).
 export type Role = 'owner' | 'admin' | 'member' | 'guest';
@@ -30,6 +32,7 @@ export const OBJECT_TYPES = [
   'search_hit',
   'mention_candidate',
   'issue_template',
+  'service_account',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -332,4 +335,22 @@ export function canUseTemplates(actor: Actor, team: TeamAccess): boolean {
 /** Create, edit and delete the templates of a team: owners and admins, for the teams they can see. */
 export function canManageTemplates(actor: Actor, team: TeamAccess): boolean {
   return isOwnerOrAdmin(actor) && canSeeTeam(actor, team);
+}
+
+// ---- Service accounts (P1i) ----
+
+/**
+ * Make, change and deactivate service accounts, and make or revoke their tokens: owners and admins. A service account
+ * is a guest, so a leaked token can never reach any of this.
+ */
+export function canManageServiceAccounts(actor: Actor): boolean {
+  return isOwnerOrAdmin(actor);
+}
+
+/**
+ * List a team on a service account: the actor manages service accounts and sees the team. An admin who is not in a
+ * private team joins it first (`canAddSelfToTeam`, audited), so an account never opens a team its maker cannot see.
+ */
+export function canAssignTeamToServiceAccount(actor: Actor, team: TeamAccess): boolean {
+  return canManageServiceAccounts(actor) && canSeeTeam(actor, team);
 }
