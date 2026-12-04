@@ -56,6 +56,8 @@
   "shell.offline": "Offline, {count} waiting",
   "shell.offline.none": "Offline",
   "shell.pending": "{count} waiting to send",
+  "shell.signInToSend.one": "{count} change waits for you to sign in. It is sent once you do.",
+  "shell.signInToSend.other": "{count} changes wait for you to sign in. They are sent once you do.",
   "shell.writeDropped": "A change was not saved: {message}",
   "workspace.sessionError": "Could not check your session. Reload the page.",
   "invite.email.subject": "{inviter} invited you to {workspace} on {brand}",

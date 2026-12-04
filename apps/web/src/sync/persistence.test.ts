@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindSession, bindTestSession, deviceScope, resetIdentityForTests } from './identity.ts';
+import { outboxDatabaseName } from './outbox.ts';
 import {
   ANY_TEAM,
   beginDeviceCopy,
@@ -689,6 +690,23 @@ describe('session start', () => {
 
     expect([...files].sort()).toEqual(['unrelated-app-file', `${mine}-v1`, `${mine}-v1-journal`]);
     expect([...indexedDbs]).toEqual([`${mine}-outbox-v1`]);
+  });
+
+  it("a queue held for a sign-in is the first person's: another person who signs in here neither reads nor keeps it", async () => {
+    const { platform, indexedDbs } = fakePlatform();
+    const FIRST = MEMBER_A;
+    const SECOND = '4d4d4d4d-1111-4222-8333-444444444444';
+    // The first person's session ended with writes waiting: their outbox database is what the device keeps.
+    bindSession([{ id: WS_A, memberId: FIRST }]);
+    const firstQueue = outboxDatabaseName(WS_A);
+    indexedDbs.add(firstQueue);
+
+    // Another person signs in on the same browser: their queue has another name, and the first one is removed.
+    await startDeviceSession([{ id: WS_A, memberId: SECOND }], platform);
+    const secondQueue = outboxDatabaseName(WS_A);
+
+    expect(secondQueue).not.toBe(firstQueue);
+    expect(indexedDbs.has(firstQueue)).toBe(false);
   });
 
   it('names nothing before it has bound the session', async () => {

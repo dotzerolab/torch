@@ -56,6 +56,8 @@
   "shell.offline": "Offline, {count} in attesa",
   "shell.offline.none": "Offline",
   "shell.pending": "{count} in attesa di invio",
+  "shell.signInToSend.one": "{count} modifica attende il tuo accesso. Viene inviata appena accedi.",
+  "shell.signInToSend.other": "{count} modifiche attendono il tuo accesso. Vengono inviate appena accedi.",
   "shell.writeDropped": "Una modifica non è stata salvata: {message}",
   "workspace.sessionError": "Impossibile verificare la sessione. Ricarica la pagina.",
   "invite.email.subject": "{inviter} ti invita a unirti a {workspace} su {brand}",

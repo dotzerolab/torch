@@ -4,12 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../design/locale.tsx';
 
 let waiting = 3;
+let blocked = false;
 const heard = new Set<() => void>();
+const heardSignIn = new Set<() => void>();
 vi.mock('../sync/outbox.ts', () => ({
   pendingCount: () => waiting,
   subscribePending: (listener: () => void) => {
     heard.add(listener);
     return () => heard.delete(listener);
+  },
+  needsSignIn: () => blocked,
+  subscribeNeedsSignIn: (listener: () => void) => {
+    heardSignIn.add(listener);
+    return () => heardSignIn.delete(listener);
   },
 }));
 
@@ -21,6 +28,7 @@ const setOnline = (online: boolean) =>
 afterEach(() => {
   setOnline(true);
   waiting = 3;
+  blocked = false;
 });
 
 describe('OfflineBanner', () => {
@@ -70,5 +78,77 @@ describe('OfflineBanner', () => {
       for (const listener of [...heard]) listener();
     });
     expect(screen.getByRole('status')).toHaveTextContent('1 waiting to send');
+  });
+
+  it('says how many changes wait for the person to sign in, with a link to /login, in English and Italian', () => {
+    blocked = true;
+    const { rerender } = render(
+      <LocaleProvider locale="en">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 changes wait for you to sign in');
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    waiting = 1;
+    rerender(
+      <LocaleProvider locale="en">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('1 change waits for you to sign in');
+    rerender(
+      <LocaleProvider locale="it">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('1 modifica attende il tuo accesso');
+    expect(screen.getByRole('link', { name: 'Accedi' })).toHaveAttribute('href', '/login');
+    waiting = 3;
+    rerender(
+      <LocaleProvider locale="it">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 modifiche attendono il tuo accesso');
+  });
+
+  it('keeps the normal text, and no link, while no sign-in is needed', () => {
+    render(
+      <LocaleProvider locale="en">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 waiting to send');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('follows the outbox: the sign-in text appears when a write is answered 401, and goes after `resume`', () => {
+    render(
+      <LocaleProvider locale="en">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 waiting to send');
+    blocked = true;
+    act(() => {
+      for (const listener of [...heardSignIn]) listener();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('3 changes wait for you to sign in');
+    blocked = false;
+    act(() => {
+      for (const listener of [...heardSignIn]) listener();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('3 waiting to send');
+  });
+
+  it('shows the sign-in text also when the browser reports no connection', () => {
+    setOnline(false);
+    blocked = true;
+    render(
+      <LocaleProvider locale="en">
+        <OfflineBanner workspaceId="w" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 changes wait for you to sign in');
   });
 });
