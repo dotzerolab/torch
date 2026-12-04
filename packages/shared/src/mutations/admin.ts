@@ -41,6 +41,12 @@ function isTimeZone(value: string): boolean {
   }
 }
 
+/**
+ * Service accounts take their handle from this prefix (`svc-` and eight hex characters), so a person never may: the
+ * profile route refuses it and a handle derived from a name steps around it.
+ */
+export const RESERVED_HANDLE_PREFIX = 'svc-';
+
 const hasAField = (input: Record<string, unknown>) =>
   Object.values(input).some((value) => value !== undefined);
 const AT_LEAST_ONE = { message: 'at least one field is required' };
@@ -56,6 +62,9 @@ export const profileUpdateInput = z
     handle: z
       .string()
       .regex(/^[a-z0-9][a-z0-9_-]{1,31}$/)
+      .refine((handle) => !handle.startsWith(RESERVED_HANDLE_PREFIX), {
+        message: 'this handle prefix is reserved',
+      })
       .optional(),
     locale: locale.optional(),
     timezone: z.string().refine(isTimeZone, { message: 'not an IANA time zone' }).optional(),
@@ -99,7 +108,8 @@ export type InviteAcceptInput = z.infer<typeof inviteAcceptInput>;
 /**
  * A handle from a display name: accents stripped, lower-case, spaces to `-`, everything outside `[a-z0-9_-]`
  * dropped, repeats collapsed, edges trimmed, at most 28 characters (room for a `-2` suffix). Fewer than two
- * characters left gives `user`. The result always satisfies the profile handle rule.
+ * characters left gives `user`. The reserved service prefix is stepped around (`u-` in front). The result always
+ * satisfies the profile handle rule.
  */
 export function slugifyHandle(displayName: string): string {
   const handle = displayName
@@ -112,5 +122,47 @@ export function slugifyHandle(displayName: string): string {
     .replace(/_{2,}/g, '_')
     .slice(0, 28)
     .replace(/^[-_]+|[-_]+$/g, '');
+  if (handle.startsWith(RESERVED_HANDLE_PREFIX)) {
+    return `u-${handle}`.slice(0, 28).replace(/[-_]+$/g, '');
+  }
   return handle.length >= 2 ? handle : 'user';
 }
+
+// ---- Service accounts and their tokens (P1i) ----
+
+/** The most teams one account lists, the most live (not revoked) tokens it holds, and the range of its rate limit. */
+export const MAX_ACCOUNT_TEAMS = 10;
+export const MAX_LIVE_TOKENS = 20;
+export const DEFAULT_RATE_LIMIT_PER_MINUTE = 300;
+export const MIN_RATE_LIMIT_PER_MINUTE = 1;
+export const MAX_RATE_LIMIT_PER_MINUTE = 6000;
+
+export const serviceAccountCreateInput = z.strictObject({
+  name,
+  teamIds: z
+    .array(id)
+    .min(1)
+    .max(MAX_ACCOUNT_TEAMS)
+    .refine(uniqueIds, { message: 'team ids must be unique' }),
+});
+export type ServiceAccountCreateInput = z.infer<typeof serviceAccountCreateInput>;
+
+/** The whole list of teams an account is in; the empty list parks it (its tokens work and see nothing). */
+export const serviceAccountTeamsInput = z.strictObject({
+  teamIds: z
+    .array(id)
+    .max(MAX_ACCOUNT_TEAMS)
+    .refine(uniqueIds, { message: 'team ids must be unique' }),
+});
+export type ServiceAccountTeamsInput = z.infer<typeof serviceAccountTeamsInput>;
+
+export const serviceTokenCreateInput = z.strictObject({
+  name,
+  rateLimitPerMinute: z
+    .number()
+    .int()
+    .min(MIN_RATE_LIMIT_PER_MINUTE)
+    .max(MAX_RATE_LIMIT_PER_MINUTE)
+    .optional(),
+});
+export type ServiceTokenCreateInput = z.infer<typeof serviceTokenCreateInput>;

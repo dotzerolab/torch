@@ -35,6 +35,7 @@ import { refuse, succeed } from '../util/refusal.ts';
 import type { ServiceResult } from '../util/result.ts';
 import { isUuid } from '../util/uuid.ts';
 
+/** `memberCount` counts people; a service account listed on the team is not one. */
 export type DirectoryTeam = {
   id: string;
   key: string;
@@ -53,12 +54,20 @@ async function lockTeam(tx: Tx, workspaceId: string, teamId: string): Promise<Te
   return row ?? null;
 }
 
-async function countMembers(tx: Tx, teamId: string): Promise<number> {
+/**
+ * The PEOPLE of a team: a service account holds a seat in a team (it reads and creates there) but is not somebody who
+ * can open the team, so the "a private team keeps a member" rules never count it.
+ */
+async function countPeople(tx: Tx, teamId: string): Promise<number> {
   const [row] = await tx
-    .select({ members: count() })
+    .select({ people: count() })
     .from(teamMember)
-    .where(eq(teamMember.teamId, teamId));
-  return row?.members ?? 0;
+    .innerJoin(
+      member,
+      and(eq(member.workspaceId, teamMember.workspaceId), eq(member.id, teamMember.memberId)),
+    )
+    .where(and(eq(teamMember.teamId, teamId), eq(member.kind, 'person')));
+  return row?.people ?? 0;
 }
 
 /**
@@ -148,7 +157,7 @@ export async function updateTeam(
     const [current] = await tx.select({ name: team.name }).from(team).where(eq(team.id, teamId));
     const renamed = changes.name !== undefined && changes.name !== current?.name;
     const privacyChanged = changes.private !== undefined && changes.private !== access.private;
-    if (privacyChanged && changes.private && (await countMembers(tx, teamId)) < 1) {
+    if (privacyChanged && changes.private && (await countPeople(tx, teamId)) < 1) {
       return refuse('private_team_needs_member', 409);
     }
 
@@ -181,7 +190,9 @@ export async function updateTeam(
 }
 
 /**
- * Adds an active member of the workspace to a team. Owners and admins manage the people of the teams they can see.
+ * Adds an active PERSON of the workspace to a team. A service account is not one (404, as for an id of another
+ * workspace): its teams change only through `setServiceAccountTeams`. Owners and admins manage the people of the teams
+ * they can see.
  * One more door: an owner or admin may add THEMSELVES to a private team they cannot see (audited as
  * `team.admin_joined`); adding anybody else to a team the actor cannot see stays 404. Adding twice is a 200 no-op.
  */
@@ -216,6 +227,7 @@ export async function addTeamMember(
         and(
           eq(member.workspaceId, actor.workspaceId),
           eq(member.id, memberId),
+          eq(member.kind, 'person'),
           isNull(member.deactivatedAt),
         ),
       )
@@ -267,23 +279,29 @@ export async function removeTeamMember(
     if (!canSeeTeam(now, access)) return refuse('not_found', 404);
     if (!canManageTeamMembership(now, access)) return refuse('forbidden', 403);
 
+    // An id that is no person of this workspace (unknown, of another workspace, or a service account, whose teams
+    // change only through `setServiceAccountTeams`) is not found, before anything is written. A plain read: no lock is
+    // taken here, so the lock order stays team row, then nothing else.
+    const [known] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.workspaceId, actor.workspaceId),
+          eq(member.id, memberId),
+          eq(member.kind, 'person'),
+        ),
+      );
+    if (!known) return refuse('not_found', 404);
+
     const [membership] = await tx
       .select({ memberId: teamMember.memberId })
       .from(teamMember)
       .where(and(eq(teamMember.teamId, teamId), eq(teamMember.memberId, memberId)));
-    if (!membership) {
-      // Nothing to remove: a member of this workspace who is not in the team is an idempotent no-op, but an id that
-      // is no member of this workspace (unknown, or of another workspace) is not found. A plain read: no lock is
-      // taken here, so the lock order stays team row, then nothing else.
-      const [known] = await tx
-        .select({ id: member.id })
-        .from(member)
-        .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.id, memberId)));
-      if (!known) return refuse('not_found', 404);
-      return succeed({ txid: await currentTxid(tx) });
-    }
+    // Nothing to remove: a person of this workspace who is not in the team is an idempotent no-op.
+    if (!membership) return succeed({ txid: await currentTxid(tx) });
 
-    if (access.private && (await countMembers(tx, teamId)) <= 1) {
+    if (access.private && (await countPeople(tx, teamId)) <= 1) {
       return refuse('private_team_needs_member', 409);
     }
 
@@ -312,7 +330,7 @@ export async function removeTeamMember(
 }
 
 /**
- * The management directory of private teams: key, name and member count, and whether the caller is in it. Owners
+ * The management directory of private teams: key, name and people count, and whether the caller is in it. Owners
  * and admins only, so a private team nobody can reach is never lost. It never carries issues or people.
  */
 export async function listPrivateTeamDirectory(
@@ -326,13 +344,22 @@ export async function listPrivateTeamDirectory(
       id: team.id,
       key: team.key,
       name: team.name,
-      memberCount: count(teamMember.memberId),
+      memberCount: count(member.id),
       isMember: sql<boolean>`coalesce(bool_or(${teamMember.memberId} = ${actor.memberId}), false)`,
     })
     .from(team)
     .leftJoin(
       teamMember,
       and(eq(teamMember.workspaceId, team.workspaceId), eq(teamMember.teamId, team.id)),
+    )
+    // People only: a service account holds a seat but cannot open the team (see `countPeople`).
+    .leftJoin(
+      member,
+      and(
+        eq(member.workspaceId, teamMember.workspaceId),
+        eq(member.id, teamMember.memberId),
+        eq(member.kind, 'person'),
+      ),
     )
     .where(and(eq(team.workspaceId, actor.workspaceId), eq(team.private, true)))
     .groupBy(team.id)

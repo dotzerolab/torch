@@ -267,3 +267,32 @@ describe('slugifyHandle', () => {
     }
   });
 });
+
+describe('the reserved handle prefix svc- (service accounts)', () => {
+  it('a person cannot choose a handle that starts with it', () => {
+    for (const handle of ['svc-ab', 'svc-abcd1234', 'svc-x-y_z']) {
+      expect(profileUpdateInput.safeParse({ handle }).success, handle).toBe(false);
+    }
+    for (const handle of ['svc', 'svc_ab', 'svcs-ab', 'my-svc-ab', 'xsvc-ab']) {
+      expect(profileUpdateInput.safeParse({ handle }).success, handle).toBe(true);
+    }
+  });
+
+  it('a handle derived from a name never starts with it, and is still a valid handle', () => {
+    for (const name of [
+      'svc-bot',
+      'Svc Bot',
+      'SVC-BOT',
+      'svc--x',
+      'Svc  Bot 2',
+      `svc-${'x'.repeat(40)}`,
+    ]) {
+      const handle = slugifyHandle(name);
+      expect(handle.startsWith('svc-'), name).toBe(false);
+      expect(handle.length, name).toBeLessThanOrEqual(28);
+      expect(profileUpdateInput.safeParse({ handle }).success, name).toBe(true);
+    }
+    expect(slugifyHandle('svc-bot')).toBe('u-svc-bot');
+    expect(slugifyHandle('svc')).toBe('svc');
+  });
+});

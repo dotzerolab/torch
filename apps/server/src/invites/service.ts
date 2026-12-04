@@ -554,8 +554,19 @@ async function emptiedPrivateTeams(
         eq(team.workspaceId, workspaceId),
         inArray(team.id, [...teamIds]),
         eq(team.private, true),
+        // Nobody who can open it: a service account listed on the team does not count (it never signs in).
         notExists(
-          tx.select({ one: sql`1` }).from(teamMember).where(eq(teamMember.teamId, team.id)),
+          tx
+            .select({ one: sql`1` })
+            .from(teamMember)
+            .innerJoin(
+              member,
+              and(
+                eq(member.workspaceId, teamMember.workspaceId),
+                eq(member.id, teamMember.memberId),
+              ),
+            )
+            .where(and(eq(teamMember.teamId, team.id), eq(member.kind, 'person'))),
         ),
       ),
     )
