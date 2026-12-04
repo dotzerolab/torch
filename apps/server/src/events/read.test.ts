@@ -3,7 +3,7 @@
 import { teamMember } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { Db } from '../db.ts';
+import { createDb, type Db } from '../db.ts';
 import { createWorkspaceFixture, pgErrorCode, type WorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, makeIssue } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -16,6 +16,7 @@ import {
   MAX_EVENT_LIMIT,
   readEvents,
 } from './read.ts';
+import { pruneEvents } from './retention.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -83,11 +84,12 @@ describe.skipIf(!databaseUrl)('readEvents (Postgres)', () => {
       actorId?: string | null;
       client?: 'web' | 'api' | 'system';
       data?: Record<string, unknown>;
+      at?: Date;
     } = {},
   ): Promise<{ id: string; seq: number; subjectId: string }> {
     const { rows } = await db.pool.query<{ id: string; subject_id: string }>(
-      `insert into event (workspace_id, team_id, type, version, actor_id, client, subject_type, subject_id, data)
-       values ($1, $2, $3, 1, $4, $5, 'issue', gen_random_uuid(), $6::jsonb)
+      `insert into event (workspace_id, team_id, type, version, actor_id, client, subject_type, subject_id, data, occurred_at)
+       values ($1, $2, $3, 1, $4, $5, 'issue', gen_random_uuid(), $6::jsonb, coalesce($7::timestamptz, now()))
        returning id, subject_id`,
       [
         f.workspaceId,
@@ -96,6 +98,7 @@ describe.skipIf(!databaseUrl)('readEvents (Postgres)', () => {
         over.actorId === undefined ? f.members.owner.id : over.actorId,
         over.client ?? 'web',
         JSON.stringify(over.data ?? { identifier: 'ENG-1' }),
+        over.at ?? null,
       ],
     );
     const row = rows[0];
@@ -409,5 +412,39 @@ describe.skipIf(!databaseUrl)('readEvents (Postgres)', () => {
     } finally {
       spy.stop();
     }
+  });
+  it('a prune that commits between the two reads gives the page or 410, never a page with a hole', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const old = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000);
+    for (let i = 0; i < 3; i++) await putEvent(db, f, { at: old });
+    for (let i = 0; i < 2; i++) await putEvent(db, f);
+    const reader = await actorOf(db, f, 'owner');
+    // The prune runs on a connection of its own, right before the event rows of the page are read.
+    const pruner = createDb(String(db.pool.options.connectionString));
+    let pruned = 0;
+    const spy = spyOnPool(db.pool, {
+      before: async (text) => {
+        if (pruned > 0 || !/from "event"/.test(text)) return;
+        pruned = await pruneEvents(pruner.orm, new Date());
+      },
+    });
+    try {
+      // Number 1 is a valid cursor in the snapshot of the page (nothing was pruned yet).
+      const page = got(await readEvents(db.orm, reader, { after: encodeEventCursor(1) })).value;
+      expect(pruned).toBe(3);
+      // The page is the old snapshot: numbers 2 to 5, no hole although 2 and 3 are gone by now.
+      expect(page.events.map((event) => decodeEventCursor(event.cursor))).toEqual([2, 3, 4, 5]);
+      expect(decodeEventCursor(page.nextCursor)).toBe(5);
+    } finally {
+      spy.stop();
+      await pruner.close();
+    }
+    // A later page with the same cursor is told the truth.
+    expect(await readEvents(db.orm, reader, { after: encodeEventCursor(1) })).toMatchObject({
+      ok: false,
+      status: 410,
+      code: 'cursor_expired',
+    });
   });
 });

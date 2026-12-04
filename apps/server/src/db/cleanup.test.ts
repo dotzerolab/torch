@@ -214,6 +214,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 4,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        events: 0,
       });
       expect(second).toEqual({
         loginTokens: 0,
@@ -221,6 +222,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 0,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        events: 0,
       });
     });
   });
@@ -247,7 +249,31 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 0,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        events: 0,
       });
+    });
+  });
+
+  it('removes events older than 90 days and reports how many', async () => {
+    await withTempDatabase(async (db) => {
+      const f = await createWorkspaceFixture(db.orm);
+      const put = (at: Date) =>
+        db.pool.query(
+          `insert into event (workspace_id, team_id, type, version, occurred_at, client, subject_type, subject_id)
+           values ($1, $2, 'issue.created', 1, $3, 'system', 'issue', gen_random_uuid())`,
+          [f.workspaceId, f.teams.eng.id, at],
+        );
+      await put(ago(91 * DAY));
+      await put(ago(90 * DAY + MINUTE));
+      await put(ago(89 * DAY));
+
+      const first = await cleanupExpiredRows(db.orm, NOW);
+      const second = await cleanupExpiredRows(db.orm, NOW);
+
+      expect(first.events).toBe(2);
+      expect(second.events).toBe(0);
+      const left = await db.pool.query<{ seq: string }>('select seq from event');
+      expect(left.rows.map((row) => row.seq)).toEqual(['3']);
     });
   });
 

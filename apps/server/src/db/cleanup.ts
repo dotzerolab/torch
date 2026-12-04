@@ -4,6 +4,7 @@
 import { attachment, idempotencyKey, invite, loginToken, session } from '@torch/shared/db/schema';
 import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
+import { pruneEvents } from '../events/retention.ts';
 import { stagingKeyOf } from '../files/keys.ts';
 import type { FileStorage } from '../files/storage.ts';
 
@@ -16,6 +17,7 @@ export type CleanupCounts = {
   invites: number;
   idempotencyKeys: number;
   pendingAttachments: number;
+  events: number;
 };
 
 /** How long an upload may stay unfinished before the row and any object are removed. */
@@ -28,7 +30,7 @@ const ATTACHMENT_BATCH = 200;
  * and idempotency keys older than 24 hours (a replay window, not a record), and, when `storage` is given, uploads that
  * stayed pending for over 24 hours (rows that queued a removal are among them, see files/attachments.ts) together with
  * their objects: a row goes only after its object did, so an object that cannot be removed now is tried again on the
- * next run. `now` is a parameter so tests move the clock. Running it again at the same `now` deletes nothing.
+ * next run, and outbox events older than 90 days (see events/retention.ts). `now` is a parameter so tests move the clock. Running it again at the same `now` deletes nothing.
  */
 export async function cleanupExpiredRows(
   orm: Orm,
@@ -53,12 +55,14 @@ export async function cleanupExpiredRows(
     .delete(idempotencyKey)
     .where(lt(idempotencyKey.createdAt, new Date(now.getTime() - DAY_MS)));
   const pendingAttachments = storage ? await removeStaleUploads(orm, now, storage) : 0;
+  const events = await pruneEvents(orm, now);
   return {
     loginTokens: loginTokens.rowCount ?? 0,
     sessions: sessions.rowCount ?? 0,
     invites: invites.rowCount ?? 0,
     idempotencyKeys: idempotencyKeys.rowCount ?? 0,
     pendingAttachments,
+    events,
   };
 }
 
