@@ -63,7 +63,7 @@ async function lockWorkspace(tx: Tx, workspaceId: string): Promise<void> {
     .for('no key update');
 }
 
-/** The member row, locked; null for an id that is not in this workspace. */
+/** The row of a person of this workspace, locked; null for an id that is not one (a service account included). */
 async function lockTarget(tx: Tx, workspaceId: string, memberId: string): Promise<Target | null> {
   const [row] = await tx
     .select({
@@ -73,7 +73,10 @@ async function lockTarget(tx: Tx, workspaceId: string, memberId: string): Promis
       deactivatedAt: member.deactivatedAt,
     })
     .from(member)
-    .where(and(eq(member.workspaceId, workspaceId), eq(member.id, memberId)))
+    // A person only: a service account is administered through its own functions, and its row is never locked here.
+    .where(
+      and(eq(member.workspaceId, workspaceId), eq(member.id, memberId), eq(member.kind, 'person')),
+    )
     .for('no key update');
   return row ?? null;
 }
@@ -107,7 +110,7 @@ async function actorStillCurrent(tx: Tx, actor: Actor): Promise<boolean> {
   return now !== null && now.role === actor.role;
 }
 
-/** Every member of the workspace with their email, deactivated ones included: owners and admins only. */
+/** Every person of the workspace with their email, deactivated ones included: owners and admins only. Service accounts have their own list. */
 export async function listMembers(
   orm: Orm,
   actor: Actor,
@@ -126,7 +129,7 @@ export async function listMembers(
       createdAt: member.createdAt,
     })
     .from(member)
-    .where(eq(member.workspaceId, actor.workspaceId))
+    .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.kind, 'person')))
     .orderBy(asc(member.createdAt), asc(member.id));
 
   return succeed(

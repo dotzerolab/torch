@@ -1,5 +1,11 @@
 // Turns a (workspace, member) pair into the `Actor` the shared permission module decides on.
-import { type ActivityClient, member, team, teamMember } from '@torch/shared/db/schema';
+import {
+  type ActivityClient,
+  type MemberKind,
+  member,
+  team,
+  teamMember,
+} from '@torch/shared/db/schema';
 import { type Actor, canSeeMember, canSeeTeam, type TeamAccess } from '@torch/shared/permissions';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
@@ -19,12 +25,15 @@ export type ActorResolver = {
 
 /**
  * The actor for an active member of the workspace; null for a missing, deactivated or other-workspace member.
- * The ids in the Actor are the stored values, not the caller's strings.
+ * The ids in the Actor are the stored values, not the caller's strings. `kind` is the kind of member the caller expects
+ * (a person, unless it says `service`): a session resolves people, a bearer token resolves service accounts, and a
+ * member of the other kind is no actor there. The default fails closed.
  */
 export async function loadActor(
   orm: Orm,
   workspaceId: string,
   memberId: string,
+  kind: MemberKind = 'person',
 ): Promise<Actor | null> {
   if (!isUuid(workspaceId) || !isUuid(memberId)) return null;
 
@@ -44,6 +53,7 @@ export async function loadActor(
       and(
         eq(member.workspaceId, workspaceId),
         eq(member.id, memberId),
+        eq(member.kind, kind),
         isNull(member.deactivatedAt),
       ),
     );
@@ -61,8 +71,9 @@ export async function loadClientActor(
   workspaceId: string,
   memberId: string,
   client: ActivityClient,
+  kind: MemberKind = 'person',
 ): Promise<ClientActor | null> {
-  const actor = await loadActor(orm, workspaceId, memberId);
+  const actor = await loadActor(orm, workspaceId, memberId, kind);
   return actor ? { ...actor, client } : null;
 }
 

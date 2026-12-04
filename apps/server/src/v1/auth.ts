@@ -62,7 +62,13 @@ export function createServiceTokenAuth(deps: { orm: Orm; now?: () => Date }): {
         .limit(1);
       if (!row) return null;
 
-      const actor = await loadClientActor(deps.orm, row.workspaceId, row.memberId, 'api');
+      const actor = await loadClientActor(
+        deps.orm,
+        row.workspaceId,
+        row.memberId,
+        'api',
+        'service',
+      );
       if (!actor) return null;
 
       const at = now();

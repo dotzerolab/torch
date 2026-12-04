@@ -47,6 +47,14 @@ function isTimeZone(value: string): boolean {
  */
 export const RESERVED_HANDLE_PREFIX = 'svc-';
 
+/**
+ * Service accounts take an address under this domain (RFC 2606: it never receives mail), `<member id>@service.invalid`.
+ * No sign-in link or invitation can go to it, and the member table's own check keeps the two kinds apart.
+ */
+export const SERVICE_EMAIL_DOMAIN = 'service.invalid';
+export const isServiceEmail = (email: string): boolean =>
+  email.trim().toLowerCase().endsWith(`@${SERVICE_EMAIL_DOMAIN}`);
+
 const hasAField = (input: Record<string, unknown>) =>
   Object.values(input).some((value) => value !== undefined);
 const AT_LEAST_ONE = { message: 'at least one field is required' };

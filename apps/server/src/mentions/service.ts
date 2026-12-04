@@ -54,7 +54,13 @@ export async function listMentionCandidates(
           teamMember,
           and(eq(teamMember.workspaceId, member.workspaceId), eq(teamMember.memberId, member.id)),
         )
-        .where(and(eq(member.workspaceId, asker.workspaceId), isNull(member.deactivatedAt)));
+        .where(
+          and(
+            eq(member.workspaceId, asker.workspaceId),
+            eq(member.kind, 'person'),
+            isNull(member.deactivatedAt),
+          ),
+        );
 
       const people = new Map<string, { dto: MentionCandidateDto; actor: Actor }>();
       for (const row of rows) {

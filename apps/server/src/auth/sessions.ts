@@ -1,7 +1,7 @@
 // Session rows: one per (workspace, member), all behind one cookie token (so one hash). The cookie holds a
 // random token; only its SHA-256 is stored.
 import { member, session, workspace } from '@torch/shared/db/schema';
-import { and, asc, eq, gt, isNull, lte, max, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, max, sql } from 'drizzle-orm';
 import { generateCookie } from 'hono/cookie';
 import type { Orm, Tx } from '../db.ts';
 import { isUuid } from '../util/uuid.ts';
@@ -95,17 +95,38 @@ export async function createSessionsForMembers(
   const { now, userAgent } = input;
   const token = generateToken();
   const tokenHash = hashToken(token);
-  await tx.insert(session).values(
-    members.map((row) => ({
-      workspaceId: row.workspaceId,
-      memberId: row.memberId,
-      tokenHash,
-      createdAt: now,
-      lastSeenAt: now,
-      expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
-      userAgent,
-    })),
-  );
+  // A service account never holds a session, whatever the caller passed: the sink filters, so a path added later
+  // cannot open one by forgetting to.
+  const people =
+    members.length === 0
+      ? []
+      : await tx
+          .select({ id: member.id })
+          .from(member)
+          .where(
+            and(
+              inArray(
+                member.id,
+                members.map((row) => row.memberId),
+              ),
+              eq(member.kind, 'person'),
+            ),
+          );
+  const allowed = new Set(people.map((row) => row.id));
+  const rows = members.filter((row) => allowed.has(row.memberId));
+  if (rows.length > 0) {
+    await tx.insert(session).values(
+      rows.map((row) => ({
+        workspaceId: row.workspaceId,
+        memberId: row.memberId,
+        tokenHash,
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+        userAgent,
+      })),
+    );
+  }
   return token;
 }
 

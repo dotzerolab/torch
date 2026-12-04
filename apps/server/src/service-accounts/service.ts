@@ -16,6 +16,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { member, serviceToken, team, teamMember } from '@torch/shared/db/schema';
 import {
   MAX_LIVE_TOKENS,
+  SERVICE_EMAIL_DOMAIN,
   type ServiceAccountCreateInput,
   type ServiceTokenCreateInput,
   serviceAccountCreateInput,
@@ -180,7 +181,7 @@ export async function insertServiceAccountRows(
   await tx.insert(member).values({
     id: accountId,
     workspaceId: scope.workspaceId,
-    email: `${accountId}@service.invalid`,
+    email: `${accountId}@${SERVICE_EMAIL_DOMAIN}`,
     name: input.name,
     handle: `svc-${randomBytes(4).toString('hex')}`,
     role: 'guest',

@@ -14,8 +14,9 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Tx } from '../db.ts';
 
 /**
- * Of `ids`, the active members of the team's workspace who can see the team (an assignee or a subscriber must be
- * able to open the issue). A deactivated member, a member of another workspace and a guest outside the team drop out.
+ * Of `ids`, the active PEOPLE of the team's workspace who can see the team (an assignee or a subscriber must be
+ * able to open the issue). A deactivated member, a member of another workspace, a guest outside the team and a
+ * service account drop out: an integrator is never assigned, subscribed or mentioned.
  */
 export async function membersWhoCanSeeTeam(
   tx: Tx,
@@ -38,6 +39,7 @@ export async function membersWhoCanSeeTeam(
       and(
         eq(member.workspaceId, access.workspaceId),
         inArray(member.id, [...ids]),
+        eq(member.kind, 'person'),
         isNull(member.deactivatedAt),
       ),
     );
