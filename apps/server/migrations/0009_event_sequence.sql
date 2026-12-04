@@ -1,8 +1,8 @@
 -- The outbox is numbered per workspace, at commit, by a deferred constraint trigger (event_assign_seq): a reader that has
 -- seen number N has seen every committed event below N, a rolled back transaction uses no number, and no application
 -- statement ever waits on the sequence row (it is locked only while the commit runs). `seq` stays nullable because NOT NULL
--- cannot be deferred; a test pins that no committed row is null. Nothing may SET CONSTRAINTS (that would fire the trigger
--- in the middle of a transaction); a test forbids it. `ord` ranks the rows of one transaction and nothing else.
+-- cannot be deferred; a test pins that no committed row is null. Nothing may switch constraints to immediate (that would
+-- fire the trigger in the middle of a transaction); a test forbids it. `ord` ranks the rows of one transaction only.
 CREATE TABLE "event_sequence" (
 	"workspace_id" uuid PRIMARY KEY NOT NULL,
 	"last_seq" bigint DEFAULT 0 NOT NULL,
