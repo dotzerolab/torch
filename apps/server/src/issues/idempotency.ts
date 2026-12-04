@@ -1,93 +1,11 @@
-// `Idempotency-Key` for the writes of the issue API (spec section 6): the same person, key and request get the stored
-// answer again and write nothing; the same key with another request is 422. The record is written in the transaction of
-// the change, so a change that is refused or rolled back never keeps its key, and two requests with one key at the same
-// time make one change (the second waits for the first, then replays it). Create, update, archive, relations, links and
-// subscribers all go through here.
-import { createHash } from 'node:crypto';
-import { idempotencyKey } from '@torch/shared/db/schema';
-import { and, eq } from 'drizzle-orm';
+// `Idempotency-Key` for the writes of the issue API (spec section 6): the key, the hash and the replay itself live in
+// `mutations/idempotency.ts`; what is left here is what only the issue writes need, a change in its own transaction that
+// stays idempotent under the header. Update, archive, relations, links and subscribers all go through `idempotentChange`.
 import type { Orm, Tx } from '../db.ts';
+import { withIdempotency } from '../mutations/idempotency.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
-import { IssueRefusal, refusal } from './errors.ts';
+import { IssueRefusal } from './errors.ts';
 import type { Failure } from './update-issue.ts';
-
-/** What a change answers and the status it answered with: both are stored and given back on a replay. */
-export type StoredResult<T> = { status: number; body: T };
-
-/** Sorted keys at every depth, so two bodies with the same content hash the same whatever the key order. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-/** The hash of a request: what it does (`operation`, with the ids in the path) and its body. */
-export const hashRequest = (input: unknown): string =>
-  createHash('sha256').update(canonicalJson(input)).digest('hex');
-
-/**
- * Runs `run` once per key. Without a key it just runs. With one, the key row is inserted first: a second request with the
- * same key waits on it until the first commits (then it replays the stored answer) or rolls back (then it runs). A key
- * seen before with another `hashOf` is 422 `idempotency_key_reused`. The answer of `run` is stored in the same transaction.
- *
- * Refusals are thrown (`IssueRefusal`), never returned, so the transaction rolls back and the key row goes with it.
- */
-export async function withIdempotency<T>(
-  tx: Tx,
-  actor: Pick<ClientActor, 'workspaceId' | 'memberId'>,
-  key: string | undefined,
-  hashOf: string,
-  run: () => Promise<StoredResult<T>>,
-): Promise<StoredResult<T> & { replayed: boolean }> {
-  if (key === undefined) return { ...(await run()), replayed: false };
-
-  const inserted = await tx
-    .insert(idempotencyKey)
-    .values({
-      workspaceId: actor.workspaceId,
-      actorId: actor.memberId,
-      key,
-      requestHash: hashOf,
-      status: 0,
-      response: {},
-    })
-    .onConflictDoNothing()
-    .returning({ key: idempotencyKey.key });
-
-  if (inserted.length === 0) {
-    const [stored] = await tx
-      .select()
-      .from(idempotencyKey)
-      .where(
-        and(
-          eq(idempotencyKey.workspaceId, actor.workspaceId),
-          eq(idempotencyKey.actorId, actor.memberId),
-          eq(idempotencyKey.key, key),
-        ),
-      );
-    if (!stored) throw refusal('not_found', 404);
-    if (stored.requestHash !== hashOf) throw refusal('idempotency_key_reused', 422);
-    return { status: stored.status, body: stored.response as T, replayed: true };
-  }
-
-  const result = await run();
-  await tx
-    .update(idempotencyKey)
-    .set({ status: result.status, response: result.body as never })
-    .where(
-      and(
-        eq(idempotencyKey.workspaceId, actor.workspaceId),
-        eq(idempotencyKey.actorId, actor.memberId),
-        eq(idempotencyKey.key, key),
-      ),
-    );
-  return { ...result, replayed: false };
-}
 
 /** The options every idempotent write takes: the `Idempotency-Key` header, when the caller sent one. */
 export type IdempotencyOptions = { idempotencyKey?: string };

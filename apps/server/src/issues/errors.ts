@@ -32,6 +32,8 @@ export const ISSUE_ERROR_CODES = [
   'search_timeout',
   // Templates.
   'template_limit',
+  // Saved views.
+  'view_limit',
 ] as const;
 export type IssueErrorCode = (typeof ISSUE_ERROR_CODES)[number];
 
@@ -70,6 +72,7 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   rate_limited: 'Too many requests. Try again in a moment.',
   search_timeout: 'The search took too long. Try fewer or more specific words.',
   template_limit: 'A team keeps at most 50 templates. Delete one to make room.',
+  view_limit: 'A person keeps at most 100 views in a team. Delete one to make room.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.

@@ -66,9 +66,9 @@ describe('outbox', () => {
     let finishSave: () => void = () => {};
     const slow = {
       ...storage,
-      add: (workspaceId: string, item: OutboxWrite) =>
+      addMany: (workspaceId: string, items: OutboxWrite[]) =>
         new Promise<void>((resolve) => {
-          finishSave = () => resolve(storage.add(workspaceId, item));
+          finishSave = () => resolve(storage.addMany(workspaceId, items));
         }),
     };
     const box = createOutbox({ storage: slow, send: net.send, sleep: net.sleep });
@@ -363,6 +363,9 @@ describe('outbox', () => {
         throw new Error('no indexedDB');
       },
       add: async () => {
+        throw new Error('quota');
+      },
+      addMany: async () => {
         throw new Error('quota');
       },
       remove: async () => {
@@ -822,5 +825,370 @@ describe('outbox across tabs', () => {
     net.goOnline();
     await settle();
     expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1']);
+  });
+});
+
+// ---- saving a burst of writes ----------------------------------------------------------------------------------------
+
+type GatedStorage = OutboxStorage & {
+  addMany(workspaceId: string, writes: OutboxWrite[], owner?: string): Promise<void>;
+};
+
+/**
+ * A device whose saves finish only when told to. A save writes its records the moment it starts (like an IndexedDB
+ * transaction that has been created, so the stored order is the order the saves started in) and commits, that is
+ * resolves, on `release(index)`; `index` counts the saves in the order they started, and a release that comes before
+ * its save started is remembered. `failing` lists the saves that reject instead, and then write nothing.
+ */
+function gatedStorage(options: { failing?: number[] } = {}) {
+  const inner = memoryStorage();
+  const calls: string[][] = [];
+  const open = new Map<number, () => void>();
+  const released = new Set<number>();
+  const save = (workspaceId: string, writes: OutboxWrite[], owner?: string) => {
+    const index = calls.length;
+    calls.push(writes.map((item) => item.idempotencyKey));
+    const fails = options.failing?.includes(index) ?? false;
+    if (!fails) for (const item of writes) void inner.add(workspaceId, item, owner);
+    return new Promise<void>((resolve, reject) => {
+      const finish = () => (fails ? reject(new Error('quota')) : resolve());
+      if (released.has(index)) finish();
+      else open.set(index, finish);
+    });
+  };
+  const storage: GatedStorage = {
+    ...inner,
+    add: (workspaceId, item, owner) => save(workspaceId, [item], owner),
+    addMany: save,
+  };
+  return {
+    storage,
+    /** The same device without the gate: what another tab of the browser reads and writes. */
+    inner,
+    records: inner.records,
+    calls,
+    release(index: number) {
+      released.add(index);
+      open.get(index)?.();
+      open.delete(index);
+    },
+  };
+}
+
+describe('outbox saves', () => {
+  /** Three writes made in a row: the first save starts at once, the other two arrive while it runs. */
+  async function threeWrites(saves: ReturnType<typeof gatedStorage>) {
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const first = box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    const others = [2, 3].map((n) => box.enqueueWrite(write(n)).catch(() => {}));
+    await flush();
+    return { net, box, answers: [first, ...others] };
+  }
+
+  it('saves the writes that arrive during a save as one batch, not one save each', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(saves.calls).toEqual([['key-1']]);
+    expect(box.pendingCount(WS)).toBe(0);
+
+    saves.release(0);
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2', 'key-3']]);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(3);
+  });
+
+  it('counts and sends in the order the writes were made, across batches', async () => {
+    const saves = gatedStorage();
+    const { net, box } = await threeWrites(saves);
+    for (const index of [0, 1, 2]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.pendingCount(WS)).toBe(3);
+    net.goOnline();
+    await settle();
+    expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
+    expect(saves.records.get(WS)).toEqual([]);
+  });
+
+  it('a batch that cannot be saved still goes out from memory, in order', async () => {
+    const saves = gatedStorage({ failing: [1] });
+    const { net, box } = await threeWrites(saves);
+    for (const index of [0, 1, 2]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.pendingCount(WS)).toBe(3);
+    net.goOnline();
+    await settle();
+    expect(net.sent.map((w) => w.idempotencyKey)).toEqual(['key-1', 'key-2', 'key-3']);
+  });
+
+  it('a burst made in one go is one save, in order', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const numbers = Array.from({ length: 200 }, (_, index) => index + 1);
+    for (const n of numbers) void box.enqueueWrite(write(n)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([numbers.map((n) => `key-${n}`)]);
+
+    saves.release(0);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(200);
+    expect(saves.records.get(WS)?.map((item) => item.idempotencyKey)).toEqual(
+      numbers.map((n) => `key-${n}`),
+    );
+  });
+
+  it('a write made after a save failed is saved again, not swallowed', async () => {
+    const saves = gatedStorage({ failing: [0] });
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2']]);
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(2);
+    expect(saves.records.get(WS)?.map((item) => item.idempotencyKey)).toEqual(['key-2']);
+  });
+
+  it('stores the writes of a batch after what is already there, in array order', async () => {
+    const storage = memoryStorage();
+    await storage.add(WS, write(1), 'A');
+    await storage.addMany(WS, [write(3), write(2)], 'A');
+    expect((await storage.load(WS)).map((item) => item.idempotencyKey)).toEqual([
+      'key-1',
+      'key-3',
+      'key-2',
+    ]);
+  });
+
+  it('a write that is waiting for its save is unsaved, not waiting', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(box.unsavedCount()).toBe(3);
+    expect(box.pendingCount(WS)).toBe(0);
+
+    saves.release(0);
+    await flush();
+    expect(box.unsavedCount()).toBe(2);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    saves.release(1);
+    await flush();
+    expect(box.unsavedCount()).toBe(0);
+    expect(box.pendingCount(WS)).toBe(3);
+  });
+
+  it('tells its subscribers each time the number of unsaved writes changes, until they stop listening', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const seen: number[] = [];
+    const stop = box.subscribeUnsaved(() => seen.push(box.unsavedCount()));
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    void box.enqueueWrite(write(2)).catch(() => {});
+    void box.enqueueWrite(write(3)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+    saves.release(1);
+    await flush();
+    expect(seen).toEqual([1, 2, 3, 2, 0]);
+
+    stop();
+    saves.release(2);
+    void box.enqueueWrite(write(4)).catch(() => {});
+    await flush();
+    expect(seen).toEqual([1, 2, 3, 2, 0]);
+  });
+
+  it('a save that fails still ends the wait: the writes go out from memory', async () => {
+    const saves = gatedStorage({ failing: [0] });
+    const { box } = await threeWrites(saves);
+    for (const index of [0, 1]) {
+      saves.release(index);
+      await flush();
+    }
+    expect(box.unsavedCount()).toBe(0);
+  });
+
+  describe('a write made before the device read ends', () => {
+    /** An outbox whose first read of the device waits for `openDevice()`: the page has just opened. */
+    function coldStart() {
+      const saves = gatedStorage();
+      let openDevice!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        openDevice = resolve;
+      });
+      const storage: GatedStorage = {
+        ...saves.storage,
+        load: async (id) => {
+          await reading;
+          return saves.storage.load(id);
+        },
+      };
+      const net = network();
+      const box = createOutbox({ storage, send: net.send, sleep: net.sleep });
+      return { saves, box, openDevice };
+    }
+
+    it('is unsaved from the call on, so leaving then asks too', async () => {
+      const { saves, box, openDevice } = coldStart();
+      void box.enqueueWrite(write(1)).catch(() => {});
+      expect(box.unsavedCount()).toBe(1);
+      await flush();
+      expect(saves.calls).toEqual([]);
+
+      openDevice();
+      await flush();
+      expect(saves.calls).toEqual([['key-1']]);
+      expect(box.unsavedCount()).toBe(1);
+      saves.release(0);
+      await flush();
+      expect(box.unsavedCount()).toBe(0);
+    });
+
+    it('is not unsaved any more once the person signed out meanwhile', async () => {
+      const { saves, box, openDevice } = coldStart();
+      void box.enqueueWrite(write(1)).catch(() => {});
+      expect(box.unsavedCount()).toBe(1);
+
+      await box.wipe(WS);
+      openDevice();
+      await flush();
+      expect(saves.calls).toEqual([]);
+      expect(box.unsavedCount()).toBe(0);
+    });
+  });
+
+  it('a write whose device read fails is not left counted as unsaved', async () => {
+    const saves = gatedStorage();
+    const storage: GatedStorage = {
+      ...saves.storage,
+      load: () => {
+        throw new Error('no indexedDB');
+      },
+    };
+    const net = network();
+    const box = createOutbox({ storage, send: net.send, sleep: net.sleep });
+    await expect(box.enqueueWrite(write(1))).rejects.toThrow('no indexedDB');
+    expect(box.unsavedCount()).toBe(0);
+  });
+
+  it('an unsaved listener that throws does not stop the next write from being saved and queued', async () => {
+    const saves = gatedStorage();
+    const net = network();
+    const box = createOutbox({ storage: saves.storage, send: net.send, sleep: net.sleep });
+    await box.resume(WS);
+    const failure = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let thrown = false;
+    box.subscribeUnsaved(() => {
+      // Once, when the first write has been saved and the count falls back to 0.
+      if (box.unsavedCount() === 0 && !thrown) {
+        thrown = true;
+        throw new Error('listener failed');
+      }
+    });
+    void box.enqueueWrite(write(1)).catch(() => {});
+    await flush();
+    saves.release(0);
+    await flush();
+    expect(thrown).toBe(true);
+    expect(box.pendingCount(WS)).toBe(1);
+
+    void box.enqueueWrite(write(2)).catch(() => {});
+    await flush();
+    expect(saves.calls).toEqual([['key-1'], ['key-2']]);
+    saves.release(1);
+    await flush();
+    expect(box.pendingCount(WS)).toBe(2);
+    expect(box.unsavedCount()).toBe(0);
+    failure.mockRestore();
+  });
+
+  it('writes that were waiting for a save when the person signed out are not unsaved any more', async () => {
+    const saves = gatedStorage();
+    const { box } = await threeWrites(saves);
+    expect(box.unsavedCount()).toBe(3);
+    await box.wipe(WS);
+    expect(box.unsavedCount()).toBe(1);
+    saves.release(0);
+    await flush();
+    expect(box.unsavedCount()).toBe(0);
+  });
+
+  it('a save that commits after the workspace was wiped does not queue its writes again', async () => {
+    const saves = gatedStorage();
+    const { net, box } = await threeWrites(saves);
+    expect(saves.calls).toEqual([['key-1']]);
+
+    // The person signs out while the first save runs and two more writes wait for it.
+    await box.wipe(WS);
+    saves.release(0);
+    await settle();
+
+    expect(saves.calls).toEqual([['key-1']]);
+    expect(box.pendingCount(WS)).toBe(0);
+    net.goOnline();
+    await settle();
+    expect(net.sent).toEqual([]);
+  });
+
+  it('a queue read while a save finishes neither sends the write twice nor loses its answer', async () => {
+    const saves = gatedStorage();
+    const browser = fakeBrowser();
+    const sent: string[] = [];
+    let online = false;
+    const naps: Array<() => void> = [];
+    const tab = (tabId: string, storage: OutboxStorage) =>
+      createOutboxOnPlatform({
+        storage,
+        tabId,
+        platform: browser.platform,
+        send: async (item) => {
+          if (!online) throw new ApiError(0, 'network', 'The server could not be reached.');
+          sent.push(item.idempotencyKey);
+          return { txid: sent.length };
+        },
+        sleep: () => new Promise<void>((resolve) => naps.push(resolve)),
+      });
+    // Tab A saves through the gated device; tab B uses the same records without the gate.
+    const tabA = tab('A', saves.storage);
+    const tabB = tab('B', saves.inner);
+    await tabB.resume(WS);
+    const answer = tabA.enqueueWrite(write(1));
+    await settle();
+    expect(saves.calls).toEqual([['key-1']]);
+
+    // Tab B queues a write: tab A is told, and reads the device while its own save has not finished.
+    void tabB.enqueueWrite(write(2)).catch(() => {});
+    await settle();
+    saves.release(0);
+    await settle();
+
+    online = true;
+    for (const wake of naps.splice(0)) wake();
+    await settle();
+    expect(sent.filter((key) => key === 'key-1')).toHaveLength(1);
+    await expect(answer).resolves.toEqual({ txid: expect.any(Number) });
   });
 });

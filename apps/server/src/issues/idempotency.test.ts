@@ -269,6 +269,7 @@ describe.skipIf(!databaseUrl)('idempotent edits and deletes', () => {
         await updateIssue(db.orm, actor, mine.id, { priority: 2 }, { idempotencyKey: 'patch-8' }),
       );
 
+      expect(replay.replayed).toBe(true);
       expect(replay.txid).toBe(stored.txid);
     });
 

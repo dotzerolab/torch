@@ -1,4 +1,9 @@
-import { DEFAULT_DISPLAY, type SavedViewDto } from '@torch/shared/views';
+import { savedView } from '@torch/shared/db/schema';
+import {
+  DEFAULT_DISPLAY,
+  MAX_VIEWS_PER_MEMBER_PER_TEAM,
+  type SavedViewDto,
+} from '@torch/shared/views';
 import { describe, expect, it } from 'vitest';
 import { openSession } from '../test/admin-helpers.ts';
 import { createAuthTestApp } from '../test/auth-app.ts';
@@ -49,6 +54,33 @@ describe.skipIf(!databaseUrl)('saved view routes', () => {
         ownerId: f.members.member.id,
         shared: false,
       });
+    });
+  });
+
+  it('POST past the limit is 409 view_limit with a readable message, and a person of another team still creates', async () => {
+    await withTempDatabase(async (db) => {
+      const { f, t, member, base, body, cookieOf } = await setup(db);
+      await db.orm.insert(savedView).values(
+        Array.from({ length: MAX_VIEWS_PER_MEMBER_PER_TEAM }, (_, index) => ({
+          workspaceId: f.workspaceId,
+          teamId: f.teams.eng.id,
+          ownerId: f.members.member.id,
+          name: `Filled ${index}`,
+          filters: {},
+          display: DEFAULT_DISPLAY,
+          shared: false,
+        })),
+      );
+
+      const refused = await t.post(base, body(), { cookie: member });
+
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        error: 'view_limit',
+        message: expect.stringContaining('100 views'),
+      });
+      const other = await t.post(base, body(), { cookie: await cookieOf('admin') });
+      expect(other.status).toBe(201);
     });
   });
 

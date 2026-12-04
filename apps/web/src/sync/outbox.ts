@@ -58,7 +58,13 @@ export const OUTBOX_BACKOFF = { initialDelay: 1000, maxDelay: 30_000, multiplier
  */
 export type OutboxStorage = {
   load(workspaceId: string): Promise<StoredWrite[]>;
+  /** Stores one write: `addMany` of one. */
   add(workspaceId: string, write: OutboxWrite, owner?: string): Promise<void>;
+  /**
+   * Stores several writes in one step (one transaction): they are kept in array order, after everything stored before,
+   * and either all of them reach the device or none does.
+   */
+  addMany(workspaceId: string, writes: OutboxWrite[], owner?: string): Promise<void>;
   remove(workspaceId: string, idempotencyKey: string): Promise<void>;
   count(workspaceId: string): Promise<number>;
   clear(workspaceId: string): Promise<void>;
@@ -78,15 +84,22 @@ export type OutboxStorage = {
 export function memoryStorage(): OutboxStorage & { records: Map<string, StoredWrite[]> } {
   const records = new Map<string, StoredWrite[]>();
   const of = (id: string) => records.get(id) ?? [];
+  // Stores at call time, like a transaction that has been created, so the stored order is the order of the calls.
+  const addMany = async (id: string, writes: OutboxWrite[], owner?: string) => {
+    const keys = new Set(writes.map((write) => write.idempotencyKey));
+    records.set(id, [
+      ...of(id).filter((other) => !keys.has(other.idempotencyKey)),
+      ...writes.map((write) => ({
+        ...structuredClone(write),
+        ...(owner === undefined ? {} : { owner }),
+      })),
+    ]);
+  };
   return {
     records,
     load: async (id) => structuredClone(of(id)),
-    add: async (id, write, owner) => {
-      records.set(id, [
-        ...of(id).filter((other) => other.idempotencyKey !== write.idempotencyKey),
-        { ...structuredClone(write), ...(owner === undefined ? {} : { owner }) },
-      ]);
-    },
+    add: (id, write, owner) => addMany(id, [write], owner),
+    addMany,
     claim: async (id, key, owner, expected) => {
       const record = of(id).find((other) => other.idempotencyKey === key);
       if (!record || record.owner !== expected) return false;
@@ -161,21 +174,27 @@ export const indexedDbStorage: OutboxStorage = {
           })),
         );
     }),
-  // The sequence number is read and used inside one transaction, so two tabs get different, increasing numbers.
-  add: (id, write, owner) =>
-    inTransaction<void>(id, 'readwrite', (store, done) => {
-      const last = store.index('seq').openCursor(null, 'prev');
-      last.onsuccess = () => {
-        const seq = ((last.result?.value as StoredRecord | undefined)?.seq ?? 0) + 1;
-        store.put({
-          id: write.idempotencyKey,
-          seq,
-          write,
-          ...(owner === undefined ? {} : { owner }),
-        } satisfies StoredRecord);
-        done(undefined);
-      };
-    }),
+  add: (id, write, owner) => indexedDbStorage.addMany(id, [write], owner),
+  // The last sequence number is read once and the next ones are used inside one transaction, so two tabs get different,
+  // increasing numbers, and a batch is stored whole and in order or not at all.
+  addMany: (id, writes, owner) =>
+    writes.length === 0
+      ? Promise.resolve()
+      : inTransaction<void>(id, 'readwrite', (store, done) => {
+          const last = store.index('seq').openCursor(null, 'prev');
+          last.onsuccess = () => {
+            const first = ((last.result?.value as StoredRecord | undefined)?.seq ?? 0) + 1;
+            writes.forEach((write, offset) => {
+              store.put({
+                id: write.idempotencyKey,
+                seq: first + offset,
+                write,
+                ...(owner === undefined ? {} : { owner }),
+              } satisfies StoredRecord);
+            });
+            done(undefined);
+          };
+        }),
   // Read and written inside one transaction: of two tabs claiming the same record, the second finds the first's owner.
   claim: (id, key, owner, expected) =>
     inTransaction<boolean>(id, 'readwrite', (store, done) => {
@@ -282,6 +301,24 @@ export function createOutbox(options: OutboxOptions) {
   let closed = false;
   // Saves of one workspace run one after the other, so the stored order is the order the writes were made in.
   const saves = new Map<string, Promise<unknown>>();
+  // The writes made while a save of their workspace runs: the next save takes them all, in one transaction.
+  const pending = new Map<string, Item[]>();
+  // The workspaces with a save of `pending` scheduled or running.
+  const flushing = new Set<string>();
+  // How many writes of this tab are made but not on the device yet: in `pending` or in the batch being saved.
+  let unsaved = 0;
+  const unsavedListeners = new Set<() => void>();
+  const addUnsaved = (change: number) => {
+    unsaved += change;
+    // A listener that fails must not leave the queue half way through a step.
+    for (const listener of [...unsavedListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
   const listeners = new Set<() => void>();
   const droppedListeners = new Set<DroppedListener>();
   const appliedListeners = new Set<(write: OutboxWrite) => void>();
@@ -518,26 +555,73 @@ export function createOutbox(options: OutboxOptions) {
     }
   }
 
+  /**
+   * Saves the writes made since the last save as one batch, then queues them. The count (the offline banner) says
+   * "waiting" only once a write is on the device: a page that ends right after would otherwise show a write that its next
+   * visit never finds. A device that cannot save the batch still sends it from memory (the person is not blocked; a reload
+   * before the send loses it, as it did before the outbox). The batch joins the queue in the same step as its commit, so
+   * reading the device never sees a record this tab has no item for.
+   */
+  async function flushOne(workspaceId: string) {
+    const batch = pending.get(workspaceId) ?? [];
+    pending.set(workspaceId, []);
+    try {
+      // A tab that wiped the device must not write to it again: that creates the database that is about to be deleted.
+      if (batch.length > 0 && !wiped.has(workspaceId)) {
+        try {
+          await storage.addMany(
+            workspaceId,
+            batch.map((item) => item.write),
+            me,
+          );
+        } catch {
+          // Not on the device: the writes still go out from memory.
+        }
+      }
+      // The commit and the join are one step. A person who signed out meanwhile left nothing to send: the records go with
+      // the device, and the writes are not queued again.
+      if (batch.length > 0 && !wiped.has(workspaceId)) {
+        const queue = queues.get(workspaceId) ?? [];
+        for (const item of batch) queue.push(item);
+        queues.set(workspaceId, queue);
+      }
+    } finally {
+      // Whatever happened, the next write must find the flush free: the next batch gets its own turn behind the reads and
+      // deletes that came in meanwhile, or the workspace is released. No `await` between the check and the release: a
+      // write made after this point starts a new flush.
+      if ((pending.get(workspaceId) ?? []).length > 0) {
+        void afterSaves(workspaceId, () => flushOne(workspaceId));
+      } else {
+        flushing.delete(workspaceId);
+      }
+      addUnsaved(-batch.length);
+    }
+    announce(workspaceId);
+    notify();
+    void drain(workspaceId);
+  }
+
   /** Queues a write and resolves with the server's `txid` once it is applied; rejects with `WriteDropped`. */
   async function enqueueWrite(write: OutboxWrite): Promise<{ txid: number }> {
-    await hydrate(write.workspaceId);
+    // Unsaved from the call on: a page that ends before the device was even read loses this write too.
+    addUnsaved(1);
+    try {
+      await hydrate(write.workspaceId);
+    } catch (error) {
+      addUnsaved(-1);
+      throw error;
+    }
     let settle!: NonNullable<Item['settle']>;
     const result = new Promise<{ txid: number }>((resolve, reject) => {
       settle = { resolve, reject };
     });
-    // The count (the offline banner) says "waiting" only once the write is on the device: a page that ends right after
-    // would otherwise show a write that its next visit never finds. A device that cannot save it still sends it from
-    // memory (the person is not blocked; a reload before the send loses it, as it did before the outbox). The write joins
-    // the queue in the same step as its save, so reading the device never sees a record this tab has no item for.
-    await afterSaves(write.workspaceId, async () => {
-      await storage.add(write.workspaceId, write, me).catch(() => {});
-      const queue = queues.get(write.workspaceId) ?? [];
-      queue.push({ write, settle });
-      queues.set(write.workspaceId, queue);
-    });
-    announce(write.workspaceId);
-    notify();
-    void drain(write.workspaceId);
+    const batch = pending.get(write.workspaceId) ?? [];
+    batch.push({ write, settle });
+    pending.set(write.workspaceId, batch);
+    if (!flushing.has(write.workspaceId)) {
+      flushing.add(write.workspaceId);
+      void afterSaves(write.workspaceId, () => flushOne(write.workspaceId));
+    }
     return result;
   }
 
@@ -604,6 +688,10 @@ export function createOutbox(options: OutboxOptions) {
   async function wipe(workspaceId: string) {
     wiped.add(workspaceId);
     queues.set(workspaceId, []);
+    // The writes that wait for a save are gone with the device. The batch that is being saved leaves the count when its save ends.
+    const waiting = pending.get(workspaceId)?.length ?? 0;
+    pending.set(workspaceId, []);
+    if (waiting > 0) addUnsaved(-waiting);
     foreign.set(workspaceId, []);
     hydrating.set(workspaceId, Promise.resolve());
     await storage.clear(workspaceId);
@@ -629,6 +717,17 @@ export function createOutbox(options: OutboxOptions) {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
+    };
+  }
+
+  /** The writes of this tab that are made but not on the device yet (waiting for a save, or being saved). */
+  const unsavedCount = () => unsaved;
+
+  /** Calls `listener` whenever `unsavedCount()` changes. Separate from `subscribe`: that one stays silent until a save ends. */
+  function subscribeUnsaved(listener: () => void): () => void {
+    unsavedListeners.add(listener);
+    return () => {
+      unsavedListeners.delete(listener);
     };
   }
 
@@ -658,6 +757,8 @@ export function createOutbox(options: OutboxOptions) {
     wipe,
     close,
     subscribe,
+    unsavedCount,
+    subscribeUnsaved,
     subscribeDropped,
     subscribeApplied,
   };

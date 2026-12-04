@@ -19,11 +19,11 @@ import type { IssueCreateInput } from '@torch/shared/mutations/issue';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Db } from '../db.ts';
+import { requestHashOf } from '../mutations/idempotency.ts';
 import { type ClientActor, loadClientActor } from '../permissions/load-actor.ts';
 import { createWorkspaceFixture, type WorkspaceFixture } from '../test/fixtures.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createIssue } from './create-issue.ts';
-import { hashRequest } from './idempotency.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -301,7 +301,7 @@ describe.skipIf(!databaseUrl)('createIssue', () => {
       .select()
       .from(idempotencyKey)
       .where(eq(idempotencyKey.workspaceId, f.workspaceId));
-    expect(stored?.requestHash).toBe(hashRequest({ op: 'issue.create', ...input }));
+    expect(stored?.requestHash).toBe(requestHashOf({ op: 'issue.create', ...input }));
   });
 
   it('a replay passes the current visibility check and keeps no copy of the description', async () => {

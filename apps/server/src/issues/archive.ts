@@ -4,10 +4,11 @@ import { issue } from '@torch/shared/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { recordIssueChange } from '../activity/record.ts';
 import type { Orm } from '../db.ts';
+import { requestHashOf } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
-import { hashRequest, type IdempotencyOptions, idempotentChange } from './idempotency.ts';
+import { type IdempotencyOptions, idempotentChange } from './idempotency.ts';
 import { lockEditableIssue, refuse, type UpdateIssueResult } from './update-issue.ts';
 
 async function setArchived(
@@ -22,7 +23,7 @@ async function setArchived(
     orm,
     requested,
     opts,
-    hashRequest({ op: archive ? 'issue.archive' : 'issue.unarchive', issueId }),
+    requestHashOf({ op: archive ? 'issue.archive' : 'issue.unarchive', issueId }),
     async (tx) => {
       const locked = await lockEditableIssue(tx, requested, issueId);
       return locked.ok ? null : locked.refusal;

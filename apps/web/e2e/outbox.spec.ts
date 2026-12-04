@@ -1,12 +1,13 @@
 import { expect, type Request, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
-import { persistedRowCount, storedWriteCount } from './helpers/device-store.ts';
+import { bulkBar, selectFirst } from './helpers/bulk.ts';
+import { restoreDemoIssuesNow, SEEDED_ISSUES } from './helpers/demo-layout.ts';
+import { persistedRowCount, storedWriteCount, storedWriteKeys } from './helpers/device-store.ts';
 import { issueTitle, renameIssue, revealIssue } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
 const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
 const ISSUE_WRITE = '**/api/w/*/issues/*';
-const SEEDED_ISSUES = 50;
 
 /** Opens the demo workspace as its owner, waits until the device holds the issues, and lists every issue write sent. */
 async function openOwner(browser: import('@playwright/test').Browser, baseURL: string | undefined) {
@@ -36,6 +37,7 @@ test('an offline edit survives a reload and replays on reconnect with the same I
 
   const title = `Offline ${crypto.randomUUID().slice(0, 8)}`;
   await renameIssue(page, 7, title);
+  await expect.poll(() => storedWriteCount(page, workspaceId())).toBe(1);
   await expect(page.getByTestId('offline-banner')).toContainText('1');
   await expect.poll(() => keys.length).toBeGreaterThan(0);
   const firstKey = keys[0];
@@ -71,6 +73,7 @@ test('a queued write the server refuses after a reload is dropped with a message
   const { context, page } = await openOwner(browser, baseURL);
   await context.route(ISSUE_WRITE, (route) => route.abort('connectionfailed'));
   await renameIssue(page, 8, 'Will be refused');
+  await expect.poll(() => storedWriteCount(page, workspaceId())).toBe(1);
   await expect(page.getByTestId('offline-banner')).toContainText('1');
 
   // The page that queued it is gone, so nobody waits on the write when it is finally answered.
@@ -105,12 +108,12 @@ test('two tabs edit offline, both reload, and every queued write reaches the ser
   const titleB = `Tab B ${crypto.randomUUID().slice(0, 8)}`;
   try {
     await renameIssue(a, 7, titleA);
+    await expect.poll(() => storedWriteCount(a, workspaceId())).toBe(1);
     await expect(a.getByTestId('offline-banner')).toBeVisible();
     await renameIssue(b, 8, titleB);
-    await expect(b.getByTestId('offline-banner')).toBeVisible();
-    // The banner shows a write as soon as its tab holds it, a moment before IndexedDB does: both are on the device
-    // before the pages go away.
+    // Tab B's banner already shows tab A's write: the stored count says when B's own write is on the device too.
     await expect.poll(() => storedWriteCount(b, workspaceId())).toBe(2);
+    await expect(b.getByTestId('offline-banner')).toBeVisible();
 
     // Both pages go away and come back: what each tab queued must have survived the other tab's saves.
     await Promise.all([a.reload(), b.reload()]);
@@ -219,5 +222,60 @@ test('a write delivered twice with the same Idempotency-Key (a lost answer, and 
     await renameIssue(page, 9, 'ENG issue 9');
     await done.catch(() => {});
     await context.close();
+  }
+});
+
+/** How many of the 50 seeded issues of ENG have `priority` now (a change to a value an issue already has sends nothing). */
+async function seededWithPriority(priority: number): Promise<number> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  try {
+    const rows = await db.pool.query<{ count: string }>(
+      `select count(*) from issue i join team t on t.id = i.team_id join workspace w on w.id = i.workspace_id
+        where w.slug = 'demo' and t.key = 'ENG' and i.number <= $1 and i.priority = $2`,
+      [SEEDED_ISSUES, priority],
+    );
+    return Number(rows.rows[0]?.count);
+  } finally {
+    await db.close();
+  }
+}
+
+test('a bulk edit of 50 issues made while the server is unreachable is on the device whole and in order, also after a reload', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page, keys } = await openOwner(browser, baseURL);
+  try {
+    // Urgent is `priority = 1`: the issues that already have it are not written again.
+    const urgentAlready = await seededWithPriority(1);
+    const writes = SEEDED_ISSUES - urgentAlready;
+    expect(writes).toBeGreaterThan(20);
+    await context.route(ISSUE_WRITE, (route) => route.abort('connectionfailed'));
+    // The real bulk path: fifty rows selected from the keyboard, one priority for all of them, one PATCH queued per issue.
+    await selectFirst(page, SEEDED_ISSUES);
+    await bulkBar(page).getByRole('button', { name: 'Priority', exact: true }).click();
+    await page.getByRole('option', { name: 'Urgent' }).click();
+
+    await expect
+      .poll(() => storedWriteCount(page, workspaceId()), { timeout: 15_000 })
+      .toBe(writes);
+    const stored = await storedWriteKeys(page, workspaceId());
+    expect(stored).toHaveLength(writes);
+    expect(new Set(stored).size).toBe(writes);
+
+    // A reload now finds every write on the device, in the order it was made.
+    await page.reload();
+    await expect(page.getByTestId('offline-banner')).toContainText(String(writes));
+    expect(await storedWriteKeys(page, workspaceId())).toEqual(stored);
+
+    // Back online they go out one after the other in that same order (the head is the only one tried while offline).
+    await context.unroute(ISSUE_WRITE);
+    await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 30_000 });
+    expect([...new Set(keys)]).toEqual(stored);
+    expect(await seededWithPriority(1)).toBe(SEEDED_ISSUES);
+  } finally {
+    await context.unroute(ISSUE_WRITE).catch(() => {});
+    await context.close();
+    await restoreDemoIssuesNow();
   }
 });

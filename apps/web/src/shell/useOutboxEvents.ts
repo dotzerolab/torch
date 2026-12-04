@@ -17,6 +17,30 @@ export function useOutboxEvents(workspaceId: string): void {
     // A device without IndexedDB cannot hold a queue: there is nothing to resume.
     void outbox.resume(workspaceId).catch(() => {});
   }, [workspaceId]);
+  // A write that is made but not yet on the device is lost if the page ends now: the browser asks first. The listener
+  // exists only while there is such a write (it is a matter of tens of milliseconds), because one that is always
+  // registered can keep a page out of the back/forward cache.
+  useEffect(() => {
+    let listening = false;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // The browser shows its own text; some browsers still need a return value to ask at all.
+      event.returnValue = '';
+    };
+    const follow = () => {
+      const unsaved = outbox.unsavedCount() > 0;
+      if (unsaved === listening) return;
+      listening = unsaved;
+      if (unsaved) window.addEventListener('beforeunload', warn);
+      else window.removeEventListener('beforeunload', warn);
+    };
+    const stop = outbox.subscribeUnsaved(follow);
+    follow();
+    return () => {
+      stop();
+      if (listening) window.removeEventListener('beforeunload', warn);
+    };
+  }, []);
   useEffect(
     () =>
       outbox.subscribeDropped((write, error, handled) => {

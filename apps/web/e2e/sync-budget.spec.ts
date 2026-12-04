@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { DEFAULT_DISPLAY } from '@torch/shared/views';
 import { createDb } from '../../server/src/db.ts';
 import { restoreDemoIssuesNow } from './helpers/demo-layout.ts';
+import { focusHandedBack } from './helpers/dialogs.ts';
 import { startRename } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 import { shapesInFlight } from './helpers/shapes-in-flight.ts';
@@ -205,6 +206,7 @@ test('the editor menus, the template picker and the palette used in one session 
     }
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await focusHandedBack(page);
 
     // The palette, with a search, in the same session.
     await page.keyboard.press('ControlOrMeta+k');
