@@ -44,10 +44,10 @@ describe('mutationErrorMessage', () => {
     const error = new ApiError(409, 'view_limit', 'developer text');
 
     expect(mutationErrorMessage('en', error)).toBe(
-      'You can keep at most 100 views in a team. Delete one first.',
+      'You can have at most 100 views in a team. Delete one before you create another.',
     );
     expect(mutationErrorMessage('it', error)).toBe(
-      'In un team puoi tenere al massimo 100 viste. Eliminane una prima.',
+      "In un team puoi avere al massimo 100 viste. Eliminane una prima di crearne un'altra.",
     );
   });
 

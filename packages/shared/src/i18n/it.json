@@ -84,7 +84,7 @@
   "mutation.error.relation_exists": "Queste issue hanno già questa relazione.",
   "mutation.error.external_ref_exists": "Esiste già un'issue con questo riferimento esterno.",
   "mutation.error.idempotency_key_reused": "Questa richiesta è già stata inviata con un contenuto diverso.",
-  "mutation.error.view_limit": "In un team puoi tenere al massimo 100 viste. Eliminane una prima.",
+  "mutation.error.view_limit": "In un team puoi avere al massimo 100 viste. Eliminane una prima di crearne un'altra.",
   "mutation.error.network": "Impossibile raggiungere il server. La modifica non è stata salvata.",
   "mutation.error.unknown": "Non è stato possibile salvare la modifica.",
   "settings.nav": "Sezioni delle impostazioni",
