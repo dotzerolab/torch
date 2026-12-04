@@ -14,6 +14,7 @@
     "db:seed": "node --env-file-if-exists=../../.env src/db/seed.ts",
     "db:seed-perf": "node --env-file-if-exists=../../.env src/cli/seed-perf.ts",
     "bootstrap": "node --env-file-if-exists=../../.env src/cli/bootstrap.ts",
+    "service-token": "node --env-file-if-exists=../../.env src/cli/service-token.ts",
     "storage:setup": "node --env-file-if-exists=../../.env src/cli/storage-setup.ts"
   },
   "dependencies": {
