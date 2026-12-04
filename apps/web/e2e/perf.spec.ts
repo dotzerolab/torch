@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { seedPerf } from '../../server/src/cli/seed-perf.ts';
 import { createDb } from '../../server/src/db.ts';
+import { focusHandedBack } from './helpers/dialogs.ts';
 import { openRename } from './helpers/issues.ts';
 import { openSessionAs } from './helpers/session.ts';
 
@@ -545,6 +546,7 @@ test('@perf Cmd+K to the focused input < 100 ms, first character to local result
     await expect(field).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(field).toHaveCount(0);
+    await focusHandedBack(page);
   }
   report('palette-open', median(opens));
   expect(median(opens)).toBeLessThan(PALETTE_OPEN_MS);
