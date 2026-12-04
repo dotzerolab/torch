@@ -66,6 +66,7 @@ The answer to a write decides what happens next:
 | ----------------------- | --------------------------------------------------------------------------------------------------------- |
 | `2xx`                   | Done. The screen keeps showing the change until it has come back through sync.                            |
 | No answer, `5xx`, `429` | Kept, in the same place in the queue, and tried again later.                                              |
+| `401`                   | The session ended. Kept on the device, first in the queue, and sent after the person signs in again.      |
 | `403`, `404`            | The person lost access to what the write touches. Dropped, never sent again, and the person is told.      |
 | Any other `4xx`         | The server refuses the change. Dropped, the edit on the screen is rolled back, and a message says why.    |
 
@@ -76,8 +77,25 @@ The answer to a write decides what happens next:
 - Access can be lost in two ways: the person is removed from a team, or made a guest, who edits only the issues they
   created. When a team is lost, every waiting write of that team is dropped together, except the one being sent right
   now, which gets its own answer. The person is always told, because the screen of that team is gone with the team.
-- An ended session answers `401`. The write is dropped like any other refusal, with the message "Your session has
-  ended. Sign in again.", and the change is not kept.
+
+## When the session ends
+
+A session that ended while changes waited (it expired, or an admin ended it) answers every write with `401`. That is not
+a refusal of the change, so nothing is dropped:
+
+- The write stays where it is, first in the queue, with its record on the device, and so does everything behind it. The
+  device stops sending for that workspace: no timer retries it, and a write made meanwhile is stored and counted but not
+  sent, so the order is kept.
+- The line at the top says "3 changes wait for you to sign in. They are sent once you do." and links to the sign-in
+  page. The edit stays on the screen.
+- A shape that is answered `401` sends the page to the sign-in page as well. That redirect only changes the address: it
+  deletes nothing, so the queue and the copy are still on the device. Only an explicit sign-out (above) wipes them.
+- The same person signs in, the workspace opens, and the queue is sent in its original order with its original keys, so
+  a write the server had already applied is answered with the stored result and not applied twice (the server keeps a
+  key for 24 hours).
+- Another person who signs in on that browser never sees the queue and never sends it: it belongs to the first person's
+  device names, and it is removed when the new session starts (see "Shared computers"). A person who was deactivated
+  cannot sign in, so their queue stays on the device until someone signs out there or another person signs in.
 
 ## An issue made offline
 
@@ -124,7 +142,8 @@ The aim is that after a person signs out, nothing of them stays on the browser.
   above.
 
 The end-to-end test `device-privacy.spec.ts` covers the second case: it lets the owner's session expire with a write
-waiting, signs in as the admin on the same browser, and checks that nothing of the owner is left.
+waiting, signs in as the admin on the same browser, and checks that nothing of the owner is left. `outbox.spec.ts`
+covers the same person coming back: the write survives the redirect to the sign-in page and is sent once afterwards.
 
 ## Limits
 
