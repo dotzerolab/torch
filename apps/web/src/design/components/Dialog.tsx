@@ -49,9 +49,12 @@ export function Dialog({
             const target = returnFocusTo.current;
             returnFocusTo.current = null;
             // Radix runs this from a timer queued when the dialog closed. By then this dialog's content is already out
-            // of the DOM, so any open dialog found is another one that opened in the meantime: it owns the focus now,
-            // and handing it back to the opener would take it away.
-            if (document.querySelector(OPEN_DIALOG)) return;
+            // of the DOM, so any open dialog found is another one. The topmost (the last one added to the page) owns the
+            // focus: if the opener is not inside it, another dialog opened in the meantime and handing the focus back
+            // would take it away. If the opener is inside it (a confirmation opened from a dialog that stays open), the
+            // focus goes back to it as usual.
+            const topmost = [...document.querySelectorAll(OPEN_DIALOG)].at(-1);
+            if (topmost && !topmost.contains(target)) return;
             if (target?.isConnected) target.focus();
           }}
           // Without a description Radix would warn about a missing one: say there is none on purpose.
