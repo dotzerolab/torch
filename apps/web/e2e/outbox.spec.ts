@@ -9,6 +9,12 @@ import { openSessionAs } from './helpers/session.ts';
 const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
 const ISSUE_WRITE = '**/api/w/*/issues/*';
 
+// The bulk edit below makes every seeded issue Urgent, and counts how many it has to change. Each test starts from the
+// issues `seedDev` made (what an earlier spec or a first try that timed out left behind would change that count) and
+// leaves them as they were. A test that times out never reaches its own cleanup, but its `afterEach` still runs.
+test.beforeEach(restoreDemoIssuesNow);
+test.afterEach(restoreDemoIssuesNow);
+
 /** Opens the demo workspace as its owner, waits until the device holds the issues, and lists every issue write sent. */
 async function openOwner(browser: import('@playwright/test').Browser, baseURL: string | undefined) {
   const context = await browser.newContext({ baseURL });
@@ -276,6 +282,5 @@ test('a bulk edit of 50 issues made while the server is unreachable is on the de
   } finally {
     await context.unroute(ISSUE_WRITE).catch(() => {});
     await context.close();
-    await restoreDemoIssuesNow();
   }
 });
