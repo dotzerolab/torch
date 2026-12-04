@@ -2,9 +2,16 @@ import { expect, type Request, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
 import { bulkBar, selectFirst } from './helpers/bulk.ts';
 import { restoreDemoIssuesNow, SEEDED_ISSUES } from './helpers/demo-layout.ts';
-import { persistedRowCount, storedWriteCount, storedWriteKeys } from './helpers/device-store.ts';
+import {
+  outboxRecords,
+  persistedRowCount,
+  storageNames,
+  storedWriteCount,
+  storedWriteKeys,
+} from './helpers/device-store.ts';
 import { issueTitle, renameIssue, revealIssue } from './helpers/issues.ts';
-import { openSessionAs } from './helpers/session.ts';
+import { endSessionsOf, openSessionAs } from './helpers/session.ts';
+import { signInAs } from './helpers/sign-in.ts';
 
 const workspaceId = () => process.env.E2E_DEMO_WORKSPACE_ID as string;
 const ISSUE_WRITE = '**/api/w/*/issues/*';
@@ -281,6 +288,179 @@ test('a bulk edit of 50 issues made while the server is unreachable is on the de
     await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 30_000 });
     expect([...new Set(keys)]).toEqual(stored);
     expect(await seededWithPriority(1)).toBe(SEEDED_ISSUES);
+  } finally {
+    await context.unroute(ISSUE_WRITE).catch(() => {});
+    await context.close();
+  }
+});
+
+// A session that ended while changes waited (the server answers 401): the changes stay on the device, and the person who
+// signs in again sends them, once.
+const SYNC = '**/api/sync/**';
+
+/** The status of every answer to an issue write, in order. */
+function issueWriteAnswers(page: import('@playwright/test').Page): number[] {
+  const statuses: number[] = [];
+  page.on('response', (response) => {
+    if (response.request().method() === 'PATCH' && /\/issues\//.test(response.url())) {
+      statuses.push(response.status());
+    }
+  });
+  return statuses;
+}
+
+/** How many changes the activity of ENG-`number` records since `since` (a replayed write must add one, not two). */
+async function activityRows(number: number, since: Date): Promise<number> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  try {
+    const rows = await db.pool.query<{ count: string }>(
+      `select count(*) from issue_activity a
+         join issue i on i.id = a.issue_id
+         join team t on t.id = i.team_id
+        where t.key = 'ENG' and i.number = $1 and a.created_at >= $2`,
+      [number, since],
+    );
+    return Number(rows.rows[0]?.count);
+  } finally {
+    await db.close();
+  }
+}
+
+test('an expired session keeps the offline edit: the banner asks for the sign-in, and the edit is sent once after it', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const { context, page, keys } = await openOwner(browser, baseURL);
+  const answers = issueWriteAnswers(page);
+  const startedAt = new Date();
+  const title = `Expired ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    // The shapes are held back, so the page stays where it is and shows its banner; the redirect has its own test below.
+    await context.route(SYNC, (route) => route.abort('connectionfailed'));
+    await context.route(ISSUE_WRITE, (route) => route.abort('connectionfailed'));
+    await renameIssue(page, 7, title);
+    await expect.poll(() => storedWriteCount(page, workspaceId())).toBe(1);
+    await expect.poll(() => keys.length).toBeGreaterThan(0);
+    const stored = await storedWriteKeys(page, workspaceId());
+    expect(stored).toHaveLength(1);
+
+    // The session ends on the server, then the connection is back: the next try is answered 401.
+    await endSessionsOf('owner');
+    await context.unroute(ISSUE_WRITE);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const banner = page.getByTestId('offline-banner');
+    await expect(banner).toContainText('1 change waits for you to sign in', { timeout: 15_000 });
+    await expect(page.getByTestId('offline-sign-in')).toHaveAttribute('href', '/login');
+    expect(answers).toEqual([401]);
+
+    // Nothing retries while the sign-in is awaited (the first step of the backoff alone is a second), and the write is
+    // still on the device.
+    const attempts = keys.length;
+    await page.waitForTimeout(3500);
+    expect(keys.length).toBe(attempts);
+    expect(answers).toEqual([401]);
+    expect(await storedWriteKeys(page, workspaceId())).toEqual(stored);
+
+    // The link goes to the sign-in, the device still holds the write there, and the new session sends it.
+    await context.unroute(SYNC);
+    await page.getByTestId('offline-sign-in').click();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(Object.values(await outboxRecords(page))).toContainEqual(stored);
+    await signInAs(page, 'owner');
+    await expect(banner).toHaveCount(0, { timeout: 20_000 });
+    expect(answers).toEqual([401, 200]);
+    expect(new Set(keys).size).toBe(1);
+    await revealIssue(page, 7);
+    await expect(issueTitle(page, 7)).toHaveText(title);
+    expect(await activityRows(7, startedAt)).toBe(1);
+    expect(Object.values(await outboxRecords(page)).flat()).toEqual([]);
+  } finally {
+    await context.unroute(ISSUE_WRITE).catch(() => {});
+    await context.unroute(SYNC).catch(() => {});
+    await context.close();
+  }
+});
+
+test('the page sent to the sign-in by its shapes keeps the queued edit, and the edit is sent once after sign-in', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const { context, page, keys } = await openOwner(browser, baseURL);
+  const answers = issueWriteAnswers(page);
+  const startedAt = new Date();
+  const title = `Redirected ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    await context.route(ISSUE_WRITE, (route) => route.abort('connectionfailed'));
+    await renameIssue(page, 8, title);
+    await expect.poll(() => storedWriteCount(page, workspaceId())).toBe(1);
+    const stored = await storedWriteKeys(page, workspaceId());
+    expect(await persistedRowCount(page, workspaceId(), 'issues-')).toBeGreaterThanOrEqual(
+      SEEDED_ISSUES,
+    );
+
+    // The session ends on the server: the next request of a shape is answered 401 and the page sends itself to /login
+    // (`handleShapeError`), with the write still waiting.
+    await endSessionsOf('owner');
+    await expect(page).toHaveURL(/\/login$/, { timeout: 45_000 });
+
+    // The redirect wiped nothing: the write is still on the device.
+    expect(Object.values(await outboxRecords(page))).toContainEqual(stored);
+    const names = await storageNames(page);
+    expect(names.opfs.length).toBeGreaterThan(0);
+    expect(answers).toEqual([]);
+
+    // Back online and signed in again: the same write goes out, once, and the copy of the issues was kept.
+    // (A session row stands in for the emailed link: a person may ask for only a few links per quarter hour.)
+    await context.unroute(ISSUE_WRITE);
+    await openSessionAs(context, baseURL, 'owner');
+    await page.goto('/');
+    await expect(page.getByTestId('workspace-name')).toBeVisible();
+    await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 20_000 });
+    expect(answers).toEqual([200]);
+    expect(new Set(keys).size).toBe(1);
+    await revealIssue(page, 8);
+    await expect(issueTitle(page, 8)).toHaveText(title);
+    expect(await activityRows(8, startedAt)).toBe(1);
+  } finally {
+    await context.unroute(ISSUE_WRITE).catch(() => {});
+    await context.close();
+  }
+});
+
+test('another person who signs in on the browser does not send the edit the expired session left', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const { context, page, keys } = await openOwner(browser, baseURL);
+  const answers = issueWriteAnswers(page);
+  const startedAt = new Date();
+  try {
+    await context.route(ISSUE_WRITE, (route) => route.abort('connectionfailed'));
+    await renameIssue(page, 9, `Left by the owner ${crypto.randomUUID().slice(0, 8)}`);
+    await expect.poll(() => storedWriteCount(page, workspaceId())).toBe(1);
+    const stored = await storedWriteKeys(page, workspaceId());
+    await endSessionsOf('owner');
+    await page.reload();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(Object.values(await outboxRecords(page))).toContainEqual(stored);
+
+    // An admin signs in on the same browser: the owner's queue is neither read nor sent (and the device is cleaned).
+    await context.unroute(ISSUE_WRITE);
+    const attempts = keys.length;
+    await context.clearCookies();
+    await openSessionAs(context, baseURL, 'admin');
+    await page.goto('/');
+    await expect(page.getByTestId('issue-title-1')).toBeVisible();
+    await expect
+      .poll(async () => Object.values(await outboxRecords(page)).flat(), { timeout: 10_000 })
+      .not.toContain(stored[0]);
+    await page.waitForTimeout(2500);
+    expect(keys.length).toBe(attempts);
+    expect(answers).toEqual([]);
+    expect(await activityRows(9, startedAt)).toBe(0);
   } finally {
     await context.unroute(ISSUE_WRITE).catch(() => {});
     await context.close();

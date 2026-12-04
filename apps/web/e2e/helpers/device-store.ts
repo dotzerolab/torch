@@ -169,3 +169,41 @@ export function storedWriteKeys(page: Page, workspaceId: string): Promise<string
     { module: '/src/sync/outbox.ts', workspaceId },
   );
 }
+
+/**
+ * The idempotency keys held by every outbox database of the origin, by database name, in the order they were stored. Read
+ * straight from IndexedDB: unlike `storedWriteKeys` it needs no signed-in page (the sign-in screen has no session, so the
+ * outbox module cannot name a device there).
+ */
+export function outboxRecords(page: Page): Promise<Record<string, string[]>> {
+  return page.evaluate(async () => {
+    const found = (await indexedDB.databases?.()) ?? [];
+    const names = found.flatMap((db) => (db.name?.endsWith('-outbox-v1') ? [db.name] : []));
+    const records: Record<string, string[]> = {};
+    for (const name of names) {
+      records[name] = await new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('writes')) {
+            db.close();
+            resolve([]);
+            return;
+          }
+          const request = db.transaction('writes', 'readonly').objectStore('writes').getAll();
+          request.onerror = () => {
+            db.close();
+            reject(request.error);
+          };
+          request.onsuccess = () => {
+            db.close();
+            const rows = request.result as Array<{ id: string; seq: number }>;
+            resolve(rows.sort((a, b) => a.seq - b.seq).map((row) => row.id));
+          };
+        };
+      });
+    }
+    return records;
+  });
+}

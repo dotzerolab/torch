@@ -37,3 +37,23 @@ export async function openSessionAs(
   }
   await context.addCookies([{ name: 'sid', value: token, url: baseURL, httpOnly: true }]);
 }
+
+/**
+ * Ends every session of a demo member on the server, as an expiry does: the browser keeps its cookie and its device copy,
+ * and the next request with that cookie is answered 401.
+ */
+export async function endSessionsOf(role: DemoRole, workspaceSlug = 'demo'): Promise<void> {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is not set (see .env.example)');
+  const db = createDb(databaseUrl);
+  try {
+    await db.pool.query(
+      `delete from session
+        where member_id = (select m.id from member m join workspace w on w.id = m.workspace_id
+                            where w.slug = $2 and m.email = $1)`,
+      [demoEmail(role), workspaceSlug],
+    );
+  } finally {
+    await db.close();
+  }
+}
