@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dialog } from './Dialog.tsx';
 
 function Harness({ onChange }: { onChange?: (open: boolean) => void }) {
@@ -84,5 +84,121 @@ describe('Dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
     expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+/** Two dialogs behind two openers, to see what the focus does when one closes and the next one opens. */
+function TwoDialogs() {
+  const [first, setFirst] = useState(false);
+  const [next, setNext] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setFirst(true)}>
+        Open first
+      </button>
+      <button type="button" onClick={() => setNext(true)}>
+        Open second
+      </button>
+      <Dialog open={first} onOpenChange={setFirst} title="First">
+        <input aria-label="First field" />
+      </Dialog>
+      <Dialog open={next} onOpenChange={setNext} title="Second">
+        <input aria-label="Second field" />
+      </Dialog>
+    </>
+  );
+}
+
+/** A dialog with a button that opens another one (a confirmation, say) while the first one stays open. */
+function NestedDialogs() {
+  const [outer, setOuter] = useState(false);
+  const [inner, setInner] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOuter(true)}>
+        Open outer
+      </button>
+      <Dialog open={outer} onOpenChange={setOuter} title="Outer">
+        <button type="button" onClick={() => setInner(true)}>
+          Open inner
+        </button>
+        <Dialog open={inner} onOpenChange={setInner} title="Inner">
+          <input aria-label="Inner field" />
+        </Dialog>
+      </Dialog>
+    </>
+  );
+}
+
+describe('Dialog focus hand-back', () => {
+  // The hand-back is a timer Radix queues when the dialog closes: fake it so a test decides when it runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('leaves the focus with a dialog that opened before the hand-back ran', () => {
+    render(<TwoDialogs />);
+    const opener = screen.getByRole('button', { name: 'Open first' });
+    opener.focus();
+    const refocus = vi.spyOn(opener, 'focus');
+    fireEvent.click(opener);
+    expect(screen.getByLabelText('First field')).toHaveFocus();
+
+    // Close the first dialog and open the second one before the timer of the first has run.
+    fireEvent.keyDown(screen.getByLabelText('First field'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open second' }));
+    const field = screen.getByLabelText('Second field') as HTMLInputElement;
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: 'iss' } });
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(refocus).not.toHaveBeenCalled();
+    expect(field).toHaveFocus();
+    expect(field.value).toBe('iss');
+    // Nothing selected: the next key adds to the text instead of replacing it.
+    expect(field.selectionStart).toBe(3);
+    expect(field.selectionEnd).toBe(3);
+  });
+
+  it('hands the focus back to the opener when no other dialog is open', () => {
+    render(<TwoDialogs />);
+    const opener = screen.getByRole('button', { name: 'Open first' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText('First field')).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByLabelText('First field'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).not.toHaveFocus();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(opener).toHaveFocus();
+  });
+
+  it('hands the focus back to the opener inside the dialog that is still open', () => {
+    render(<NestedDialogs />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    const opener = screen.getByRole('button', { name: 'Open inner' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText('Inner field')).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByLabelText('Inner field'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Inner field')).not.toBeInTheDocument();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Outer' })).toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 });
