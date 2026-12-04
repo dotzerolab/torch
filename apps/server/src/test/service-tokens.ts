@@ -1,5 +1,5 @@
-// Test helper: a service account listed in some teams of a fixture workspace, with one token. Made through the
-// real service functions as the fixture's owner, so the rows are exactly what an admin would have made.
+// Test helper: a service account listed in some teams of a workspace, with one token. Made through the real service
+// functions as an owner, so the rows are exactly what an admin would have made.
 import type { Actor } from '@torch/shared/permissions';
 import type { Db } from '../db.ts';
 import { createServiceAccount, createServiceToken } from '../service-accounts/service.ts';
@@ -15,17 +15,19 @@ export type TestServiceToken = {
   owner: Actor;
 };
 
-export async function makeServiceToken(
+type Options = { name?: string; rateLimitPerMinute?: number; now?: Date };
+
+/** An account in `teamIds` of the workspace, made by its owner. */
+export async function makeServiceTokenIn(
   db: Db,
-  f: WorkspaceFixture,
-  opts: { teamIds?: string[]; name?: string; rateLimitPerMinute?: number; now?: Date } = {},
+  workspaceId: string,
+  ownerId: string,
+  teamIds: string[],
+  opts: Options = {},
 ): Promise<TestServiceToken> {
-  const owner = await actorOf(db, f.workspaceId, f.members.owner.id);
+  const owner = await actorOf(db, workspaceId, ownerId);
   const { account } = successOf(
-    await createServiceAccount(db.orm, owner, {
-      name: opts.name ?? 'Test integrator',
-      teamIds: opts.teamIds ?? [f.teams.eng.id],
-    }),
+    await createServiceAccount(db.orm, owner, { name: opts.name ?? 'Test integrator', teamIds }),
   );
   const { token, secret } = successOf(
     await createServiceToken(
@@ -42,4 +44,19 @@ export async function makeServiceToken(
     ),
   );
   return { accountId: account.id, tokenId: token.id, secret, owner };
+}
+
+/** The same for a fixture workspace; by default the account is in the public ENG team. */
+export function makeServiceToken(
+  db: Db,
+  f: WorkspaceFixture,
+  opts: Options & { teamIds?: string[] } = {},
+): Promise<TestServiceToken> {
+  return makeServiceTokenIn(
+    db,
+    f.workspaceId,
+    f.members.owner.id,
+    opts.teamIds ?? [f.teams.eng.id],
+    opts,
+  );
 }

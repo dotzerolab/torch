@@ -341,3 +341,13 @@ describe('unexpected errors', () => {
     errors.mockRestore();
   });
 });
+
+describe('/api/v1 and the cookie guards', () => {
+  it('is not mounted without a database: no route, no token check', async () => {
+    const app = createApp({ brand });
+
+    const res = await app.fetch(new Request('http://localhost/api/v1/me'));
+
+    expect(res.status).toBe(404);
+  });
+});

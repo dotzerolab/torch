@@ -1615,8 +1615,16 @@ export type World = {
   app: App;
   /** A fresh actor of `role` in `ws` and the targets `c` needs (none without a case: a session only). */
   attempt(ws: Workspace, role: Role, c?: EndpointCase): Promise<Attempt>;
-  /** Calls `c` with `ids`, signed in with `cookie` when given. Writes carry the Origin the CSRF guard expects. */
-  send(c: EndpointCase, ids: Ids, cookie?: string): Promise<Outcome>;
+  /**
+   * Calls `c` with `ids`, signed in with `cookie` when given. Writes carry the Origin the CSRF guard expects. `headers`
+   * are sent as they are (the bearer fence sends an `Authorization` header to every case).
+   */
+  send(
+    c: EndpointCase,
+    ids: Ids,
+    cookie?: string,
+    headers?: Record<string, string>,
+  ): Promise<Outcome>;
 };
 
 /**
@@ -1648,9 +1656,9 @@ export async function createWorld(db: Db): Promise<World> {
     b,
     app,
     attempt: (ws, role, c) => newAttempt(db.orm, ws, role, c ? idsUsedBy(c) : new Set(), files),
-    async send(c, ids, cookie) {
+    async send(c, ids, cookie, extra) {
       const body = bodyOf(c, ids);
-      const headers: Record<string, string> = { origin: ORIGIN };
+      const headers: Record<string, string> = { origin: ORIGIN, ...extra };
       if (cookie) headers.cookie = cookie;
       if (body !== undefined) headers['content-type'] = 'application/json';
       const res = await app.fetch(
