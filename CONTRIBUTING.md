@@ -47,6 +47,7 @@ pnpm brand:check     # the product name only where allowed
 pnpm licenses:check  # production dependencies are permissive
 pnpm build
 pnpm e2e             # Playwright
+pnpm e2e:perf        # 10,000-issue performance budgets; not in CI, needs a quiet machine
 ```
 
 Two conventions the gates enforce:
@@ -69,6 +70,10 @@ it rows in `apps/server/src/permissions/matrix.test.ts` for every role, written 
 [docs/permissions.md](docs/permissions.md) and never computed from the code under test. A new endpoint under
 `/api/w` or `/api/sync/w` needs a case in `apps/server/src/test/endpoints.ts` and a row with the status of every role
 for it in the same matrix file; the cross-workspace tests fail until it has both.
+
+In the web app, a control that changes an issue is offered only when `useCanEditIssue()` says the person may edit that
+issue (a guest edits only the issues they created). The server rule stays the authority: the control only decides what
+to offer.
 
 ## Branches, commits, pull requests
 
