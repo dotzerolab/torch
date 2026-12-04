@@ -145,8 +145,8 @@ async function read(
           .limit(options.limit + 1);
 
   const shown = rows.slice(0, options.limit);
-  const names = await namesFor(tx, actor, shown);
-  const events = shown.map((row) => toEventDto(row, names));
+  const actors = await actorsFor(tx, actor, shown);
+  const events = shown.map((row) => toEventDto(row, actors));
   const last = shown.at(-1);
   if (rows.length > options.limit && last?.seq != null) {
     return { ok: true, value: { events, nextCursor: encodeEventCursor(last.seq), hasMore: true } };
@@ -168,17 +168,29 @@ const page = (events: EventDto[], at: number, hasMore: boolean): EventPage => ({
 
 type EventRow = typeof event.$inferSelect;
 
-/** The names of the actors on this page that the reader may see (`canSeeMember`): everybody for an owner, a member or an admin; the people who share a team for a guest. */
-async function namesFor(
+/** What an event says about its actor: the kind of member (always), and the name when the reader may see them. */
+type ActorInfo = { kind: 'person' | 'service'; name: string | null };
+
+/**
+ * The actors on this page. Their kind is always given (it is not personal: it only says whether the id is a person or an
+ * integrator's account). Their name only for the ones the reader may see (`canSeeMember`): everybody for an owner, a
+ * member or an admin; the people and accounts who share a team for a guest.
+ */
+async function actorsFor(
   tx: Tx,
   reader: Awaited<ReturnType<typeof currentActor>> & object,
   rows: EventRow[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, ActorInfo>> {
   const ids = [...new Set(rows.flatMap((row) => (row.actorId ? [row.actorId] : [])))];
-  const names = new Map<string, string>();
-  if (ids.length === 0) return names;
+  const actors = new Map<string, ActorInfo>();
+  if (ids.length === 0) return actors;
   const people = await tx
-    .select({ id: member.id, workspaceId: member.workspaceId, name: member.name })
+    .select({
+      id: member.id,
+      workspaceId: member.workspaceId,
+      name: member.name,
+      kind: member.kind,
+    })
     .from(member)
     .where(and(eq(member.workspaceId, reader.workspaceId), inArray(member.id, ids)));
   const memberships = await tx
@@ -189,14 +201,17 @@ async function namesFor(
     const teamIds = new Set(
       memberships.filter((row) => row.memberId === person.id).map((row) => row.teamId),
     );
-    if (canSeeMember(reader, { id: person.id, workspaceId: person.workspaceId, teamIds })) {
-      names.set(person.id, person.name);
-    }
+    const visible = canSeeMember(reader, {
+      id: person.id,
+      workspaceId: person.workspaceId,
+      teamIds,
+    });
+    actors.set(person.id, { kind: person.kind, name: visible ? person.name : null });
   }
-  return names;
+  return actors;
 }
 
-function toEventDto(row: EventRow, names: Map<string, string>): EventDto {
+function toEventDto(row: EventRow, actors: Map<string, ActorInfo>): EventDto {
   const identifier = row.data.identifier;
   return {
     id: row.id,
@@ -208,10 +223,10 @@ function toEventDto(row: EventRow, names: Map<string, string>): EventDto {
     teamId: row.teamId,
     actor: {
       id: row.actorId,
-      // Every member is a person until service accounts exist.
-      kind: row.actorId ? 'person' : 'system',
+      // No actor is the system. A member the reader cannot look up (it cannot happen for a row that exists) is a person.
+      kind: row.actorId ? (actors.get(row.actorId)?.kind ?? 'person') : 'system',
       client: row.client,
-      name: row.actorId ? (names.get(row.actorId) ?? null) : null,
+      name: row.actorId ? (actors.get(row.actorId)?.name ?? null) : null,
     },
     subject: {
       type: row.subjectType,
