@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { LOCALES, t } from '@torch/shared/i18n';
 import { ADMIN_ERROR_CODES } from '@torch/shared/mutations/admin';
 import { describe, expect, it } from 'vitest';
-import { ISSUE_ERROR_CODES } from '../../server/src/issues/errors.ts';
+import { INTEGRATOR_ONLY_ERROR_CODES, ISSUE_ERROR_CODES } from '../../server/src/issues/errors.ts';
 import { ApiError } from './api.ts';
 import {
   adminErrorMessage,
@@ -202,7 +202,7 @@ describe('every error code of the server', () => {
     '../../../packages/shared/src/i18n',
   );
 
-  it.each(ISSUE_ERROR_CODES)(
+  it.each(ISSUE_ERROR_CODES.filter((code) => !INTEGRATOR_ONLY_ERROR_CODES.includes(code)))(
     '%s has a text in each language for the screen that can show it',
     (code) => {
       for (const locale of LOCALES) {

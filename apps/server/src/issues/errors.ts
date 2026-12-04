@@ -34,12 +34,16 @@ export const ISSUE_ERROR_CODES = [
   'template_limit',
   // Saved views.
   'view_limit',
+  // The event feed.
+  'cursor_expired',
 ] as const;
+/** Codes only the integrator API answers: no screen of the web app shows them. */
+export const INTEGRATOR_ONLY_ERROR_CODES: readonly IssueErrorCode[] = ['cursor_expired'];
 export type IssueErrorCode = (typeof ISSUE_ERROR_CODES)[number];
 
 export type IssueApiError = {
   code: IssueErrorCode;
-  status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 503;
+  status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 415 | 422 | 429 | 503;
   message?: string;
   details?: Record<string, unknown>;
 };
@@ -73,6 +77,8 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   search_timeout: 'The search took too long. Try fewer or more specific words.',
   template_limit: 'A team keeps at most 50 templates. Delete one to make room.',
   view_limit: 'A person keeps at most 100 views in a team. Delete one to make room.',
+  cursor_expired:
+    'The cursor is older than the events that are kept. Read the issues again and start from after=latest.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.
