@@ -5,6 +5,9 @@ import { cx } from '../cx.ts';
 import { useT } from '../locale.tsx';
 import { IconButton } from './IconButton.tsx';
 
+/** What Radix puts on the content of an open dialog; a closing one is `closed` or already gone. */
+const OPEN_DIALOG = '[role="dialog"][data-state="open"]';
+
 /**
  * A modal. Focus moves inside when it opens, Tab stays inside, Escape closes it and focus returns to what
  * opened it. The title is always required (it names the dialog); `hideTitle` keeps it for assistive technology only.
@@ -45,6 +48,10 @@ export function Dialog({
             event.preventDefault();
             const target = returnFocusTo.current;
             returnFocusTo.current = null;
+            // Radix runs this from a timer queued when the dialog closed. By then this dialog's content is already out
+            // of the DOM, so any open dialog found is another one that opened in the meantime: it owns the focus now,
+            // and handing it back to the opener would take it away.
+            if (document.querySelector(OPEN_DIALOG)) return;
             if (target?.isConnected) target.focus();
           }}
           // Without a description Radix would warn about a missing one: say there is none on purpose.
