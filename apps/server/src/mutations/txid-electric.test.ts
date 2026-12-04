@@ -96,6 +96,7 @@ describe.skipIf(!databaseUrl || !electricUrl)('mutation txid and Electric', () =
       // The mutation wrote an outbox event (it points at the team) and an idempotency or external reference could too.
       for (const table of [
         'event',
+        'event_sequence',
         'idempotency_key',
         'external_ref',
         'label',
