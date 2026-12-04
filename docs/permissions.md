@@ -1,8 +1,8 @@
 # Roles and permissions
 
 Every person in a workspace has one role: owner, admin, member or guest. This page says what each role can do, how
-public and private teams and guests work, who can see email addresses, what the audit log keeps, and how the server
-answers when something is refused. The rules live in one module, `packages/shared/src/permissions.ts`. The server
+public and private teams and guests work, how a service account (an external system's identity) fits in, who can see
+email addresses, what the audit log keeps, and how the server answers when something is refused. The rules live in one module, `packages/shared/src/permissions.ts`. The server
 decides with it on every request; the web app only uses it to hide what the server would refuse anyway.
 
 ## Roles
@@ -142,6 +142,33 @@ A guest is an outside person (a client, a contractor) who works in one or two te
   issue of their team they read and comment on. They also react, attach files, follow an issue themself and keep
   personal saved views on every issue they can see. A write to an issue they did not create answers 403 `forbidden`.
 
+## Service accounts
+
+A service account is the identity of an external system (an integrator) that creates and reads issues through the API
+with a bearer token. It is a guest, so every rule above that applies to a guest applies to it unchanged, and a rule
+written for people that missed it fails closed. See [service-tokens.md](service-tokens.md) for how to make one.
+
+- **It reads every issue of the teams an admin listed on it, creates issues there, and edits or archives only the
+  issues it created.** It reads workflow states and labels. A leaked token can change only what the integrator itself
+  made, never an issue a person made.
+- **One account holds several tokens.** Issues stay editable across a rotation because their creator is the account,
+  not the token.
+- **A private team is listed only by someone who can see it.** An owner or admin who is not in a private team joins it
+  first (audited), then lists it. An admin who cannot see a team never sees, and cannot remove, that team on an
+  account: it is neither shown to them nor changed by their edit.
+- **It never signs in.** Its address is reserved (`<id>@service.invalid`), no sign-in link or invitation goes there,
+  and it never holds a session. Its handle starts with `svc-`; a person cannot choose a handle with that prefix.
+- **It is never a person in a picker.** It cannot be an assignee, a subscriber or a mention, is not in the member
+  list, and does not follow the issues it creates. The role, deactivation and team-member routes of people answer 404
+  for it; its teams change only through its own routes.
+- **Only owners and admins manage service accounts and their tokens**, in the workspace they belong to. A service token
+  cannot call these routes, or any other route of the session API: the cookie API ignores `Authorization`, and the
+  token API ignores cookies.
+- **Everything it does is recorded as coming through the API** (the `api` client on every activity entry and event),
+  with the account as the actor.
+- **A team that counts as "has a member" counts people.** A private team that holds only service accounts is a team
+  nobody can open, so the rules that keep a private team reachable do not count them.
+
 ## Who sees email addresses
 
 Owners and admins, in the member list and the invitation list, and nobody else. The member profile that syncs to
@@ -154,6 +181,8 @@ the data their own device holds.
   fresh seven days, and the old link stops working at once. Revoking stops it immediately.
 - To invite into a team you must be able to manage that team's people, so an admin cannot invite into a private team
   they are not in.
+- Nobody is invited to the address of a service account (any `@service.invalid` address answers as for a member who
+  is already in), and an invitation never brings a service account back.
 - An invitation to the address of a deactivated person brings them back with the invited role. That is a
   reactivation, so it follows the reactivation rule: an admin cannot do it for a deactivated admin or owner.
 - If the person who sent an invitation is deactivated or loses the right to hand out that role before it is accepted,
@@ -168,7 +197,10 @@ action and its entry either both happen or neither does. Entries are recorded fo
 - members: role changed, deactivated, reactivated, profile updated;
 - invitations: created, resent, revoked, accepted;
 - teams: created, updated, person added, person removed, owner or admin joined, team emptied (a private team left
-  with nobody in it).
+  with nobody in it);
+- service accounts: created, teams changed, deactivated; service tokens: created, revoked. Entries made by the
+  operator command line have no acting member (empty), like a system action. No entry ever holds a token, a name or an
+  address.
 
 An entry holds the workspace id, the id of the person who acted (empty for a system action), the action, the kind and
 id of the thing it was done to, the time, and a small set of details made only of ids, roles, counts and yes/no flags:
@@ -185,7 +217,7 @@ write an entry whose details are anything but short values (text of at most 64 c
 | 404    | The id does not exist in your workspace, or exists but is not visible to you. The body says `not_found`. |
 | 400    | The request body is not valid.                                                                       |
 | 409    | A rule stops it: the last owner, a duplicate (email, invitation, team key, handle), or an empty private team. |
-| 429    | Too many requests.                                                                                   |
+| 429    | Too many requests (a service token has its own limit per minute, with `Retry-After`).                |
 
 Bodies are `{ "error": "<code>", "message": "<text>" }`; the web app shows its own translated text for each code.
 
@@ -200,4 +232,9 @@ The rules are tested twice: `apps/server/src/permissions/matrix.test.ts` lists e
 asks both the permission module and the running application, with the expected answers written out by hand; and
 `apps/server/src/test/cross-workspace.test.ts` calls every authenticated endpoint with ids and sessions of another
 workspace. A test fails when a route exists without a case in `apps/server/src/test/endpoints.ts`, so a new endpoint
-cannot ship without its permission rows. See [CONTRIBUTING.md](../CONTRIBUTING.md) before adding a new kind of object.
+cannot ship without its permission rows. The integrator API has the same two guards in
+`apps/server/src/v1/permissions.test.ts`: a table of every `/api/v1` route against eight kinds of caller (a team the
+account is listed in, one it is not, another workspace, a revoked token, a deactivated account, no token, a cookie
+only, garbage) with a coverage test, a valid token sent to every endpoint of the cookie API (always 401), and one test
+for each place a service account could have slipped into a rule written for people. See
+[CONTRIBUTING.md](../CONTRIBUTING.md) before adding a new kind of object.
