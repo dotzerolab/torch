@@ -250,6 +250,8 @@ test('a bulk edit of 50 issues made while the server is unreachable is on the de
   browser,
   baseURL,
 }) => {
+  // Its waits add up to 45 s, more than the default 30 s that a slow machine can reach.
+  test.setTimeout(60_000);
   const { context, page, keys } = await openOwner(browser, baseURL);
   try {
     // Urgent is `priority = 1`: the issues that already have it are not written again.
