@@ -131,6 +131,8 @@ flowchart LR
 - **Sync:** ElectricSQL streams data from Postgres, and TanStack DB keeps it in the browser. The browser only talks to
   Torch's own server, which adds the permission filter. Why this pair and not Zero:
   [ADR 0001](docs/adr/0001-sync-engine.md).
+  What the device keeps, how a change made offline is sent, and what stays on a shared computer after sign-out:
+  [docs/offline.md](docs/offline.md).
 - **Data:** PostgreSQL is the source of truth, and also runs background jobs, so there is no extra broker. Attachments
   go to S3-compatible storage.
   What an installation needs (PostgreSQL 17 or newer with logical replication, machine sizes, health checks):
@@ -138,7 +140,8 @@ flowchart LR
 
 Layout: `apps/web` (React + Vite), `apps/server` (Node + Hono), `packages/shared` (brand, i18n, db schema, permissions;
 the web app imports the subpaths `@torch/shared/brand` and `@torch/shared/i18n`), `config/` (default brand, licence
-exceptions), `scripts/` (CI gates), `docs/` (design, permissions, deploy requirements, decision records).
+exceptions), `scripts/` (CI gates), `docs/` (design, permissions, offline behaviour, deploy requirements, decision
+records).
 
 ## Development
 
@@ -221,6 +224,7 @@ migrations; run them locally in the same order before pushing.
 | `pnpm licenses:check` | production dependencies are MIT, Apache-2.0, BSD-2/3-Clause, 0BSD or ISC                                                              |
 | `pnpm build`          | server bundle and web build                                                                                                           |
 | `pnpm e2e`            | Playwright against the full stack: sign-in, isolation, sync (first time: `pnpm --filter @torch/web exec playwright install chromium`) |
+| `pnpm e2e:perf`       | 10,000-issue performance budgets; not run in CI: it seeds its own big workspace, takes minutes and needs a quiet machine              |
 
 ### White label
 
@@ -249,17 +253,17 @@ git config core.hooksPath .githooks
 Torch is built in phases, and nobody is meant to use it before the whole of v1 is ready: the phases are a build order,
 not releases. Each phase gets its own detailed plan when it starts.
 
-| Phase  | What                                                                                   | Status      |
-| ------ | -------------------------------------------------------------------------------------- | ----------- |
-| **P0** | Foundations: monorepo, CI gates, brand and i18n scaffolds, sync engine choice, sign-in | In progress |
-| **P1** | Core tracker: workspaces, roles, teams, issues, comments, views, search                | Planned     |
-| **P2** | Handoffs, inbox, notifications                                                         | Planned     |
-| **P3** | MCP server and local companion                                                         | Planned     |
-| **P4** | Cycles, projects, roadmap, triage                                                      | Planned     |
-| **P5** | Linear import                                                                          | Planned     |
-| **P6** | GitHub integration and outbound events                                                 | Planned     |
-| **P7** | External connectors, assistant, automations                                            | Planned     |
-| **P8** | White label admin, SSO, deploy readiness                                               | Planned     |
+| Phase  | What                                                                                   | Status  |
+| ------ | -------------------------------------------------------------------------------------- | ------- |
+| **P0** | Foundations: monorepo, CI gates, brand and i18n scaffolds, sync engine choice, sign-in | Done    |
+| **P1** | Core tracker: workspaces, roles, teams, issues, comments, views, search                | Done    |
+| **P2** | Handoffs, inbox, notifications                                                         | Planned |
+| **P3** | MCP server and local companion                                                         | Planned |
+| **P4** | Cycles, projects, roadmap, triage                                                      | Planned |
+| **P5** | Linear import                                                                          | Planned |
+| **P6** | GitHub integration and outbound events                                                 | Planned |
+| **P7** | External connectors, assistant, automations                                            | Planned |
+| **P8** | White label admin, SSO, deploy readiness                                               | Planned |
 
 ## Contributing
 
