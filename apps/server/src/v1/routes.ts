@@ -30,7 +30,10 @@ export type { V1Env };
 export function createV1Routes(deps: { orm: Orm; now?: () => Date }): Hono<V1Env> {
   const routes = new Hono<V1Env>();
   const auth = createServiceTokenAuth({ orm: deps.orm, now: deps.now });
-  const limit = createTokenRateLimit();
+  // The limit counts on the same clock as the rest of the app, so a test that moves it moves the window too.
+  const limit = createTokenRateLimit(
+    deps.now ? { now: () => (deps.now as () => Date)().getTime() } : {},
+  );
 
   routes.onError((error) => v1OnError(error));
 

@@ -35,7 +35,6 @@ import { listMentionCandidates } from '../mentions/service.ts';
 import {
   createServiceToken,
   deactivateServiceAccount,
-  revokeServiceToken,
   setServiceAccountTeams,
 } from '../service-accounts/service.ts';
 import { addTeamMember, removeTeamMember } from '../teams/service.ts';
@@ -46,8 +45,9 @@ import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf as personActorOf } from '../test/issue-helpers.ts';
 import { makeServiceToken, makeServiceTokenIn } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { createV1Callers } from '../test/v1-callers.ts';
 import { createServiceTokenAuth } from './auth.ts';
-import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind, type V1Ids } from './endpoints.ts';
+import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind } from './endpoints.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -123,41 +123,7 @@ describe.skipIf(!databaseUrl)(
   () => {
     const getDb = useSharedDatabase();
 
-    async function callers() {
-      const db = getDb();
-      const f = await createWorkspaceFixture(db.orm);
-      const other = await createWorkspaceFixture(db.orm);
-      const listed = await makeServiceToken(db, f, { teamIds: [f.teams.eng.id] });
-      const unlisted = await makeServiceToken(db, f, { teamIds: [f.teams.ops.id] });
-      const foreign = await makeServiceToken(db, other, { teamIds: [other.teams.eng.id] });
-      const revoked = await makeServiceToken(db, f);
-      successOf(
-        await revokeServiceToken(db.orm, revoked.owner, revoked.accountId, revoked.tokenId),
-      );
-      const deactivated = await makeServiceToken(db, f);
-      successOf(await deactivateServiceAccount(db.orm, deactivated.owner, deactivated.accountId));
-      const cookie = (await openSession(db.orm, f.workspaceId, f.members.owner.id)).cookie;
-      const engIssue = f.issues.eng[0];
-      const opsIssue = f.issues.ops[0];
-      if (!engIssue || !opsIssue) throw new Error('no fixture issues');
-      const ids: V1Ids = {
-        engTeamId: f.teams.eng.id,
-        opsTeamId: f.teams.ops.id,
-        engIssueId: engIssue.id,
-        opsIssueId: opsIssue.id,
-      };
-      const headers: Record<V1CallerKind, Record<string, string>> = {
-        listedTeam: { authorization: `Bearer ${listed.secret}` },
-        unlistedTeam: { authorization: `Bearer ${unlisted.secret}` },
-        otherWorkspace: { authorization: `Bearer ${foreign.secret}` },
-        revoked: { authorization: `Bearer ${revoked.secret}` },
-        deactivatedAccount: { authorization: `Bearer ${deactivated.secret}` },
-        noToken: {},
-        cookieOnly: { cookie },
-        garbage: { authorization: 'Bearer trch_not-a-token' },
-      };
-      return { t: createAuthTestApp(db), headers, ids };
-    }
+    const callers = () => createV1Callers(getDb());
 
     for (const c of V1_ENDPOINTS) {
       it(`${c.name}: ${Object.entries(c.expect)
