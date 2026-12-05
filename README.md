@@ -253,17 +253,18 @@ git config core.hooksPath .githooks
 Torch is built in phases, and nobody is meant to use it before the whole of v1 is ready: the phases are a build order,
 not releases. Each phase gets its own detailed plan when it starts.
 
-| Phase  | What                                                                                   | Status  |
-| ------ | -------------------------------------------------------------------------------------- | ------- |
-| **P0** | Foundations: monorepo, CI gates, brand and i18n scaffolds, sync engine choice, sign-in | Done    |
-| **P1** | Core tracker: workspaces, roles, teams, issues, comments, views, search                | Done    |
-| **P2** | Handoffs, inbox, notifications                                                         | Planned |
-| **P3** | MCP server and local companion                                                         | Planned |
-| **P4** | Cycles, projects, roadmap, triage                                                      | Planned |
-| **P5** | Linear import                                                                          | Planned |
-| **P6** | GitHub integration and outbound events                                                 | Planned |
-| **P7** | External connectors, assistant, automations                                            | Planned |
-| **P8** | White label admin, SSO, deploy readiness                                               | Planned |
+| Phase   | What                                                                                   | Status  |
+| ------- | -------------------------------------------------------------------------------------- | ------- |
+| **P0**  | Foundations: monorepo, CI gates, brand and i18n scaffolds, sync engine choice, sign-in | Done    |
+| **P1**  | Core tracker: workspaces, roles, teams, issues, comments, views, search                | Done    |
+| **P1i** | Integrator API: service accounts and tokens, `/api/v1`, the event feed                 | Done    |
+| **P2**  | Handoffs, inbox, notifications                                                         | Planned |
+| **P3**  | MCP server and local companion                                                         | Planned |
+| **P4**  | Cycles, projects, roadmap, triage                                                      | Planned |
+| **P5**  | Linear import                                                                          | Planned |
+| **P6**  | GitHub integration and outbound events                                                 | Planned |
+| **P7**  | External connectors, assistant, automations                                            | Planned |
+| **P8**  | White label admin, SSO, deploy readiness                                               | Planned |
 
 ## Contributing
 

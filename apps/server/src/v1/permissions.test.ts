@@ -35,7 +35,6 @@ import { listMentionCandidates } from '../mentions/service.ts';
 import {
   createServiceToken,
   deactivateServiceAccount,
-  revokeServiceToken,
   setServiceAccountTeams,
 } from '../service-accounts/service.ts';
 import { addTeamMember, removeTeamMember } from '../teams/service.ts';
@@ -46,6 +45,7 @@ import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf as personActorOf } from '../test/issue-helpers.ts';
 import { makeServiceToken, makeServiceTokenIn } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { createV1Callers } from '../test/v1-callers.ts';
 import { createServiceTokenAuth } from './auth.ts';
 import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind } from './endpoints.ts';
 
@@ -123,45 +123,21 @@ describe.skipIf(!databaseUrl)(
   () => {
     const getDb = useSharedDatabase();
 
-    async function callers() {
-      const db = getDb();
-      const f = await createWorkspaceFixture(db.orm);
-      const other = await createWorkspaceFixture(db.orm);
-      const listed = await makeServiceToken(db, f, { teamIds: [f.teams.eng.id] });
-      const unlisted = await makeServiceToken(db, f, { teamIds: [f.teams.ops.id] });
-      const foreign = await makeServiceToken(db, other, { teamIds: [other.teams.eng.id] });
-      const revoked = await makeServiceToken(db, f);
-      successOf(
-        await revokeServiceToken(db.orm, revoked.owner, revoked.accountId, revoked.tokenId),
-      );
-      const deactivated = await makeServiceToken(db, f);
-      successOf(await deactivateServiceAccount(db.orm, deactivated.owner, deactivated.accountId));
-      const cookie = (await openSession(db.orm, f.workspaceId, f.members.owner.id)).cookie;
-      const headers: Record<V1CallerKind, Record<string, string>> = {
-        listedTeam: { authorization: `Bearer ${listed.secret}` },
-        unlistedTeam: { authorization: `Bearer ${unlisted.secret}` },
-        otherWorkspace: { authorization: `Bearer ${foreign.secret}` },
-        revoked: { authorization: `Bearer ${revoked.secret}` },
-        deactivatedAccount: { authorization: `Bearer ${deactivated.secret}` },
-        noToken: {},
-        cookieOnly: { cookie },
-        garbage: { authorization: 'Bearer trch_not-a-token' },
-      };
-      return { t: createAuthTestApp(db), headers };
-    }
+    const callers = () => createV1Callers(getDb());
 
     for (const c of V1_ENDPOINTS) {
       it(`${c.name}: ${Object.entries(c.expect)
         .map(([kind, status]) => `${kind} ${status}`)
         .join(', ')}`, async () => {
-        const { t, headers } = await callers();
+        const { t, headers, ids } = await callers();
+        const sent = c.request?.(ids) ?? { path: c.path };
 
         for (const [kind, status] of Object.entries(c.expect) as Array<[V1CallerKind, number]>) {
           const { cookie, ...rest } = headers[kind];
-          const res = await t.request(c.method, c.path, c.body, {
+          const res = await t.request(c.method, sent.path, sent.body, {
             origin: null,
             cookie,
-            headers: rest,
+            headers: { ...rest, ...sent.headers },
           });
           expect(res.status, `${kind} on ${c.name}`).toBe(status);
           expect(res.headers.get('cache-control'), `${kind} on ${c.name}`).toBe('no-store');
@@ -170,10 +146,10 @@ describe.skipIf(!databaseUrl)(
     }
 
     it('revoked, deactivatedAccount, noToken, cookieOnly and garbage are 401 on every v1 route, whatever the table says', async () => {
-      const { t, headers } = await callers();
+      const { t, headers, ids } = await callers();
       // Also for the paths that do not exist and the methods that are not taken: nothing tells these callers more.
       const probes = [
-        ...V1_ENDPOINTS.map((c) => [c.method, c.path] as const),
+        ...V1_ENDPOINTS.map((c) => [c.method, c.request?.(ids).path ?? c.path] as const),
         ['GET', '/api/v1/nope'],
         ['POST', '/api/v1/me'],
         ['DELETE', '/api/v1/issues/00000000-0000-4000-8000-000000000000'],

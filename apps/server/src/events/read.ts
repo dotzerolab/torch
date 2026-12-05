@@ -13,7 +13,7 @@ import {
   team,
   teamMember,
 } from '@torch/shared/db/schema';
-import { canSeeMember, canSeeTeam } from '@torch/shared/permissions';
+import { type Actor, canSeeMember, canSeeTeam } from '@torch/shared/permissions';
 import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
 import type { Failure } from '../issues/update-issue.ts';
@@ -50,6 +50,12 @@ export type ReadEventsOptions = {
   teamId?: string;
   /** How many numbers one call looks across. Tests lower it; the API never does. */
   window?: number;
+  /**
+   * Shapes the page before it leaves, inside the page's own read only snapshot and with the reader as the database
+   * says now (a team made visible or hidden between two reads never shows through a reference). The API scrubs `data`
+   * here (v1/feed.ts). It may drop or change what is in an event, never add events.
+   */
+  shape?: (tx: Tx, reader: Actor, events: EventDto[]) => Promise<EventDto[]>;
 };
 
 export const EVENT_WINDOW = 5000;
@@ -146,7 +152,8 @@ async function read(
 
   const shown = rows.slice(0, options.limit);
   const actors = await actorsFor(tx, actor, shown);
-  const events = shown.map((row) => toEventDto(row, actors));
+  const unshaped = shown.map((row) => toEventDto(row, actors));
+  const events = options.shape ? await options.shape(tx, actor, unshaped) : unshaped;
   const last = shown.at(-1);
   if (rows.length > options.limit && last?.seq != null) {
     return { ok: true, value: { events, nextCursor: encodeEventCursor(last.seq), hasMore: true } };

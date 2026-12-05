@@ -2,14 +2,15 @@
 // cursors. Order is `(updated_at, id)` ascending, so an issue that changes between two pages is seen again, never skipped
 // or repeated within a walk that follows `updated_at`. Only rows older than the settle window are listed (the stamp is
 // taken before the commit, see `POLL_SETTLE_MS` in db.ts). Only teams the actor can see are listed.
-import { externalRef, type IssueRow, issue, issueLabel, team } from '@torch/shared/db/schema';
+import { externalRef, type IssueRow, issue, team } from '@torch/shared/db/schema';
 import { canSeeTeam } from '@torch/shared/permissions';
 import { and, asc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { type Orm, POLL_SETTLE_MS, type Tx } from '../db.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
-import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
+import { type IssueDto, toIssueDto } from './dto.ts';
+import { loadIssueExtras } from './issue-extras.ts';
 import { type Failure, refuse } from './update-issue.ts';
 
 export type ListIssuesOptions = {
@@ -124,37 +125,16 @@ async function run(
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   const nextCursor = rows.length > limit && last ? encodeCursor(last.stamp, last.row.id) : null;
-  const ids = page.map((entry) => entry.row.id);
-  const labelIds = new Map<string, string[]>();
-  const refs = new Map<string, ExternalRefDto[]>();
-  if (ids.length > 0) {
-    for (const entry of await orm
-      .select({ issueId: issueLabel.issueId, labelId: issueLabel.labelId })
-      .from(issueLabel)
-      .where(inArray(issueLabel.issueId, ids))) {
-      labelIds.set(entry.issueId, [...(labelIds.get(entry.issueId) ?? []), entry.labelId]);
-    }
-    for (const entry of await orm
-      .select()
-      .from(externalRef)
-      .where(
-        and(
-          eq(externalRef.workspaceId, actor.workspaceId),
-          eq(externalRef.subjectType, 'issue'),
-          inArray(externalRef.subjectId, ids),
-        ),
-      )) {
-      refs.set(entry.subjectId, [
-        ...(refs.get(entry.subjectId) ?? []),
-        { source: entry.source, id: entry.externalId, url: entry.url },
-      ]);
-    }
-  }
+  const extras = await loadIssueExtras(
+    orm,
+    actor.workspaceId,
+    page.map((entry) => entry.row.id),
+  );
   const issues = page.map(({ row }: { row: IssueRow }) =>
     toIssueDto(row, {
       teamKey: keyOf.get(row.teamId) ?? '',
-      labelIds: labelIds.get(row.id) ?? [],
-      externalRefs: refs.get(row.id) ?? [],
+      labelIds: extras.labelIds.get(row.id) ?? [],
+      externalRefs: extras.externalRefs.get(row.id) ?? [],
       includeDescription: options.includeDescription === true,
     }),
   );

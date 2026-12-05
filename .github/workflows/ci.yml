@@ -65,6 +65,8 @@ jobs:
         run: pnpm brand:check
       - name: licence check (production dependencies)
         run: pnpm licenses:check
+      - name: OpenAPI document (committed file equals the registry, valid 3.1)
+        run: pnpm openapi:check
       - name: build
         run: pnpm build
       - name: install Playwright browser

@@ -27,7 +27,9 @@
     "e2e:perf": "pnpm --filter @torch/web e2e:perf",
     "i18n:check": "node scripts/check-i18n.ts",
     "brand:check": "node scripts/check-brand-strings.ts",
-    "licenses:check": "node scripts/check-licenses.ts"
+    "licenses:check": "node scripts/check-licenses.ts",
+    "openapi:build": "node scripts/build-openapi.ts",
+    "openapi:check": "vitest run apps/server/src/v1/openapi.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.7",
