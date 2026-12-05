@@ -114,6 +114,27 @@ describe('the document', () => {
     for (const op of V1_OPERATIONS) for (const code of op.errors) expect(codes).toContain(code);
   });
 
+  it('no schema and no parameter of the answers carries an email: only GET /members takes one, and answers none', () => {
+    const text = JSON.stringify(generated);
+    // The one place the word appears: the query parameter of the lookup, and the words that describe it.
+    const members = operationsOf(generated)['/members']?.get as {
+      parameters: { name: string }[];
+      responses: Record<string, { content?: { 'application/json': { schema: unknown } } }>;
+    };
+    expect(members.parameters.map((p) => p.name)).toEqual(['email']);
+    const answer = resolveRefs(
+      members.responses['200']?.content?.['application/json'].schema,
+      generated,
+    );
+    expect(JSON.stringify(answer)).not.toMatch(/"email"/);
+    const schemas = generated.components.schemas as Record<string, { properties?: object }>;
+    for (const [name, schema] of Object.entries(schemas)) {
+      expect(Object.keys(schema.properties ?? {}), name).not.toContain('email');
+    }
+    // No operation other than the lookup has an email parameter.
+    expect([...text.matchAll(/"name":"email"/g)]).toHaveLength(1);
+  });
+
   it('a write takes the Idempotency-Key header and says it may answer a replay', () => {
     for (const op of V1_OPERATIONS) {
       const item = operationsOf(generated)[op.path]?.[op.method] as {

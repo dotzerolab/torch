@@ -92,6 +92,39 @@ export const V1_ENDPOINTS: V1Case[] = [
   // Who the token is: any live token answers for itself, in its own workspace.
   { name: 'me', method: 'GET', path: '/api/v1/me', expect: authenticatedOnly(200) },
 
+  // Reference data: only what the token's own teams hold.
+  { name: 'teams: list', method: 'GET', path: '/api/v1/teams', expect: authenticatedOnly(200) },
+  {
+    name: 'workflow states of ENG',
+    method: 'GET',
+    path: '/api/v1/teams/:teamId/workflow-states',
+    request: (ids) => ({ path: `/api/v1/teams/${ids.engTeamId}/workflow-states` }),
+    expect: live(200, 404, 404),
+  },
+  {
+    name: 'workflow states of the private OPS team',
+    method: 'GET',
+    path: '/api/v1/teams/:teamId/workflow-states',
+    request: (ids) => ({ path: `/api/v1/teams/${ids.opsTeamId}/workflow-states` }),
+    expect: live(404, 200, 404),
+  },
+  { name: 'labels: list', method: 'GET', path: '/api/v1/labels', expect: authenticatedOnly(200) },
+  {
+    name: 'labels of ENG',
+    method: 'GET',
+    path: '/api/v1/labels',
+    request: (ids) => ({ path: `/api/v1/labels?teamId=${ids.engTeamId}` }),
+    expect: live(200, 404, 404),
+  },
+  {
+    // An address nobody has: every live token gets the same empty list, whoever it is.
+    name: 'members: by email',
+    method: 'GET',
+    path: '/api/v1/members',
+    request: () => ({ path: '/api/v1/members?email=nobody%40example.test' }),
+    expect: authenticatedOnly(200),
+  },
+
   // Issues. Whatever a token cannot see is 404, the same as what does not exist.
   {
     name: 'issues: create in ENG',

@@ -1,6 +1,7 @@
 // The answers of /api/v1 as schemas: what each operation's `success.body` says and what the OpenAPI document shows. A
 // named schema (`.meta({ id })`) becomes one entry of `components.schemas`; the rest is inline. The tests parse real
 // answers with these schemas, so a field that appears in an answer and not here fails.
+import { WORKFLOW_STATE_TYPES } from '@torch/shared/db/schema';
 import { z } from 'zod';
 import type { IssueDto } from '../issues/dto.ts';
 
@@ -139,4 +140,85 @@ export const issueListQuery = z.strictObject({
     .optional()
     .describe('1 to 100, default 50.'),
   cursor: z.string().min(1).max(512).optional().describe('The `nextCursor` of the previous page.'),
+});
+
+export const teamListSchema = z.object({
+  teams: z.array(teamSchema).describe('The teams the token can see, by key.'),
+});
+
+export const workflowStateSchema = z
+  .object({
+    id: uuid,
+    teamId: uuid,
+    name: z.string(),
+    type: z
+      .enum(WORKFLOW_STATE_TYPES)
+      .describe('What the state means: a cancelled issue is in a state of type `canceled`.'),
+    position: z.number().int().describe('The order of the states in the team’s workflow.'),
+    color: z.string(),
+    archivedAt: timestamp.nullable(),
+    createdAt: timestamp,
+  })
+  .meta({ id: 'WorkflowState' });
+
+export const workflowStateListSchema = z.object({ states: z.array(workflowStateSchema) });
+
+export const workflowStatesQuery = z.strictObject({
+  includeArchived: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional()
+    .describe('Archived states are left out unless this is true.'),
+});
+
+export const labelSchema = z
+  .object({
+    id: uuid,
+    teamId: uuid
+      .nullable()
+      .describe('The team the label belongs to; null for a label of the whole workspace.'),
+    parentId: uuid.nullable().describe('The group the label is in, if any.'),
+    name: z.string(),
+    color: z.string(),
+    isGroup: z.boolean(),
+    archivedAt: timestamp.nullable(),
+    createdAt: timestamp,
+  })
+  .meta({ id: 'Label' });
+
+export const labelListSchema = z.object({ labels: z.array(labelSchema) });
+
+export const labelListQuery = z.strictObject({
+  teamId: uuidQuery
+    .optional()
+    .describe(
+      'Only the labels an issue of this team may carry: the workspace’s and the team’s own.',
+    ),
+  includeArchived: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional()
+    .describe('Archived labels are left out unless this is true.'),
+});
+
+export const memberHitSchema = z
+  .object({ id: uuid, name: z.string(), handle: z.string() })
+  .meta({ id: 'MemberRef' });
+
+export const memberListSchema = z.object({
+  members: z
+    .array(memberHitSchema)
+    .describe('The person, or an empty list. The answer never holds an email address.'),
+});
+
+export const memberLookupQuery = z.strictObject({
+  email: z
+    .string()
+    .max(320)
+    .meta({ format: 'email' })
+    .transform((value) => value.trim().toLowerCase())
+    .pipe(z.email())
+    .describe(
+      'The exact address of an active person who belongs to one of the token’s teams. Anyone else, and an address nobody has, give an empty list.',
+    ),
 });

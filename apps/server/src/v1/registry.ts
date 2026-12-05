@@ -11,9 +11,25 @@ import { createIssue } from '../issues/create-issue.ts';
 import { getIssue } from '../issues/get-issue.ts';
 import { listIssues } from '../issues/list.ts';
 import { updateIssue } from '../issues/update-issue.ts';
+import { listLabels } from '../labels/service.ts';
+import { lookupMemberByEmail } from '../members/lookup.ts';
+import { listVisibleTeams } from '../teams/visible.ts';
+import { listWorkflowStates } from '../workflow/service.ts';
 import { v1Error } from './envelope.ts';
 import { failure, honoPath, type Operation, respond } from './operation.ts';
-import { issueEnvelope, issueListQuery, issueListSchema, meSchema } from './schemas.ts';
+import {
+  issueEnvelope,
+  issueListQuery,
+  issueListSchema,
+  labelListQuery,
+  labelListSchema,
+  memberListSchema,
+  memberLookupQuery,
+  meSchema,
+  teamListSchema,
+  workflowStateListSchema,
+  workflowStatesQuery,
+} from './schemas.ts';
 
 export { honoPath, type Operation };
 
@@ -150,8 +166,76 @@ const updateIssueOperation: Operation = {
   },
 };
 
+const listTeamsOperation: Operation = {
+  id: 'listTeams',
+  method: 'get',
+  path: '/teams',
+  summary: 'The teams the token can see',
+  success: { status: 200, body: teamListSchema },
+  errors: [],
+  handler: async ({ orm, caller }) => {
+    const result = await listVisibleTeams(orm, caller.actor);
+    return result.ok ? respond(200, { teams: result.value }) : failure(result);
+  },
+};
+
+const listWorkflowStatesOperation: Operation = {
+  id: 'listWorkflowStates',
+  method: 'get',
+  path: '/teams/{teamId}/workflow-states',
+  summary: 'The workflow states of a team, in workflow order',
+  params: { teamId: 'The team: its id (a UUID).' },
+  request: { query: workflowStatesQuery },
+  success: { status: 200, body: workflowStateListSchema },
+  errors: ['not_found'],
+  handler: async ({ orm, caller, params, query }) => {
+    const q = query as z.output<typeof workflowStatesQuery>;
+    const result = await listWorkflowStates(orm, caller.actor, params.teamId ?? '', {
+      includeArchived: q.includeArchived === true,
+    });
+    return result.ok ? respond(200, { states: result.value }) : failure(result);
+  },
+};
+
+const listLabelsOperation: Operation = {
+  id: 'listLabels',
+  method: 'get',
+  path: '/labels',
+  summary: 'The labels of the workspace and of the token’s teams',
+  request: { query: labelListQuery },
+  success: { status: 200, body: labelListSchema },
+  errors: ['not_found'],
+  handler: async ({ orm, caller, query }) => {
+    const q = query as z.output<typeof labelListQuery>;
+    const result = await listLabels(orm, caller.actor, {
+      teamId: q.teamId,
+      includeArchived: q.includeArchived === true,
+    });
+    return result.ok ? respond(200, { labels: result.value }) : failure(result);
+  },
+};
+
+const findMemberOperation: Operation = {
+  id: 'findMember',
+  method: 'get',
+  path: '/members',
+  summary: 'Find a person of the token’s teams by their exact email address',
+  request: { query: memberLookupQuery },
+  success: { status: 200, body: memberListSchema },
+  errors: [],
+  handler: async ({ orm, caller, query }) => {
+    const q = query as z.output<typeof memberLookupQuery>;
+    const result = await lookupMemberByEmail(orm, caller.actor, q.email);
+    return result.ok ? respond(200, { members: result.value }) : failure(result);
+  },
+};
+
 export const V1_OPERATIONS: readonly Operation[] = [
   getMe,
+  listTeamsOperation,
+  listWorkflowStatesOperation,
+  listLabelsOperation,
+  findMemberOperation,
   createIssueOperation,
   listIssuesOperation,
   getIssueOperation,
