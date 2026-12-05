@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { member, team, teamMember, workflowState } from '@torch/shared/db/schema';
 import { and, asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -810,6 +811,32 @@ describe.skipIf(!databaseUrl)('listPrivateTeamDirectory', () => {
         memberCount: 1,
         isMember: true,
       });
+    });
+  });
+
+  it('counts people only: a service account listed on a private team holds a seat, not a member', async () => {
+    await withTempDatabase(async (db) => {
+      const f = await createWorkspaceFixture(db.orm);
+      const owner = await actorOf(db, f.workspaceId, f.members.owner.id);
+      const accountId = randomUUID();
+      await db.orm.insert(member).values({
+        id: accountId,
+        workspaceId: f.workspaceId,
+        email: `${accountId}@service.invalid`,
+        name: 'Importer',
+        handle: `svc-${accountId.slice(0, 8)}`,
+        role: 'guest',
+        kind: 'service',
+      });
+      await db.orm
+        .insert(teamMember)
+        .values({ workspaceId: f.workspaceId, teamId: f.teams.ops.id, memberId: accountId });
+
+      const list = successOf(await listPrivateTeamDirectory(db.orm, owner));
+
+      expect(list).toEqual([
+        { id: f.teams.ops.id, key: 'OPS', name: 'Operations', memberCount: 2, isMember: true },
+      ]);
     });
   });
 

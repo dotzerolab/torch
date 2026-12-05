@@ -368,8 +368,10 @@ test('an expired session keeps the offline edit: the banner asks for the sign-in
     await expect(page).toHaveURL(/\/login$/);
     expect(Object.values(await outboxRecords(page))).toContainEqual(stored);
     await signInAs(page, 'owner');
+    // The new page reads the outbox from the device after it loads, and shows no banner before that either: wait for
+    // the answer itself, then for the banner to be gone.
+    await expect.poll(() => answers, { timeout: 20_000 }).toEqual([401, 200]);
     await expect(banner).toHaveCount(0, { timeout: 20_000 });
-    expect(answers).toEqual([401, 200]);
     expect(new Set(keys).size).toBe(1);
     await revealIssue(page, 7);
     await expect(issueTitle(page, 7)).toHaveText(title);
@@ -417,8 +419,9 @@ test('the page sent to the sign-in by its shapes keeps the queued edit, and the 
     await openSessionAs(context, baseURL, 'owner');
     await page.goto('/');
     await expect(page.getByTestId('workspace-name')).toBeVisible();
+    // As above: the banner is absent until the outbox is read, so wait for the answer, not for the banner.
+    await expect.poll(() => answers, { timeout: 20_000 }).toEqual([200]);
     await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 20_000 });
-    expect(answers).toEqual([200]);
     expect(new Set(keys).size).toBe(1);
     await revealIssue(page, 8);
     await expect(issueTitle(page, 8)).toHaveText(title);

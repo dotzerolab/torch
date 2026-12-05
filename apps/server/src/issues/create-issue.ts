@@ -160,7 +160,7 @@ async function createRows(
     .for('share');
   if (!stillOpen) throw invalidReference('stateId');
 
-  const people = new Set<string>([...(data.subscriberIds ?? [])]);
+  const people = new Set<string>([...(data.subscriberIds ?? []), actor.memberId]);
   if (data.assigneeId) people.add(data.assigneeId);
   const visiblePeople = await membersWhoCanSeeTeam(tx, access, [...people]);
   if (data.assigneeId && !visiblePeople.has(data.assigneeId)) throw invalidReference('assigneeId');
@@ -213,12 +213,16 @@ async function createRows(
   if (keptLabels.length > 0) {
     await tx.insert(issueLabel).values(keptLabels.map((row) => ({ ...where, labelId: row.id })));
   }
-  // The creator and the assignee follow the issue, next to the people the caller listed.
-  const subscribers = new Set<string>([actor.memberId, ...(data.subscriberIds ?? [])]);
+  // The creator and the assignee follow the issue, next to the people the caller listed. A service account that
+  // creates an issue does not follow it (`membersWhoCanSeeTeam` lists people only).
+  const subscribers = new Set<string>([...(data.subscriberIds ?? [])]);
+  if (visiblePeople.has(actor.memberId)) subscribers.add(actor.memberId);
   if (data.assigneeId) subscribers.add(data.assigneeId);
-  await tx
-    .insert(issueSubscriber)
-    .values([...subscribers].map((memberId) => ({ ...where, memberId })));
+  if (subscribers.size > 0) {
+    await tx
+      .insert(issueSubscriber)
+      .values([...subscribers].map((memberId) => ({ ...where, memberId })));
+  }
   let linkIds: string[] = [];
   if (data.links?.length) {
     const inserted = await tx

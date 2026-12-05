@@ -31,6 +31,7 @@ const member = (id: string, over: Partial<SyncedMember> = {}): SyncedMember => (
   name: `Person ${id}`,
   handle: id,
   role: 'member',
+  kind: 'person',
   locale: 'en',
   deactivated_at: null,
   created_at: '2026-11-01T10:00:00Z',

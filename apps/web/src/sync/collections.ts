@@ -48,6 +48,8 @@ export type SyncedMember = {
   name: string;
   handle: string;
   role: 'owner' | 'admin' | 'member' | 'guest';
+  /** A service account is the identity of an external system: named where it acted, never offered as a person. */
+  kind: 'person' | 'service';
   locale: 'en' | 'it';
   deactivated_at: string | null;
   created_at: string;

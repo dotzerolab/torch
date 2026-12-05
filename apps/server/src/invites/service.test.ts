@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   auditLog,
   invite,
@@ -1669,6 +1669,43 @@ describe.skipIf(!databaseUrl)('invite service (Postgres)', () => {
         expect(
           await db.orm.select().from(teamMember).where(eq(teamMember.teamId, teamId)),
         ).toHaveLength(1);
+      });
+
+      it('counts people, not seats: a private team left with only a service account is audited as emptied', async () => {
+        const s = await setup();
+        const { db, f, owner } = s;
+        const { returning, teamId } = await soloTeam(s, 'SEAT');
+        const accountId = randomUUID();
+        await db.orm.insert(member).values({
+          id: accountId,
+          workspaceId: f.workspaceId,
+          email: `${accountId}@service.invalid`,
+          name: 'Importer',
+          handle: `svc-${accountId.slice(0, 8)}`,
+          role: 'guest',
+          kind: 'service',
+        });
+        await db.orm
+          .insert(teamMember)
+          .values({ workspaceId: f.workspaceId, teamId, memberId: accountId });
+        const now = new Date();
+        const created = value(
+          await createInvite(db.orm, owner, input({ email: returning.email, teamIds: [] }), {
+            now,
+          }),
+        );
+
+        value(
+          await acceptInvite(db.orm, { token: created.token, name: 'Back', now, userAgent: null }),
+        );
+
+        // Nobody who can open the team is left in it: audited, although the account still holds its seat.
+        expect(await auditRows(db, f.workspaceId, 'team.emptied')).toHaveLength(1);
+        expect(
+          (await db.orm.select().from(teamMember).where(eq(teamMember.teamId, teamId))).map(
+            (row) => row.memberId,
+          ),
+        ).toEqual([accountId]);
       });
 
       it('writes nothing when the private team keeps somebody, and nothing for a public team they leave', async () => {

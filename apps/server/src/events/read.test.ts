@@ -4,10 +4,13 @@ import { teamMember } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../db.ts';
+import { createIssue } from '../issues/create-issue.ts';
 import { createWorkspaceFixture, pgErrorCode, type WorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, makeIssue } from '../test/issue-helpers.ts';
+import { makeServiceToken } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { spyOnPool } from '../test/statement-spy.ts';
+import { createServiceTokenAuth } from '../v1/auth.ts';
 import {
   DEFAULT_EVENT_LIMIT,
   decodeEventCursor,
@@ -143,6 +146,65 @@ describe.skipIf(!databaseUrl)('readEvents (Postgres)', () => {
     const [only] = got(await read(db, f, 'owner')).value.events;
 
     expect(only?.actor).toEqual({ id: null, kind: 'system', client: 'system', name: null });
+  });
+
+  it('an event written by a service account reads back as actor kind service, through the api client, with its name', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const made = await makeServiceToken(db, f, { teamIds: [f.teams.eng.id], name: 'Billing sync' });
+    const caller = await createServiceTokenAuth({ orm: db.orm }).authenticate(
+      new Request('http://localhost/api/v1/me', {
+        headers: { authorization: `Bearer ${made.secret}` },
+      }),
+    );
+    if (!caller) throw new Error('the token did not authenticate');
+    const created = await createIssue(db.orm, caller.actor, {
+      teamId: f.teams.eng.id,
+      title: 'From the integrator',
+    });
+    if (!created.ok) throw new Error(`create refused: ${created.error.code}`);
+    const byPerson = await makeIssue(db, f, f.teams.eng.id, 'From a person');
+
+    const events = got(await read(db, f, 'owner')).value.events;
+
+    const fromAccount = events.filter((event) => event.actor.id === made.accountId);
+    const fromPerson = events.filter((event) => event.actor.id === f.members.owner.id);
+    expect(fromAccount.length).toBeGreaterThan(0);
+    for (const event of fromAccount) {
+      expect(event.actor).toEqual({
+        id: made.accountId,
+        kind: 'service',
+        client: 'api',
+        name: 'Billing sync',
+      });
+    }
+    expect(fromAccount.map((event) => event.subject.id)).toContain(created.body.issue.id);
+    expect(fromPerson.map((event) => event.subject.id)).toContain(byPerson.id);
+    for (const event of fromPerson) expect(event.actor.kind).toBe('person');
+  });
+
+  it('a reader who cannot see the account gets no name for it, but the kind is still there', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    // The account is listed in OPS only; the guest is in ENG only, and the event belongs to ENG.
+    const made = await makeServiceToken(db, f, { teamIds: [f.teams.ops.id], name: 'Hidden sync' });
+    await putEvent(db, f, { actorId: made.accountId, client: 'api' });
+
+    const [asGuest] = got(await read(db, f, 'guest')).value.events;
+    const [asOwner] = got(await read(db, f, 'owner')).value.events;
+
+    expect(asGuest?.actor).toEqual({
+      id: made.accountId,
+      kind: 'service',
+      client: 'api',
+      name: null,
+    });
+    expect(asOwner?.actor).toEqual({
+      id: made.accountId,
+      kind: 'service',
+      client: 'api',
+      name: 'Hidden sync',
+    });
   });
 
   it('a token reads only the events of the teams it sees', async () => {

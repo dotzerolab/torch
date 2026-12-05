@@ -29,7 +29,8 @@ export async function issueMagicLink(
     const members = await tx
       .select({ id: member.id, workspaceId: member.workspaceId, locale: member.locale })
       .from(member)
-      .where(and(eq(member.email, email), isNull(member.deactivatedAt)))
+      // People only: a service account has an address no link can reach, and nothing signs it in.
+      .where(and(eq(member.email, email), eq(member.kind, 'person'), isNull(member.deactivatedAt)))
       .orderBy(asc(member.createdAt), asc(member.id));
     const first = members[0];
     if (!first) return null;
@@ -85,6 +86,7 @@ export async function previewMagicLink(
         eq(loginToken.tokenHash, hashToken(input.token)),
         isNull(loginToken.usedAt),
         gt(loginToken.expiresAt, input.now),
+        eq(member.kind, 'person'),
         isNull(member.deactivatedAt),
       ),
     )
@@ -143,6 +145,7 @@ export async function consumeMagicLink(
             loginToken.id,
             consumed.map((row) => row.id),
           ),
+          eq(member.kind, 'person'),
           isNull(member.deactivatedAt),
         ),
       )

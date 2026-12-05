@@ -19,12 +19,14 @@ import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createSearchRoutes } from './search/routes.ts';
+import { createServiceAccountRoutes } from './service-accounts/routes.ts';
 import { type AccessBus, createAccessBus } from './sync/access-bus.ts';
 import type { ElectricConfig } from './sync/config.ts';
 import { checkSyncHealth } from './sync/health.ts';
 import { createSyncRoutes } from './sync/routes.ts';
 import { createTeamRoutes } from './teams/routes.ts';
 import { createTemplateRoutes } from './templates/routes.ts';
+import { createV1Routes, isV1Path, V1_PREFIX } from './v1/routes.ts';
 import { createViewRoutes } from './views/routes.ts';
 import { createWorkflowRoutes } from './workflow/routes.ts';
 
@@ -119,20 +121,27 @@ export function createApp(deps: AppDeps): App {
     return c.json({ error: 'internal' }, 500);
   });
 
-  if (deps.config) app.use('/api/*', csrfGuard(deps.config.appUrl));
+  // The three guards below are for the cookie API. `/api/v1` is not part of it: it takes a bearer token and no cookie,
+  // so the Origin check has nothing to defend, a session never slides there, and its sub-app applies its own body
+  // limits and answers every refusal in its own envelope (v1/routes.ts).
+  if (deps.config) {
+    const csrf = csrfGuard(deps.config.appUrl);
+    app.use('/api/*', (c, next) => (isV1Path(c.req.path) ? next() : csrf(c, next)));
+  }
   const smallBodies = bodyLimit({
     maxSize: MAX_BODY_BYTES,
     onError: (c) =>
       c.json({ error: 'invalid_input', message: 'The request body is too large.' }, 413),
   });
   app.use('/api/*', (c, next) =>
-    LARGE_BODY_PATH.test(c.req.path) ? next() : smallBodies(c, next),
+    isV1Path(c.req.path) || LARGE_BODY_PATH.test(c.req.path) ? next() : smallBodies(c, next),
   );
 
   // A session slides forward when it is used; when the resolver says it did for this request, the cookie is sent
   // again with the new lifetime, so a browser in use stays signed in up to the 90-day ceiling.
   if (deps.auth && deps.config && isSessionResolver(deps.auth)) {
-    app.use('/api/*', refreshSessionCookie(deps.auth, deps.config.appUrl, deps.now));
+    const refresh = refreshSessionCookie(deps.auth, deps.config.appUrl, deps.now);
+    app.use('/api/*', (c, next) => (isV1Path(c.req.path) ? next() : refresh(c, next)));
   }
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
@@ -169,6 +178,9 @@ export function createApp(deps: AppDeps): App {
     );
   }
 
+  // The integrator API: bearer tokens only. It is given the database, never `deps.auth`.
+  if (deps.db?.orm) app.route(V1_PREFIX, createV1Routes({ orm: deps.db.orm, now: deps.now }));
+
   if (deps.db?.orm && deps.auth) {
     app.route('/api', createIssueRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createCommentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
@@ -184,6 +196,7 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createTemplateRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
+    app.route('/api', createServiceAccountRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
   }
 

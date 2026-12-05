@@ -3,6 +3,10 @@
 export const MEMBER_ROLES = ['owner', 'admin', 'member', 'guest'] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
+/** A person signs in; a service account is only ever reached through a bearer token (always a guest, never assigned). */
+export const MEMBER_KINDS = ['person', 'service'] as const;
+export type MemberKind = (typeof MEMBER_KINDS)[number];
+
 export const MEMBER_LOCALES = ['en', 'it'] as const;
 export type MemberLocale = (typeof MEMBER_LOCALES)[number];
 

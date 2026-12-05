@@ -18,7 +18,7 @@ import {
 } from '@torch/shared/db/schema';
 import type { Locale } from '@torch/shared/i18n';
 import type { InviteCreateInput } from '@torch/shared/mutations/admin';
-import { slugifyHandle } from '@torch/shared/mutations/admin';
+import { isServiceEmail, slugifyHandle } from '@torch/shared/mutations/admin';
 import {
   type Actor,
   canInvite,
@@ -175,6 +175,9 @@ export async function createInvite(
 
   const { now } = ctx;
   const email = input.email.trim().toLowerCase();
+  // The addresses of service accounts: nobody is invited there, whether or not an account holds this one right now.
+  // It answers as for a member who is already in, so it tells a caller nothing about which accounts exist.
+  if (isServiceEmail(email)) return refuse('already_member', 409);
   const teamIds = [...new Set(input.teamIds.map((id) => id.toLowerCase()))];
   if (input.role === 'guest' && teamIds.length === 0) return refuse('invalid_input', 400);
   if (!teamIds.every(isUuid)) return refuse('not_found', 404);
@@ -554,8 +557,19 @@ async function emptiedPrivateTeams(
         eq(team.workspaceId, workspaceId),
         inArray(team.id, [...teamIds]),
         eq(team.private, true),
+        // Nobody who can open it: a service account listed on the team does not count (it never signs in).
         notExists(
-          tx.select({ one: sql`1` }).from(teamMember).where(eq(teamMember.teamId, team.id)),
+          tx
+            .select({ one: sql`1` })
+            .from(teamMember)
+            .innerJoin(
+              member,
+              and(
+                eq(member.workspaceId, teamMember.workspaceId),
+                eq(member.id, teamMember.memberId),
+              ),
+            )
+            .where(and(eq(teamMember.teamId, team.id), eq(member.kind, 'person'))),
         ),
       ),
     )
@@ -634,11 +648,21 @@ export async function acceptInvite(
         if (!inviterMayHandOut(handOut)) throw new Abort(refuse('invite_invalid', 400));
 
         const [existing] = await tx
-          .select({ id: member.id, role: member.role, deactivatedAt: member.deactivatedAt })
+          .select({
+            id: member.id,
+            role: member.role,
+            kind: member.kind,
+            deactivatedAt: member.deactivatedAt,
+          })
           .from(member)
           .where(and(eq(member.workspaceId, workspaceId), eq(member.email, consumed.email)))
           .for('no key update');
 
+        // A service account is never "a returning member": reactivating one through an invite would make a guest with
+        // a reserved address a person with a role. The rolled-back burn leaves the invite as it was.
+        if (isServiceEmail(consumed.email) || existing?.kind === 'service') {
+          throw new Abort(refuse('already_member', 409));
+        }
         if (existing && !existing.deactivatedAt) throw new Abort(refuse('already_member', 409));
         // Everything the maker must still be allowed to do: the role (and, for a returning member, the role they have
         // now) and the membership of every invited team. Teams are read, not locked: a change of the maker's teams

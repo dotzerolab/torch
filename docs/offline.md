@@ -13,7 +13,8 @@ of the member id), never after the product:
 - **A copy of what the person may see.** Issues, comments, documents and the rest of what the server lets that person
   read, in one database per workspace in the browser's private file system. A screen draws from it before the network
   answers, and the server keeps it current. When a new version changes the layout of the copy, the old copy is
-  deleted and downloaded again.
+  deleted and downloaded again (the copy of the people now says whether a row is a person or a service account, so
+  the first start after that version downloads it once more).
 - **The writes that wait.** Every change that has not reached the server yet, in a separate IndexedDB database. A new
   layout of the copy never deletes them.
 

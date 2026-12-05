@@ -12,6 +12,7 @@
 import {
   type Actor,
   canAddSelfToTeam,
+  canAssignTeamToServiceAccount,
   canAttach,
   canBeMentioned,
   canChangeMemberRole,
@@ -31,6 +32,7 @@ import {
   canManageInvite,
   canManageLabels,
   canManageMembers,
+  canManageServiceAccounts,
   canManageTeamMembership,
   canManageTeams,
   canManageTemplates,
@@ -357,6 +359,16 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('manage', 'not in team, private'),
     NOBODY('manage', 'other workspace'),
   ],
+  service_account: [
+    // Making accounts and tokens, changing an account's teams, deactivating it: owner and admin. A guest or a member
+    // never; a service account is itself a guest, so a leaked token can never make another token.
+    row('manage', true, true, false, false),
+    // A team listed on an account must be one the actor sees: a public team, or a private team they belong to.
+    row('list a team on an account', true, true, false, false, 'in team'),
+    row('list a team on an account', true, true, false, false, 'not in team, public'),
+    NOBODY('list a team on an account', 'not in team, private'),
+    NOBODY('list a team on an account', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -539,6 +551,10 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     use: (s) => canUseTemplates(s.actor, s.team),
     manage: (s) => canManageTemplates(s.actor, s.team),
   },
+  service_account: {
+    manage: (s) => canManageServiceAccounts(s.actor),
+    'list a team on an account': (s) => canAssignTeamToServiceAccount(s.actor, s.team),
+  },
 };
 
 /**
@@ -560,6 +576,7 @@ const ROLE_ONLY = new Set([
   'team: create',
   'team: list private directory',
   'label: manage workspace label',
+  'service_account: manage',
 ]);
 
 const keyOf = (r: MatrixRow) => `${r.action} [${r.relation ?? '-'}]`;
@@ -682,6 +699,16 @@ const HTTP_ROWS: HttpRow[] = [
   http('members: reactivate a member', 200, 200, 403, 403),
   http('members: reactivate an admin', 200, 403, 403, 403),
   http('profile: edit own profile', 200, 200, 200, 200),
+
+  // Service accounts: owners and admins list, make and change them and their tokens. A private team is listed on an
+  // account only by someone who sees it: an admin who is not in it gets 404, as for editing the team.
+  http('service accounts: list', 200, 200, 403, 403),
+  http('service accounts: create', 201, 201, 403, 403),
+  http('service accounts: create (private team)', 201, 404, 403, 403),
+  http('service accounts: change teams', 200, 200, 403, 403),
+  http('service accounts: make a token', 201, 201, 403, 403),
+  http('service accounts: revoke a token', 200, 200, 403, 403),
+  http('service accounts: deactivate', 200, 200, 403, 403),
 
   // Teams: owners and admins create teams and edit the teams they can see; a member sees a team they are in or a
   // public one but may not manage it; a guest sees only the teams they are in. An owner or admin may add

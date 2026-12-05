@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Actor,
   canAddSelfToTeam,
+  canAssignTeamToServiceAccount,
   canAttach,
   canBeMentioned,
   canChangeMemberRole,
@@ -21,6 +22,7 @@ import {
   canManageInvite,
   canManageLabels,
   canManageMembers,
+  canManageServiceAccounts,
   canManageTeamMembership,
   canManageTeams,
   canManageTemplates,
@@ -222,7 +224,58 @@ describe('OBJECT_TYPES', () => {
       'search_hit',
       'mention_candidate',
       'issue_template',
+      'service_account',
     ]);
+  });
+});
+
+describe('service accounts', () => {
+  // Owners and admins make service accounts and their tokens; nobody else, a guest least of all.
+  const TABLE: [Role, boolean][] = [
+    ['owner', true],
+    ['admin', true],
+    ['member', false],
+    ['guest', false],
+  ];
+
+  it.each(TABLE)('canManageServiceAccounts: %s -> %s', (role, expected) => {
+    expect(canManageServiceAccounts(actor(role, []))).toBe(expected);
+  });
+
+  it('canManageServiceAccounts: a member made guest loses it', () => {
+    expect(canManageServiceAccounts(actor('member', []))).toBe(false);
+    expect(canManageServiceAccounts(actor('guest', [TEAM]))).toBe(false);
+  });
+
+  // role x {public, private} x {in the team, not in it} x another workspace -> may this team be listed on an account?
+  const TEAMS: [Role, boolean, boolean, boolean][] = [
+    ['owner', false, true, true],
+    ['owner', false, false, true],
+    ['owner', true, true, true],
+    ['owner', true, false, false],
+    ['admin', false, true, true],
+    ['admin', false, false, true],
+    ['admin', true, true, true],
+    ['admin', true, false, false],
+    ['member', false, true, false],
+    ['member', false, false, false],
+    ['guest', false, true, false],
+    ['guest', true, true, false],
+  ];
+
+  it.each(TEAMS)(
+    'canAssignTeamToServiceAccount: %s, private %s, member of it %s -> %s',
+    (role, isPrivate, isMember, expected) => {
+      const a = actor(role, isMember ? [TEAM] : []);
+      expect(canAssignTeamToServiceAccount(a, team({ private: isPrivate }))).toBe(expected);
+    },
+  );
+
+  it('canAssignTeamToServiceAccount: never a team of another workspace', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      const a = actor(role, [TEAM]);
+      expect(canAssignTeamToServiceAccount(a, team({ workspaceId: OTHER_WORKSPACE }))).toBe(false);
+    }
   });
 });
 

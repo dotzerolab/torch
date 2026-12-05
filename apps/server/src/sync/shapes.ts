@@ -40,7 +40,8 @@ const ISSUE_COLUMNS = [
 ];
 /**
  * The synced member profile: an allowlist, so a column added to `member` later stays private until someone adds
- * it here on purpose. Never `email` (administrators read it through the REST list) and never `timezone`.
+ * it here on purpose. Never `email` (administrators read it through the REST list) and never `timezone`. `kind` says
+ * whether the row is a person or a service account, so a device keeps the latter out of the people pickers.
  */
 export const MEMBER_COLUMNS: readonly string[] = [
   'id',
@@ -48,6 +49,7 @@ export const MEMBER_COLUMNS: readonly string[] = [
   'name',
   'handle',
   'role',
+  'kind',
   'locale',
   'deactivated_at',
   'created_at',
