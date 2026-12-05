@@ -5,15 +5,15 @@
 //
 // Middleware order: authenticate (401), rate limit (429), body limit (413), route; whatever matches no route is
 // the envelope 404 (an unsupported method too: a client cannot tell "no such route" from "not for you").
-import { member, serviceToken, team } from '@torch/shared/db/schema';
-import { and, asc, eq, inArray } from 'drizzle-orm';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { Orm } from '../db.ts';
 import { ISSUE_BODY_LIMIT } from '../issues/routes.ts';
-import { createServiceTokenAuth, type ServiceCaller } from './auth.ts';
+import { createServiceTokenAuth } from './auth.ts';
 import { v1Error, v1NotFound, v1OnError, v1TooLarge } from './envelope.ts';
+import { mountOperations, type V1Env } from './operation.ts';
 import { createTokenRateLimit } from './rate-limit.ts';
+import { V1_OPERATIONS } from './registry.ts';
 
 export const V1_PREFIX = '/api/v1';
 
@@ -25,7 +25,7 @@ export const isV1Path = (path: string): boolean =>
 const V1_BODY_LIMIT = 16 * 1024;
 const ISSUE_WRITE_PATH = /^\/api\/v1\/issues(\/|$)/;
 
-export type V1Env = { Variables: { caller: ServiceCaller } };
+export type { V1Env };
 
 export function createV1Routes(deps: { orm: Orm; now?: () => Date }): Hono<V1Env> {
   const routes = new Hono<V1Env>();
@@ -51,39 +51,8 @@ export function createV1Routes(deps: { orm: Orm; now?: () => Date }): Hono<V1Env
       : small(c, next);
   routes.use('*', limitBody);
 
-  // Who the token is: the account, the teams it is listed in and the token itself. Never the hash.
-  routes.get('/me', async (c) => {
-    const { actor, accountId, tokenId, rateLimitPerMinute } = c.get('caller');
-    const teamIds = [...actor.teamIds];
-    const [[account], teams, [token]] = await Promise.all([
-      deps.orm
-        .select({ id: member.id, name: member.name, handle: member.handle })
-        .from(member)
-        .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.id, accountId))),
-      teamIds.length === 0
-        ? Promise.resolve([])
-        : deps.orm
-            .select({ id: team.id, key: team.key, name: team.name, private: team.private })
-            .from(team)
-            .where(and(eq(team.workspaceId, actor.workspaceId), inArray(team.id, teamIds)))
-            .orderBy(asc(team.key)),
-      deps.orm
-        .select({ id: serviceToken.id, name: serviceToken.name })
-        .from(serviceToken)
-        .where(eq(serviceToken.id, tokenId)),
-    ]);
-    if (!account || !token) return v1Error('unauthenticated', 401);
-    return c.json(
-      {
-        account,
-        workspaceId: actor.workspaceId,
-        teams,
-        token: { id: token.id, name: token.name, rateLimitPerMinute },
-      },
-      200,
-      { 'Cache-Control': 'no-store' },
-    );
-  });
+  // Every operation is an entry of the registry; what no entry matches is the envelope 404 below.
+  mountOperations(routes, V1_OPERATIONS, { orm: deps.orm });
 
   routes.all('*', () => v1NotFound());
   routes.notFound(() => v1NotFound());
