@@ -130,7 +130,8 @@ Nothing is shared between instances. A system that calls the Torch API from outs
 company's platform, needs from the operator:
 
 - the base URL of the instance (`APP_URL`) and a certificate that is valid for that name (TLS is not optional);
-- a token for the API: the REST API and its tokens are planned, so there is nothing to hand out yet;
+- a token for the API: make a service account and a token ([service-tokens.md](service-tokens.md)), and read
+  section 9 below;
 - the health endpoints, reachable from where the system runs, to know whether the instance is ready;
 - the backups of section 5, with a restore that has been tried.
 
@@ -164,3 +165,28 @@ signs each download, and never carries the file. Without `S3_ENDPOINT` the serve
 - **Limits:** 25 MiB per file, 50 files per issue, a fixed list of types (images, PDF, text, CSV, Markdown, JSON, zip and
   Office files). SVG and HTML are never accepted.
 
+## 9. An external system calling the API
+
+The integrator API ([api/v1.md](api/v1.md)) is on the same address as the web app, under `/api/v1`. What the operator
+sets up for it:
+
+- **Bearer tokens only, no browser access.** The API reads `Authorization: Bearer` and nothing else, and sends no CORS
+  headers: it is for servers, not for a page running in somebody's browser. Do not add CORS rules to the proxy for it.
+- **TLS and HTTP/2 at the proxy**, as in section 4. A token travels in every request: never serve `/api/v1` over plain
+  HTTP.
+- **Unauthenticated floods are the proxy's to limit.** The server limits each valid token (300 requests a minute unless
+  the token says otherwise) and does not limit wrong tokens: a token with the wrong shape costs nothing, and a
+  well-formed wrong one costs one indexed read. A limit by address would also lock a new token out during a rotation
+  while the old one keeps retrying. Put a rate limit on `/api/v1` at the proxy.
+- **Keep addresses and tokens out of the access log.** `GET /api/v1/members?email=` carries an email address in the
+  query string, so a reverse proxy logs it with the request line. Drop or mask the query string for `/api/v1/members` in
+  the access log format (and in any log shipper). The `Authorization` header must not be logged either; the server logs
+  neither.
+- **Backups include the feed.** The `event` and `event_sequence` tables are part of the database dump (section 5). A
+  restore keeps every cursor valid: a restore older than an integrator's cursor hands it numbers it has already seen
+  (events twice, never a gap), which the documentation tells integrators to expect.
+- **Events are kept 90 days.** The housekeeping job (every six hours) removes the older ones in batches and records how
+  far it got; a cursor older than that answers 410 and the integrator reads the issues again to start over.
+- **Tokens are made through the administrative routes by an owner or admin, or from a shell with the `service-token`
+  command** (see [service-tokens.md](service-tokens.md)); there is no settings screen for them yet.
+  Nothing here needs a new environment variable.

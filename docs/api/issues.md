@@ -1,7 +1,11 @@
 # Issues, labels and workflow states: the REST contract
 
-This page is the contract for code that reads and writes issues over HTTP: scripts, imports and integrations. It
-covers what exists today. The planned parts are listed at the end, so nobody builds on something that is not there.
+This page is the contract of the session API: the one the web app itself uses, signed in as a person. **An external
+system should use [`/api/v1`](v1.md) instead:** it takes a service token, answers one error shape on every route, is
+described by an OpenAPI document and has the event feed. The two share the same issue rules and the same fields.
+
+This page covers what exists today. The planned parts are listed at the end, so nobody builds on something that is not
+there.
 
 All paths start with `/api/w/:workspaceId`. Bodies and answers are JSON. Ids are UUIDs; send them in any case, the
 server answers in lower case. Today a call is authenticated like the web app (a signed-in session, and writes carry an
@@ -200,14 +204,13 @@ cannot see is refused like one that does not exist, and a read never returns the
 ## History and events
 
 Every change of an issue writes one history row per changed field, label, relation, subscriber or link, and an event, in
-the same transaction as the change. Each row says who acted and how (`web` today). Text is never copied into history or
+the same transaction as the change. Each row says who acted and how (`web` for the app, `api` for an integrator). Text is never copied into history or
 events: a description change records that it changed, not what it said.
 
 ## What is planned
 
 Not available yet; do not build on it:
 
-- Access tokens for integrations, scoped to the teams an administrator lists, with per-token rate limits (429 with
-  `Retry-After`).
-- A versioned public API at `/api/v1` with an OpenAPI description.
-- Pulling the events described above, with the actor and the external reference.
+- Webhooks and the full event catalogue (comments, projects, cycles, handoffs), and the rest of the public API for
+  objects (comments, attachments, projects, search): see the roadmap. Tokens for individual people (not service
+  accounts) and a settings screen for tokens.

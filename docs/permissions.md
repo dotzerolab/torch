@@ -149,7 +149,8 @@ with a bearer token. It is a guest, so every rule above that applies to a guest 
 written for people that missed it fails closed. See [service-tokens.md](service-tokens.md) for how to make one.
 
 - **It reads every issue of the teams an admin listed on it, creates issues there, and edits or archives only the
-  issues it created.** It reads workflow states and labels. A leaked token can change only what the integrator itself
+  issues it created.** It reads workflow states and labels, follows the event feed of its teams, and finds a person of its teams by exact email
+  address (the answer never holds an email). A leaked token can change only what the integrator itself
   made, never an issue a person made.
 - **One account holds several tokens.** Issues stay editable across a rotation because their creator is the account,
   not the token.
@@ -168,6 +169,28 @@ written for people that missed it fails closed. See [service-tokens.md](service-
   with the account as the actor.
 - **A team that counts as "has a member" counts people.** A private team that holds only service accounts is a team
   nobody can open, so the rules that keep a private team reachable do not count them.
+
+### What a token can call
+
+Every route of [`/api/v1`](api/v1.md), for a token of an account listed in team A of a workspace. `listed` is that
+token; `unlisted` a token of an account that is not in team A; another workspace's token is `unlisted` for everything
+here. The table is the one the tests run (`apps/server/src/v1/endpoints.ts`, 8 kinds of caller per row); a route that
+has no row there fails the build.
+
+| Route                                      | Listed in the team                            | Not listed (or another workspace)      |
+| ------------------------------------------ | --------------------------------------------- | -------------------------------------- |
+| `GET /me`                                  | its account, its teams, its limit             | the same, for its own teams            |
+| `GET /teams`                               | the teams it is listed in                     | only its own teams                     |
+| `GET /teams/{id}/workflow-states`          | the states                                    | 404                                    |
+| `GET /labels`                              | the workspace's labels and the teams' own     | `teamId` of a team it cannot see: 404  |
+| `GET /members?email=`                      | `{ id, name, handle }` of a person of its teams, never an email | the same empty list as for an unknown address |
+| `GET /events`                              | the issue events of its teams                 | none of that team's; `teamId`: 404     |
+| `GET /issues`, `GET /issues/{issue}`       | every issue of its teams                      | 404 (an issue it cannot see is "not found") |
+| `POST /issues`                             | create in its teams                           | 404                                    |
+| `PATCH /issues/{issue}`                    | only an issue its own account created; any other 403 | 404                            |
+
+A revoked token, a deactivated account, no token, a session cookie in place of a token and a malformed token are all
+401 on every route, whatever it is. Archiving, relations, links, subscribers, comments and attachments are not in v1.
 
 ## Who sees email addresses
 

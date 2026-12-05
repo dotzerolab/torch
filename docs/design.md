@@ -284,7 +284,8 @@ and a recorded fixture set; the real run happens later, only on the owner's go.
 defines a generic, versioned event interface; a consumer is one subscriber, configured by whoever runs it. No
 consumer-specific code in Torch.
 
-- **Transactional outbox**: every state change writes its event in the same database transaction.
+- **Transactional outbox**: every state change writes its event in the same database transaction. (On the wire the
+  names are camelCase like the rest of the REST API: `occurredAt`, `nextCursor`; see `docs/api/v1.md`.)
 - **Envelope**: `id`, `type`, `version`, `occurred_at`, `workspace`, `actor` (person + client), `subject` (type, id,
   identifier, url), `data` (changed fields with before/after where relevant).
 - **Catalogue v1**: `issue.created`, `issue.updated`, `issue.state_changed`, `issue.assigned`, `issue.archived`,
