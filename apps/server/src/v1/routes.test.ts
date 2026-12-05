@@ -227,9 +227,11 @@ describe.skipIf(!databaseUrl)('/api/v1 behind bearer authentication', () => {
       });
       expect(res.headers.get('cache-control')).toBe('no-store');
     }
-    // 20 KiB is inside the issue limit: it reaches routing (no issue route yet, so the envelope 404).
-    expect(issueSized.status).toBe(404);
-    expect(patchSized.status).toBe(404);
+    // 20 KiB is inside the issue limit: it reaches the route, which refuses on its own terms (no Idempotency-Key).
+    for (const res of [issueSized, patchSized]) {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe('idempotency_key_required');
+    }
   });
 
   it('the body limit sits behind the token: an anonymous large body is 401, not buffered', async () => {

@@ -135,7 +135,36 @@ describe('the document', () => {
 
 // One sample the route accepts and one it refuses, per body. A body schema without a row here fails: the person who
 // adds an operation says what its body looks like to the document and to the route.
-const BODY_SAMPLES: Record<string, { accepted: unknown[]; refused: unknown[] }> = {};
+const TEAM = '3f2b1c9e-0d4a-4b7e-9c61-5a8d2e7f1b04';
+const BODY_SAMPLES: Record<string, { accepted: unknown[]; refused: unknown[] }> = {
+  createIssue: {
+    accepted: [
+      { teamId: TEAM, title: 'A title' },
+      {
+        teamId: TEAM,
+        title: 'Everything',
+        description: 'Text',
+        priority: 2,
+        estimate: null,
+        labelIds: [TEAM],
+        links: [{ url: 'https://example.test/a' }],
+        externalRef: { source: 'crm', id: '42' },
+      },
+    ],
+    refused: [
+      {},
+      { teamId: TEAM },
+      { teamId: 'not-a-uuid', title: 'x' },
+      { teamId: TEAM, title: 'x', creatorId: TEAM },
+      { teamId: TEAM, title: 'x', priority: 9 },
+      { teamId: TEAM, title: 'x', externalRef: { source: 'Upper Case', id: '1' } },
+    ],
+  },
+  updateIssue: {
+    accepted: [{ title: 'New' }, { assigneeId: null, addLabelIds: [TEAM] }, { priority: 0 }],
+    refused: [{ priority: 5 }, { teamId: TEAM }, { addLabelIds: ['x'] }, { title: 3 }],
+  },
+};
 
 describe('the request bodies of the document are the ones the routes parse', () => {
   it('every row of the sample table names an operation that has a body', () => {

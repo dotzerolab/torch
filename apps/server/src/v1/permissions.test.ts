@@ -47,7 +47,7 @@ import { actorOf as personActorOf } from '../test/issue-helpers.ts';
 import { makeServiceToken, makeServiceTokenIn } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createServiceTokenAuth } from './auth.ts';
-import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind } from './endpoints.ts';
+import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind, type V1Ids } from './endpoints.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -137,6 +137,15 @@ describe.skipIf(!databaseUrl)(
       const deactivated = await makeServiceToken(db, f);
       successOf(await deactivateServiceAccount(db.orm, deactivated.owner, deactivated.accountId));
       const cookie = (await openSession(db.orm, f.workspaceId, f.members.owner.id)).cookie;
+      const engIssue = f.issues.eng[0];
+      const opsIssue = f.issues.ops[0];
+      if (!engIssue || !opsIssue) throw new Error('no fixture issues');
+      const ids: V1Ids = {
+        engTeamId: f.teams.eng.id,
+        opsTeamId: f.teams.ops.id,
+        engIssueId: engIssue.id,
+        opsIssueId: opsIssue.id,
+      };
       const headers: Record<V1CallerKind, Record<string, string>> = {
         listedTeam: { authorization: `Bearer ${listed.secret}` },
         unlistedTeam: { authorization: `Bearer ${unlisted.secret}` },
@@ -147,21 +156,22 @@ describe.skipIf(!databaseUrl)(
         cookieOnly: { cookie },
         garbage: { authorization: 'Bearer trch_not-a-token' },
       };
-      return { t: createAuthTestApp(db), headers };
+      return { t: createAuthTestApp(db), headers, ids };
     }
 
     for (const c of V1_ENDPOINTS) {
       it(`${c.name}: ${Object.entries(c.expect)
         .map(([kind, status]) => `${kind} ${status}`)
         .join(', ')}`, async () => {
-        const { t, headers } = await callers();
+        const { t, headers, ids } = await callers();
+        const sent = c.request?.(ids) ?? { path: c.path };
 
         for (const [kind, status] of Object.entries(c.expect) as Array<[V1CallerKind, number]>) {
           const { cookie, ...rest } = headers[kind];
-          const res = await t.request(c.method, c.path, c.body, {
+          const res = await t.request(c.method, sent.path, sent.body, {
             origin: null,
             cookie,
-            headers: rest,
+            headers: { ...rest, ...sent.headers },
           });
           expect(res.status, `${kind} on ${c.name}`).toBe(status);
           expect(res.headers.get('cache-control'), `${kind} on ${c.name}`).toBe('no-store');
@@ -170,10 +180,10 @@ describe.skipIf(!databaseUrl)(
     }
 
     it('revoked, deactivatedAccount, noToken, cookieOnly and garbage are 401 on every v1 route, whatever the table says', async () => {
-      const { t, headers } = await callers();
+      const { t, headers, ids } = await callers();
       // Also for the paths that do not exist and the methods that are not taken: nothing tells these callers more.
       const probes = [
-        ...V1_ENDPOINTS.map((c) => [c.method, c.path] as const),
+        ...V1_ENDPOINTS.map((c) => [c.method, c.request?.(ids).path ?? c.path] as const),
         ['GET', '/api/v1/nope'],
         ['POST', '/api/v1/me'],
         ['DELETE', '/api/v1/issues/00000000-0000-4000-8000-000000000000'],

@@ -3,10 +3,17 @@
 // is in the document. `registry.test.ts` compares it with the routes the app registers; `V1_ENDPOINTS` (endpoints.ts)
 // holds the permission row of each, and `coverage.test.ts` fails when one is missing.
 import { member, serviceToken, team } from '@torch/shared/db/schema';
+import type { IssueCreateInput, IssueUpdateInput } from '@torch/shared/mutations/issue';
+import { issueCreateInput, issueUpdateInput } from '@torch/shared/mutations/issue';
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { z } from 'zod';
+import { createIssue } from '../issues/create-issue.ts';
+import { getIssue } from '../issues/get-issue.ts';
+import { listIssues } from '../issues/list.ts';
+import { updateIssue } from '../issues/update-issue.ts';
 import { v1Error } from './envelope.ts';
-import { honoPath, type Operation, respond } from './operation.ts';
-import { meSchema } from './schemas.ts';
+import { failure, honoPath, type Operation, respond } from './operation.ts';
+import { issueEnvelope, issueListQuery, issueListSchema, meSchema } from './schemas.ts';
 
 export { honoPath, type Operation };
 
@@ -48,4 +55,105 @@ const getMe: Operation = {
   },
 };
 
-export const V1_OPERATIONS: readonly Operation[] = [getMe];
+const ISSUE_PARAM = 'The issue: its id (a UUID) or its identifier, such as ENG-12.';
+
+const createIssueOperation: Operation = {
+  id: 'createIssue',
+  method: 'post',
+  path: '/issues',
+  summary: 'Create an issue with all its fields in one call',
+  request: { body: issueCreateInput, idempotent: true },
+  success: { status: 201, body: issueEnvelope },
+  errors: [
+    'forbidden',
+    'not_found',
+    'invalid_reference',
+    'external_ref_exists',
+    'idempotency_key_reused',
+  ],
+  handler: async ({ orm, caller, body, idempotencyKey }) => {
+    const result = await createIssue(orm, caller.actor, body as IssueCreateInput, {
+      idempotencyKey,
+    });
+    if (!result.ok) return failure(result.error);
+    return respond(201, { issue: result.body.issue }, result.replayed);
+  },
+};
+
+const listIssuesOperation: Operation = {
+  id: 'listIssues',
+  method: 'get',
+  path: '/issues',
+  summary: 'Search the issues of the token’s teams, oldest change first',
+  request: { query: issueListQuery },
+  success: { status: 200, body: issueListSchema },
+  errors: ['not_found'],
+  handler: async ({ orm, caller, query }) => {
+    const q = query as z.output<typeof issueListQuery>;
+    const result = await listIssues(orm, caller.actor, {
+      teamId: q.teamId,
+      externalRef: q.externalRef,
+      updatedAfter: q.updatedAfter,
+      includeArchived: q.includeArchived === true,
+      includeDescription: q.include === 'description',
+      limit: q.limit,
+      cursor: q.cursor,
+    });
+    return result.ok ? respond(200, result.value) : failure(result);
+  },
+};
+
+const getIssueOperation: Operation = {
+  id: 'getIssue',
+  method: 'get',
+  path: '/issues/{issue}',
+  summary: 'Read one issue, with its description',
+  params: { issue: ISSUE_PARAM },
+  success: { status: 200, body: issueEnvelope },
+  errors: ['not_found'],
+  handler: async ({ orm, caller, params }) => {
+    const found = await getIssue(orm, caller.actor, params.issue ?? '');
+    return found.ok ? respond(200, { issue: found.value }) : failure(found);
+  },
+};
+
+const updateIssueOperation: Operation = {
+  id: 'updateIssue',
+  method: 'patch',
+  path: '/issues/{issue}',
+  summary: 'Change fields of an issue the account created',
+  params: { issue: ISSUE_PARAM },
+  request: { body: issueUpdateInput, idempotent: true },
+  success: { status: 200, body: issueEnvelope },
+  errors: [
+    'forbidden',
+    'not_found',
+    'issue_archived',
+    'invalid_state',
+    'invalid_assignee',
+    'invalid_reference',
+    'parent_cycle',
+    'idempotency_key_reused',
+  ],
+  handler: async ({ orm, caller, params, body, idempotencyKey }) => {
+    // The reference may be an identifier: it is resolved (and hidden issues refused) before anything is written.
+    const target = await getIssue(orm, caller.actor, params.issue ?? '');
+    if (!target.ok) return failure(target);
+    const result = await updateIssue(orm, caller.actor, target.value.id, body as IssueUpdateInput, {
+      idempotencyKey,
+    });
+    if (!result.ok) return failure(result);
+    // The answer is the issue as it is after the commit, also for a replay.
+    const after = await getIssue(orm, caller.actor, target.value.id);
+    if (!after.ok) return failure(after);
+    return respond(200, { issue: after.value }, result.replayed === true);
+  },
+};
+
+export const V1_OPERATIONS: readonly Operation[] = [
+  getMe,
+  createIssueOperation,
+  listIssuesOperation,
+  getIssueOperation,
+  updateIssueOperation,
+];
