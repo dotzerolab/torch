@@ -7,6 +7,7 @@ import type { IssueCreateInput, IssueUpdateInput } from '@torch/shared/mutations
 import { issueCreateInput, issueUpdateInput } from '@torch/shared/mutations/issue';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
+import { readEvents } from '../events/read.ts';
 import { createIssue } from '../issues/create-issue.ts';
 import { getIssue } from '../issues/get-issue.ts';
 import { listIssues } from '../issues/list.ts';
@@ -16,8 +17,11 @@ import { lookupMemberByEmail } from '../members/lookup.ts';
 import { listVisibleTeams } from '../teams/visible.ts';
 import { listWorkflowStates } from '../workflow/service.ts';
 import { v1Error } from './envelope.ts';
+import { scrubEventData, V1_EVENT_TYPES } from './feed.ts';
 import { failure, honoPath, type Operation, respond } from './operation.ts';
 import {
+  eventPageSchema,
+  eventsQuery,
   issueEnvelope,
   issueListQuery,
   issueListSchema,
@@ -230,12 +234,35 @@ const findMemberOperation: Operation = {
   },
 };
 
+const listEventsOperation: Operation = {
+  id: 'listEvents',
+  method: 'get',
+  path: '/events',
+  summary: 'The event feed: what changed in the token’s teams, in the order it was committed',
+  request: { query: eventsQuery },
+  success: { status: 200, body: eventPageSchema },
+  errors: ['not_found', 'cursor_expired'],
+  handler: async ({ orm, caller, query }) => {
+    const q = query as z.output<typeof eventsQuery>;
+    const result = await readEvents(orm, caller.actor, {
+      after: q.after,
+      limit: q.limit,
+      // Only the types of v1, also when the caller names none.
+      types: [...new Set(q.types ?? V1_EVENT_TYPES)],
+      teamId: q.teamId,
+      shape: scrubEventData,
+    });
+    return result.ok ? respond(200, result.value) : failure(result);
+  },
+};
+
 export const V1_OPERATIONS: readonly Operation[] = [
   getMe,
   listTeamsOperation,
   listWorkflowStatesOperation,
   listLabelsOperation,
   findMemberOperation,
+  listEventsOperation,
   createIssueOperation,
   listIssuesOperation,
   getIssueOperation,

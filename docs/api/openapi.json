@@ -529,6 +529,168 @@
         }
       }
     },
+    "/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "The event feed: what changed in the token’s teams, in the order it was committed",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "A cursor from an earlier answer, or `latest` for \"from now on\". Without it the feed starts at the oldest event that is kept.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 200, default 100.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,4}$"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "Only these types, comma separated: issue.created, issue.updated, issue.state_changed, issue.assigned, issue.archived.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "description": "Only the events of this team.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "description": "Store it after you have processed the page, and pass it as `after` next time. Always present."
+                    },
+                    "hasMore": {
+                      "type": "boolean",
+                      "description": "True when more events are ready now: read again without waiting."
+                    }
+                  },
+                  "required": [
+                    "events",
+                    "nextCursor",
+                    "hasMore"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused: `invalid_input`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`.",
+                "schema": {
+                  "type": "string",
+                  "const": "Bearer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused: `cursor_expired`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the limit allows another request.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused: `internal`. Something went wrong on the server; the request may be retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/issues": {
       "post": {
         "operationId": "createIssue",
@@ -1402,6 +1564,7 @@
           "error": {
             "type": "string",
             "enum": [
+              "cursor_expired",
               "external_ref_exists",
               "forbidden",
               "idempotency_key_required",
@@ -1429,6 +1592,146 @@
         "required": [
           "error",
           "message"
+        ],
+        "additionalProperties": false
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The id of the event: the same on every read, so a consumer can tell it has seen it.",
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it as `after` to read what follows this event."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "issue.created",
+              "issue.updated",
+              "issue.state_changed",
+              "issue.assigned",
+              "issue.archived"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The version of the shape of `data`."
+          },
+          "occurredAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "teamId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The person or service account that made the change; null for the system."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "service",
+                  "system"
+                ]
+              },
+              "client": {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "api",
+                  "mcp",
+                  "import",
+                  "system"
+                ],
+                "description": "How the change was made: `api` for an integrator, `web` for the app."
+              },
+              "name": {
+                "description": "Their name, when the token may see them; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "client",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "issue"
+              },
+              "id": {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "identifier": {
+                "description": "The issue identifier at the time, such as ENG-12.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "identifier"
+            ],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "What changed. References to teams and issues the token cannot see are null. The text of a description is never in an event."
+          }
+        },
+        "required": [
+          "id",
+          "cursor",
+          "type",
+          "version",
+          "occurredAt",
+          "workspaceId",
+          "teamId",
+          "actor",
+          "subject",
+          "data"
         ],
         "additionalProperties": false
       },

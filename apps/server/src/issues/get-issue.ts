@@ -1,7 +1,7 @@
 // One issue by id or by identifier (`ENG-12`), with its description, as the actor may see it. Whatever the actor
 // cannot see (a private team they are not in, a team they were removed from, another workspace) and whatever is not
 // there (an unknown number, a malformed reference) is the same 404: the call is no way to learn what exists.
-// The read is one snapshot (repeatable read), so the row, its labels and its references agree with each other.
+// The read is one repeatable read, read only transaction, so the row, its labels and its references agree.
 import { issue, team } from '@torch/shared/db/schema';
 import { canSeeTeam } from '@torch/shared/permissions';
 import { and, eq, type SQL } from 'drizzle-orm';

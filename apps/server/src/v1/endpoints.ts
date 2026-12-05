@@ -125,6 +125,23 @@ export const V1_ENDPOINTS: V1Case[] = [
     expect: authenticatedOnly(200),
   },
 
+  // The feed: a token reads the events of its own teams and nothing else.
+  { name: 'events: feed', method: 'GET', path: '/api/v1/events', expect: authenticatedOnly(200) },
+  {
+    name: 'events: feed of ENG',
+    method: 'GET',
+    path: '/api/v1/events',
+    request: (ids) => ({ path: `/api/v1/events?teamId=${ids.engTeamId}` }),
+    expect: live(200, 404, 404),
+  },
+  {
+    name: 'events: feed of the private OPS team',
+    method: 'GET',
+    path: '/api/v1/events',
+    request: (ids) => ({ path: `/api/v1/events?teamId=${ids.opsTeamId}` }),
+    expect: live(404, 200, 404),
+  },
+
   // Issues. Whatever a token cannot see is 404, the same as what does not exist.
   {
     name: 'issues: create in ENG',
