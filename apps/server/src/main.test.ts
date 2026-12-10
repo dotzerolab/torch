@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,12 @@ import { describe, expect, it } from 'vitest';
 const mainPath = join(dirname(fileURLToPath(import.meta.url)), 'main.ts');
 
 describe('server startup', () => {
+  it('starts the handoff release job with the database and stops it on shutdown', () => {
+    const source = readFileSync(mainPath, 'utf8');
+    expect(source).toMatch(/startHandoffRelease\(db\.orm\)/);
+    expect(source).toMatch(/function shutdown\(\)[\s\S]*stopHandoffRelease\?\.\(\)/);
+  });
+
   it('stops with the file path and field name when the brand file is missing a field', () => {
     const dir = mkdtempSync(join(tmpdir(), 'main-test-'));
     try {
