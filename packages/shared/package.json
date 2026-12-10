@@ -23,7 +23,9 @@
     "./mentions": "./src/mentions.ts",
     "./search": "./src/search.ts",
     "./templates": "./src/templates.ts",
-    "./views": "./src/views.ts"
+    "./views": "./src/views.ts",
+    "./planning/calendar": "./src/planning/calendar.ts",
+    "./planning/estimates": "./src/planning/estimates.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

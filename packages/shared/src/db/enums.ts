@@ -31,3 +31,20 @@ export type WorkflowStateType = (typeof WORKFLOW_STATE_TYPES)[number];
 /** A recipient's step on a handoff, in the order it normally happens (`new` is the start, `done` the end). */
 export const HANDOFF_STATUSES = ['new', 'downloaded', 'working', 'done'] as const;
 export type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
+
+export const PROJECT_STATUSES = [
+  'backlog',
+  'planned',
+  'started',
+  'paused',
+  'completed',
+  'canceled',
+] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const PROJECT_HEALTHS = ['on_track', 'at_risk', 'off_track'] as const;
+export type ProjectHealth = (typeof PROJECT_HEALTHS)[number];
+
+/** How a team sizes issues; drives the estimate picker and the weighting of the cycle charts. */
+export const ESTIMATE_SCALES = ['off', 'linear', 'fibonacci', 'exponential'] as const;
+export type EstimateScale = (typeof ESTIMATE_SCALES)[number];
