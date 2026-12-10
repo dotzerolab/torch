@@ -1157,6 +1157,36 @@ const HTTP_ROWS: HttpRow[] = [
   http('sync: issue attachments (public team with the owner only)', 200, 200, 200, 404),
   http('sync: team documents (public team with the owner only)', 200, 200, 200, 404),
   http('sync: document content (public team with the owner only)', 200, 200, 200, 404),
+
+  // Handoffs: private to the sender and the recipients whatever the role. A guest sends and receives like anybody; a
+  // call by the wrong party, or by a stranger, is 404 for every role (the owner and the admin included).
+  http('handoffs: send', 201, 201, 201, 201),
+  http('handoffs: inbox', 200, 200, 200, 200),
+  http('handoffs: sent', 200, 200, 200, 200),
+  http('handoffs: get (as sender)', 200, 200, 200, 200),
+  http('handoffs: get (as recipient)', 200, 200, 200, 200),
+  http('handoffs: get (not a party)', 404, 404, 404, 404),
+  http('handoffs: take (as sender)', 200, 200, 200, 200),
+  http('handoffs: take (as recipient)', 200, 200, 200, 200),
+  http('handoffs: take (not a party)', 404, 404, 404, 404),
+  http('handoffs: thread (as sender)', 200, 200, 200, 200),
+  http('handoffs: thread (as recipient)', 200, 200, 200, 200),
+  http('handoffs: thread (not a party)', 404, 404, 404, 404),
+  http('handoffs: status (as recipient)', 200, 200, 200, 200),
+  http('handoffs: status (as sender, not allowed)', 404, 404, 404, 404),
+  http('handoffs: status (not a party)', 404, 404, 404, 404),
+  http('handoffs: nudge (as sender)', 200, 200, 200, 200),
+  http('handoffs: nudge (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: nudge (not a party)', 404, 404, 404, 404),
+  http('handoffs: cancel (as sender)', 200, 200, 200, 200),
+  http('handoffs: cancel (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: cancel (not a party)', 404, 404, 404, 404),
+  http('handoffs: close for (as sender)', 200, 200, 200, 200),
+  http('handoffs: close for (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: close for (not a party)', 404, 404, 404, 404),
+  http('handoffs: undo send (as sender)', 200, 200, 200, 200),
+  http('handoffs: undo send (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: undo send (not a party)', 404, 404, 404, 404),
 ];
 
 describe('permission matrix over HTTP: completeness', () => {

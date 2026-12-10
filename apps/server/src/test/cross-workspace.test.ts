@@ -134,6 +134,8 @@ const WITHOUT_OTHER_IDS = [
   'sync: workspace labels',
   'sync: own team memberships',
   'sync: my issues',
+  'handoffs: inbox',
+  'handoffs: sent',
 ];
 
 describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {
@@ -162,7 +164,7 @@ describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {
           own.cookie,
         );
 
-        expect(res).toEqual({ status: 404, error: 'not_found' });
+        expect(res).toEqual(c.otherIds ?? { status: 404, error: 'not_found' });
       });
     }
 
@@ -204,7 +206,10 @@ describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {
             own.cookie,
           );
 
-          expect([403, 404], `status ${ofOther.status}`).toContain(ofOther.status);
+          expect(
+            [403, 404, ...(c.otherIds ? [c.otherIds.status] : [])],
+            `status ${ofOther.status}`,
+          ).toContain(ofOther.status);
           expect(ofOther).toEqual(ofNowhere);
         });
       }

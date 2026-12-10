@@ -11,6 +11,7 @@ import type { Db } from './db.ts';
 import { createDocumentRoutes } from './documents/routes.ts';
 import { createAttachmentRoutes } from './files/routes.ts';
 import type { FileStorage } from './files/storage.ts';
+import { createHandoffRoutes } from './handoffs/routes.ts';
 import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
@@ -88,9 +89,9 @@ export function listRoutes(app: App): RouteInfo[] {
 const MAX_BODY_BYTES = 16 * 1024;
 
 // The issue, comment and document routes take texts of up to 100000 characters, so each carries its own, larger limit
-// (and sits behind the session check before it reads a byte of it); a template carries a description too, with the limit of an issue.
+// (and sits behind the session check before it reads a byte of it); a handoff takes a text of the same size; a template carries a description too, with the limit of an issue.
 const LARGE_BODY_PATH =
-  /^\/api\/w\/[^/]+\/(issues|comments|documents|templates|teams\/[^/]+\/documents)(\/|$)/;
+  /^\/api\/w\/[^/]+\/(issues|comments|documents|templates|handoffs|teams\/[^/]+\/documents)(\/|$)/;
 
 /** The SQLSTATE of a database error: `code` on the error or on the pg error that Drizzle wraps as its cause. */
 function databaseCode(error: Error): string | undefined {
@@ -184,6 +185,7 @@ export function createApp(deps: AppDeps): App {
   if (deps.db?.orm && deps.auth) {
     app.route('/api', createIssueRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createCommentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
+    app.route('/api', createHandoffRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route(
       '/api',
       createAttachmentRoutes({ orm: deps.db.orm, auth: deps.auth, files: deps.files }),
