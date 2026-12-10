@@ -38,7 +38,23 @@ export const ISSUE_ERROR_CODES = [
   'cursor_expired',
   // The integrator API.
   'idempotency_key_required',
+  // Handoffs.
+  'invalid_recipient',
+  'attachments_unavailable',
+  'already_released',
+  'not_released',
+  'invalid_transition',
+  'nudge_too_soon',
 ] as const;
+/** The refusals only handoffs answer. Their screens arrive with the Inbox, which adds the texts the web check wants. */
+export const HANDOFF_ERROR_CODES: readonly IssueErrorCode[] = [
+  'invalid_recipient',
+  'attachments_unavailable',
+  'already_released',
+  'not_released',
+  'invalid_transition',
+  'nudge_too_soon',
+];
 /** Codes only the integrator API answers: no screen of the web app shows them. */
 export const INTEGRATOR_ONLY_ERROR_CODES: readonly IssueErrorCode[] = [
   'cursor_expired',
@@ -86,6 +102,12 @@ const MESSAGES: Record<IssueErrorCode, string> = {
     'The cursor is older than the events that are kept. Read the issues again and start from after=latest.',
   idempotency_key_required:
     'Send an Idempotency-Key header (1 to 128 visible characters) with every write.',
+  invalid_recipient: 'A recipient does not exist or cannot receive handoffs from you.',
+  attachments_unavailable: 'Files cannot be attached to a handoff yet.',
+  already_released: 'The undo window of this handoff has closed.',
+  not_released: 'This handoff has not been released yet.',
+  invalid_transition: 'A status cannot go back to an earlier step.',
+  nudge_too_soon: 'This person was nudged less than an hour ago.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.
