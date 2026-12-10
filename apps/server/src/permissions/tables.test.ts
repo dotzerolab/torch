@@ -52,6 +52,17 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   handoff_counter: {
     system: 'numbering of handoffs per workspace; written only by the send service',
   },
+  // Planning storage. No service reads or writes these tables yet; the rules of their objects are written with the
+  // permission rules and replace these entries.
+  cycle: { system: 'planning storage, no route yet' },
+  cycle_day: { system: 'planning storage, no route yet' },
+  project: { system: 'planning storage, no route yet' },
+  project_team: { system: 'planning storage, no route yet' },
+  project_member: { system: 'planning storage, no route yet' },
+  project_milestone: { system: 'planning storage, no route yet' },
+  project_update: { system: 'planning storage, no route yet' },
+  initiative: { system: 'planning storage, no route yet' },
+  initiative_project: { system: 'planning storage, no route yet' },
 };
 
 const tables = (Object.values(schema) as unknown[])

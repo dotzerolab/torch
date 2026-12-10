@@ -4,6 +4,8 @@ import {
   auditLog,
   comment,
   commentEdit,
+  cycle,
+  cycleDay,
   document,
   documentRevision,
   event,
@@ -12,6 +14,8 @@ import {
   handoffCounter,
   handoffRecipient,
   idempotencyKey,
+  initiative,
+  initiativeProject,
   invite,
   inviteTeam,
   issue,
@@ -24,6 +28,11 @@ import {
   label,
   loginToken,
   member,
+  project,
+  projectMember,
+  projectMilestone,
+  projectTeam,
+  projectUpdate,
   savedView,
   serviceToken,
   session,
@@ -59,6 +68,8 @@ const TABLES = [
   'attachment',
   'comment',
   'comment_edit',
+  'cycle',
+  'cycle_day',
   'document',
   'document_revision',
   'event',
@@ -68,8 +79,15 @@ const TABLES = [
   'handoff_counter',
   'handoff_recipient',
   'idempotency_key',
+  'initiative',
+  'initiative_project',
   'issue_activity',
   'issue_template',
+  'project',
+  'project_member',
+  'project_milestone',
+  'project_team',
+  'project_update',
   'saved_view',
   'workspace',
   'member',
@@ -2218,5 +2236,439 @@ describe.skipIf(!databaseUrl)('handoff tables (Postgres)', () => {
       "select indexdef from pg_indexes where indexname = 'handoff_unreleased_idx'",
     );
     expect(rows[0]?.indexdef).toMatch(/\(release_at\) WHERE \(released_at IS NULL\)/);
+  });
+});
+
+describe.skipIf(!databaseUrl)('planning model (Postgres)', () => {
+  const getDb = useSharedDatabase();
+
+  const outcome = (promise: PromiseLike<unknown>) =>
+    Promise.resolve(promise)
+      .then(() => 'inserted')
+      .catch(pgErrorCode);
+
+  const at = (day: string) => new Date(`${day}T00:00:00Z`);
+
+  async function makeCycle(
+    db: Db,
+    f: WorkspaceFixture,
+    teamId: string,
+    number: number,
+    day = '2027-01-04',
+  ) {
+    const [row] = await db.orm
+      .insert(cycle)
+      .values({
+        workspaceId: f.workspaceId,
+        teamId,
+        number,
+        startsAt: at(day),
+        endsAt: new Date(at(day).getTime() + 14 * 86_400_000),
+        timezone: 'UTC',
+      })
+      .returning();
+    if (!row) throw new Error('cycle insert returned no row');
+    return row;
+  }
+
+  async function makeProject(db: Db, f: WorkspaceFixture, teamIds: string[] = []) {
+    const [row] = await db.orm
+      .insert(project)
+      .values({ workspaceId: f.workspaceId, name: 'Launch', createdBy: f.members.owner.id })
+      .returning();
+    if (!row) throw new Error('project insert returned no row');
+    for (const teamId of teamIds) {
+      await db.orm
+        .insert(projectTeam)
+        .values({ workspaceId: f.workspaceId, projectId: row.id, teamId });
+    }
+    return row;
+  }
+
+  async function makeMilestone(db: Db, f: WorkspaceFixture, projectId: string) {
+    const [row] = await db.orm
+      .insert(projectMilestone)
+      .values({ workspaceId: f.workspaceId, projectId, name: 'Beta' })
+      .returning();
+    if (!row) throw new Error('milestone insert returned no row');
+    return row;
+  }
+
+  async function makeIssue(db: Db, f: WorkspaceFixture, teamKey: 'eng' | 'ops', number: number) {
+    const [row] = await db.orm
+      .insert(issue)
+      .values({
+        workspaceId: f.workspaceId,
+        teamId: f.teams[teamKey].id,
+        number,
+        title: 'Planned',
+        stateId: f.states[teamKey].backlog.id,
+        creatorId: f.members.owner.id,
+      })
+      .returning();
+    if (!row) throw new Error('issue insert returned no row');
+    return row;
+  }
+
+  it('an issue cannot point at a cycle of another team', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const opsCycle = await makeCycle(db, f, f.teams.ops.id, 1);
+    const row = await makeIssue(db, f, 'eng', 901);
+    await expect(
+      outcome(db.orm.update(issue).set({ cycleId: opsCycle.id }).where(eq(issue.id, row.id))),
+    ).resolves.toBe('23503');
+    const engCycle = await makeCycle(db, f, f.teams.eng.id, 1);
+    await expect(
+      outcome(db.orm.update(issue).set({ cycleId: engCycle.id }).where(eq(issue.id, row.id))),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a cycle of another workspace cannot be used', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    // The cycle names a team of workspace b under workspace a's id: the composite key refuses it.
+    await expect(
+      outcome(
+        db.orm.insert(cycle).values({
+          workspaceId: a.workspaceId,
+          teamId: b.teams.eng.id,
+          number: 1,
+          startsAt: at('2027-01-04'),
+          endsAt: at('2027-01-18'),
+          timezone: 'UTC',
+        }),
+      ),
+    ).resolves.toBe('23503');
+    const bCycle = await makeCycle(db, b, b.teams.eng.id, 1);
+    const row = await makeIssue(db, a, 'eng', 902);
+    await expect(
+      outcome(db.orm.update(issue).set({ cycleId: bCycle.id }).where(eq(issue.id, row.id))),
+    ).resolves.toBe('23503');
+  });
+
+  it('a milestone of another project cannot be set on an issue', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const one = await makeProject(db, f, [f.teams.eng.id]);
+    const two = await makeProject(db, f, [f.teams.eng.id]);
+    const milestoneOfTwo = await makeMilestone(db, f, two.id);
+    const row = await makeIssue(db, f, 'eng', 903);
+    await expect(
+      outcome(
+        db.orm
+          .update(issue)
+          .set({ projectId: one.id, projectMilestoneId: milestoneOfTwo.id })
+          .where(eq(issue.id, row.id)),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        db.orm
+          .update(issue)
+          .set({ projectId: two.id, projectMilestoneId: milestoneOfTwo.id })
+          .where(eq(issue.id, row.id)),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('an issue with a milestone and no project is refused', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const p = await makeProject(db, f, [f.teams.eng.id]);
+    const milestone = await makeMilestone(db, f, p.id);
+    const row = await makeIssue(db, f, 'eng', 904);
+    await expect(
+      outcome(
+        db.orm.update(issue).set({ projectMilestoneId: milestone.id }).where(eq(issue.id, row.id)),
+      ),
+    ).resolves.toBe('23514');
+  });
+
+  it('deleting a milestone clears issue.project_milestone_id and keeps project_id', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const p = await makeProject(db, f, [f.teams.eng.id]);
+    const milestone = await makeMilestone(db, f, p.id);
+    const row = await makeIssue(db, f, 'eng', 905);
+    await db.orm
+      .update(issue)
+      .set({ projectId: p.id, projectMilestoneId: milestone.id })
+      .where(eq(issue.id, row.id));
+
+    await db.orm.delete(projectMilestone).where(eq(projectMilestone.id, milestone.id));
+
+    const [after] = await db.orm.select().from(issue).where(eq(issue.id, row.id));
+    expect(after?.projectMilestoneId).toBeNull();
+    expect(after?.projectId).toBe(p.id);
+  });
+
+  it('the milestone foreign key clears only the milestone column', async () => {
+    const db = getDb();
+    const { rows } = await db.pool.query<{ def: string }>(
+      `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'issue_milestone_fk'`,
+    );
+    expect(rows[0]?.def).toMatch(/ON DELETE SET NULL \(project_milestone_id\)/);
+  });
+
+  it('a project target date before its start date is refused', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const base = { workspaceId: f.workspaceId, name: 'Dates', createdBy: f.members.owner.id };
+    await expect(
+      outcome(
+        db.orm
+          .insert(project)
+          .values({ ...base, startDate: '2027-03-10', targetDate: '2027-03-09' }),
+      ),
+    ).resolves.toBe('23514');
+    await expect(
+      outcome(
+        db.orm
+          .insert(project)
+          .values({ ...base, startDate: '2027-03-10', targetDate: '2027-03-10' }),
+      ),
+    ).resolves.toBe('inserted');
+    await expect(
+      outcome(db.orm.insert(project).values({ ...base, targetDate: '2027-03-09' })),
+    ).resolves.toBe('inserted');
+  });
+
+  it('two cycles of one team cannot share a number or a start', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    await makeCycle(db, f, f.teams.eng.id, 1, '2027-01-04');
+    const base = { workspaceId: f.workspaceId, teamId: f.teams.eng.id, timezone: 'UTC' };
+    await expect(
+      outcome(
+        db.orm
+          .insert(cycle)
+          .values({ ...base, number: 1, startsAt: at('2027-02-01'), endsAt: at('2027-02-15') }),
+      ),
+    ).resolves.toBe('23505');
+    await expect(
+      outcome(
+        db.orm
+          .insert(cycle)
+          .values({ ...base, number: 2, startsAt: at('2027-01-04'), endsAt: at('2027-01-20') }),
+      ),
+    ).resolves.toBe('23505');
+    // Another team may reuse both.
+    await expect(
+      outcome(
+        db.orm.insert(cycle).values({
+          workspaceId: f.workspaceId,
+          teamId: f.teams.ops.id,
+          timezone: 'UTC',
+          number: 1,
+          startsAt: at('2027-01-04'),
+          endsAt: at('2027-01-18'),
+        }),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a cycle must end after it starts', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    await expect(
+      outcome(
+        db.orm.insert(cycle).values({
+          workspaceId: f.workspaceId,
+          teamId: f.teams.eng.id,
+          number: 1,
+          startsAt: at('2027-01-04'),
+          endsAt: at('2027-01-04'),
+          timezone: 'UTC',
+        }),
+      ),
+    ).resolves.toBe('23514');
+  });
+
+  it('cycle_day has one row per cycle and day', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const c = await makeCycle(db, f, f.teams.eng.id, 1);
+    const row = {
+      workspaceId: f.workspaceId,
+      teamId: f.teams.eng.id,
+      cycleId: c.id,
+      day: '2027-01-05',
+    };
+    await expect(outcome(db.orm.insert(cycleDay).values(row))).resolves.toBe('inserted');
+    await expect(outcome(db.orm.insert(cycleDay).values(row))).resolves.toBe('23505');
+    // The row must name the cycle's own team.
+    await expect(
+      outcome(
+        db.orm.insert(cycleDay).values({ ...row, teamId: f.teams.ops.id, day: '2027-01-06' }),
+      ),
+    ).resolves.toBe('23503');
+  });
+
+  it('team defaults: cycles off, triage off, fibonacci, UTC', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const [row] = await db.orm.select().from(team).where(eq(team.id, f.teams.eng.id));
+    expect(row).toMatchObject({
+      timezone: 'UTC',
+      cyclesEnabled: false,
+      cycleWeeks: 2,
+      cycleStartWeekday: 1,
+      cycleStartMinute: 0,
+      cycleUpcoming: 2,
+      triageEnabled: false,
+      estimateScale: 'fibonacci',
+    });
+  });
+
+  it('team planning settings stay in range', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const set = (values: Partial<typeof team.$inferInsert>) =>
+      outcome(db.orm.update(team).set(values).where(eq(team.id, f.teams.eng.id)));
+    await expect(set({ cycleWeeks: 0 })).resolves.toBe('23514');
+    await expect(set({ cycleWeeks: 9 })).resolves.toBe('23514');
+    await expect(set({ cycleStartWeekday: 8 })).resolves.toBe('23514');
+    await expect(set({ cycleStartMinute: 1440 })).resolves.toBe('23514');
+    await expect(set({ cycleUpcoming: 7 })).resolves.toBe('23514');
+    await expect(set({ estimateScale: 'tshirt' as never })).resolves.toBe('23514');
+    await expect(
+      set({
+        cycleWeeks: 8,
+        cycleStartWeekday: 7,
+        cycleStartMinute: 1439,
+        cycleUpcoming: 6,
+        estimateScale: 'exponential',
+      }),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a project_team row of another workspace is refused', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const p = await makeProject(db, a);
+    await expect(
+      outcome(
+        db.orm
+          .insert(projectTeam)
+          .values({ workspaceId: a.workspaceId, projectId: p.id, teamId: b.teams.eng.id }),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        db.orm
+          .insert(projectTeam)
+          .values({ workspaceId: b.workspaceId, projectId: p.id, teamId: b.teams.eng.id }),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        db.orm
+          .insert(projectTeam)
+          .values({ workspaceId: a.workspaceId, projectId: p.id, teamId: a.teams.eng.id }),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a document may name a project of its own workspace only', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const projectOfB = await makeProject(db, b, [b.teams.eng.id]);
+    const projectOfA = await makeProject(db, a, [a.teams.eng.id]);
+    const base = {
+      workspaceId: a.workspaceId,
+      teamId: a.teams.eng.id,
+      title: 'Spec',
+      createdBy: a.members.owner.id,
+      updatedBy: a.members.owner.id,
+    };
+    await expect(
+      outcome(db.orm.insert(document).values({ ...base, projectId: projectOfB.id })),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(db.orm.insert(document).values({ ...base, projectId: projectOfA.id })),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a project update and an initiative row follow their parents', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const p = await makeProject(db, a, [a.teams.eng.id]);
+    await expect(
+      outcome(
+        db.orm.insert(projectUpdate).values({
+          workspaceId: a.workspaceId,
+          projectId: p.id,
+          authorId: b.members.owner.id,
+          health: 'on_track',
+          body: 'Fine',
+        }),
+      ),
+    ).resolves.toBe('23503');
+    const [first] = await db.orm
+      .insert(initiative)
+      .values({ workspaceId: a.workspaceId, name: 'Q1' })
+      .returning();
+    const [foreign] = await db.orm
+      .insert(initiative)
+      .values({ workspaceId: b.workspaceId, name: 'Q1' })
+      .returning();
+    if (!first || !foreign) throw new Error('initiative insert returned no row');
+    await expect(
+      outcome(
+        db.orm
+          .insert(initiativeProject)
+          .values({ workspaceId: a.workspaceId, initiativeId: foreign.id, projectId: p.id }),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        db.orm
+          .insert(initiativeProject)
+          .values({ workspaceId: a.workspaceId, initiativeId: first.id, projectId: p.id }),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('project_member rows need a member of the same workspace', async () => {
+    const db = getDb();
+    const a = await createWorkspaceFixture(db.orm);
+    const b = await createWorkspaceFixture(db.orm);
+    const p = await makeProject(db, a, [a.teams.eng.id]);
+    await expect(
+      outcome(
+        db.orm
+          .insert(projectMember)
+          .values({ workspaceId: a.workspaceId, projectId: p.id, memberId: b.members.member.id }),
+      ),
+    ).resolves.toBe('23503');
+  });
+
+  it('every new table has workspace_id', async () => {
+    const db = getDb();
+    const { rows } = await db.pool.query<{ table_name: string }>(
+      `select t.table_name from information_schema.tables t
+        where t.table_schema = 'public' and t.table_name = any($1::text[])
+          and not exists (select 1 from information_schema.columns c
+                           where c.table_schema = 'public' and c.table_name = t.table_name and c.column_name = 'workspace_id')`,
+      [
+        [
+          'cycle',
+          'cycle_day',
+          'project',
+          'project_team',
+          'project_member',
+          'project_milestone',
+          'project_update',
+          'initiative',
+          'initiative_project',
+        ],
+      ],
+    );
+    expect(rows).toEqual([]);
   });
 });

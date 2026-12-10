@@ -302,6 +302,7 @@ export async function listDocuments(
       createdAt: document.createdAt,
       updatedAt: document.updatedAt,
       archivedAt: document.archivedAt,
+      projectId: document.projectId,
     })
     .from(document)
     .where(
