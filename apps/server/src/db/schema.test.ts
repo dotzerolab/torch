@@ -8,6 +8,9 @@ import {
   documentRevision,
   event,
   externalRef,
+  handoff,
+  handoffCounter,
+  handoffRecipient,
   idempotencyKey,
   invite,
   inviteTeam,
@@ -61,6 +64,9 @@ const TABLES = [
   'event',
   'event_sequence',
   'external_ref',
+  'handoff',
+  'handoff_counter',
+  'handoff_recipient',
   'idempotency_key',
   'issue_activity',
   'issue_template',
@@ -1972,5 +1978,247 @@ describe.skipIf(!databaseUrl)('event numbering at commit (Postgres)', () => {
       /UNIQUE INDEX .*\(workspace_id, seq\)/,
     );
     expect(byName.get('event_unnumbered_idx')).toMatch(/\(workspace_id\) WHERE \(seq IS NULL\)/);
+  });
+});
+
+// Handoffs are private to the sender and the recipients, so the database holds the shape the service layer relies on:
+// numbers per workspace, one row per recipient, bounded text, same-workspace links and cascades.
+describe.skipIf(!databaseUrl)('handoff tables (Postgres)', () => {
+  const getDb = useSharedDatabase();
+
+  const base = (f: WorkspaceFixture, number: number, over: Record<string, unknown> = {}) => ({
+    workspaceId: f.workspaceId,
+    number,
+    senderId: f.members.owner.id,
+    title: 'Hand over the release notes',
+    body: 'Body',
+    releaseAt: new Date(Date.now() + 60_000),
+    ...over,
+  });
+  const outcome = (p: PromiseLike<unknown>) =>
+    Promise.resolve(p).then(
+      () => 'inserted',
+      (error) => pgErrorCode(error),
+    );
+
+  it('handoff numbers are unique per workspace and independent across workspaces', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    await orm.insert(handoff).values(base(a, 1));
+    await expect(outcome(orm.insert(handoff).values(base(a, 1)))).resolves.toBe('23505');
+    await expect(outcome(orm.insert(handoff).values(base(b, 1)))).resolves.toBe('inserted');
+    await expect(outcome(orm.insert(handoff).values(base(a, 2)))).resolves.toBe('inserted');
+  });
+
+  it('a recipient row is unique per handoff and member', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [h] = await orm.insert(handoff).values(base(f, 1)).returning();
+    const row = {
+      handoffId: h?.id ?? '',
+      workspaceId: f.workspaceId,
+      memberId: f.members.member.id,
+    };
+    await orm.insert(handoffRecipient).values(row);
+    await expect(outcome(orm.insert(handoffRecipient).values(row))).resolves.toBe('23505');
+    await expect(
+      outcome(orm.insert(handoffRecipient).values({ ...row, memberId: f.members.admin.id })),
+    ).resolves.toBe('inserted');
+  });
+
+  it('title, message, project and body limits are enforced by the database', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    let n = 0;
+    const put = (over: Record<string, unknown>) =>
+      outcome(orm.insert(handoff).values(base(f, ++n, over)));
+    await expect(put({ title: 'x'.repeat(200) })).resolves.toBe('inserted');
+    await expect(put({ title: 'x'.repeat(201) })).resolves.toBe('23514');
+    await expect(put({ title: '' })).resolves.toBe('23514');
+    await expect(put({ message: 'm'.repeat(200) })).resolves.toBe('inserted');
+    await expect(put({ message: 'm'.repeat(201) })).resolves.toBe('23514');
+    await expect(put({ project: 'p'.repeat(64) })).resolves.toBe('inserted');
+    await expect(put({ project: 'p'.repeat(65) })).resolves.toBe('23514');
+    await expect(put({ project: 'bad project!' })).resolves.toBe('23514');
+    await expect(put({ project: 'ok.proj_1-x' })).resolves.toBe('inserted');
+    await expect(put({ body: 'b'.repeat(100000) })).resolves.toBe('inserted');
+    await expect(put({ body: 'b'.repeat(100001) })).resolves.toBe('23514');
+  });
+
+  it('released_at cannot precede created_at', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const createdAt = new Date();
+    const put = (n: number, releasedAt: Date) =>
+      outcome(orm.insert(handoff).values(base(f, n, { createdAt, releasedAt })));
+    await expect(put(1, new Date(createdAt.getTime() - 1))).resolves.toBe('23514');
+    await expect(put(2, createdAt)).resolves.toBe('inserted');
+  });
+
+  it('closed_by_sender_at needs status done', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [h] = await orm.insert(handoff).values(base(f, 1)).returning();
+    const row = {
+      handoffId: h?.id ?? '',
+      workspaceId: f.workspaceId,
+      closedBySenderAt: new Date(),
+    };
+    await expect(
+      outcome(
+        orm
+          .insert(handoffRecipient)
+          .values({ ...row, memberId: f.members.member.id, status: 'working' }),
+      ),
+    ).resolves.toBe('23514');
+    await expect(
+      outcome(
+        orm
+          .insert(handoffRecipient)
+          .values({ ...row, memberId: f.members.admin.id, status: 'done' }),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a recipient status outside the four steps is refused', async () => {
+    const { pool, orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [h] = await orm.insert(handoff).values(base(f, 1)).returning();
+    await expect(
+      pool
+        .query(
+          `insert into handoff_recipient (handoff_id, workspace_id, member_id, status) values ($1, $2, $3, 'seen')`,
+          [h?.id, f.workspaceId, f.members.member.id],
+        )
+        .then(
+          () => 'inserted',
+          (e) => pgErrorCode(e),
+        ),
+    ).resolves.toBe('23514');
+  });
+
+  it('reply_to_id and issue_id must belong to the same workspace', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    const [other] = await orm.insert(handoff).values(base(b, 1)).returning();
+    const foreignIssue = b.issues.eng[0];
+    await expect(
+      outcome(orm.insert(handoff).values(base(a, 1, { replyToId: other?.id }))),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(orm.insert(handoff).values(base(a, 2, { issueId: foreignIssue?.id }))),
+    ).resolves.toBe('23503');
+    const [own] = await orm.insert(handoff).values(base(a, 3)).returning();
+    await expect(
+      outcome(
+        orm
+          .insert(handoff)
+          .values(base(a, 4, { replyToId: own?.id, issueId: a.issues.eng[0]?.id })),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a recipient and a sender must be members of the handoff workspace', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    await expect(
+      outcome(orm.insert(handoff).values(base(a, 1, { senderId: b.members.owner.id }))),
+    ).resolves.toBe('23503');
+    const [h] = await orm.insert(handoff).values(base(a, 2)).returning();
+    await expect(
+      outcome(
+        orm
+          .insert(handoffRecipient)
+          .values({
+            handoffId: h?.id ?? '',
+            workspaceId: a.workspaceId,
+            memberId: b.members.member.id,
+          }),
+      ),
+    ).resolves.toBe('23503');
+  });
+
+  it('deleting a handoff deletes its recipients', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [h] = await orm.insert(handoff).values(base(f, 1)).returning();
+    await orm.insert(handoffRecipient).values([
+      { handoffId: h?.id ?? '', workspaceId: f.workspaceId, memberId: f.members.member.id },
+      { handoffId: h?.id ?? '', workspaceId: f.workspaceId, memberId: f.members.admin.id },
+    ]);
+    await orm.delete(handoff).where(eq(handoff.id, h?.id ?? ''));
+    const left = await orm
+      .select()
+      .from(handoffRecipient)
+      .where(eq(handoffRecipient.handoffId, h?.id ?? ''));
+    expect(left).toEqual([]);
+  });
+
+  it('deleting an issue clears issue_id and keeps the handoff', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [created] = await orm
+      .insert(issue)
+      .values({
+        workspaceId: f.workspaceId,
+        teamId: f.teams.eng.id,
+        number: 900,
+        title: 'Linked from a handoff',
+        stateId: f.states.eng.backlog.id,
+        creatorId: f.members.owner.id,
+      })
+      .returning();
+    const [h] = await orm
+      .insert(handoff)
+      .values(base(f, 1, { issueId: created?.id }))
+      .returning();
+    await orm.delete(issue).where(eq(issue.id, created?.id ?? ''));
+    const [after] = await orm
+      .select()
+      .from(handoff)
+      .where(eq(handoff.id, h?.id ?? ''));
+    expect(after?.issueId).toBeNull();
+    expect(after?.workspaceId).toBe(f.workspaceId);
+  });
+
+  it('deleting a replied-to handoff clears reply_to_id and keeps the reply', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [first] = await orm.insert(handoff).values(base(f, 1)).returning();
+    const [reply] = await orm
+      .insert(handoff)
+      .values(base(f, 2, { replyToId: first?.id }))
+      .returning();
+    await orm.delete(handoff).where(eq(handoff.id, first?.id ?? ''));
+    const [after] = await orm
+      .select()
+      .from(handoff)
+      .where(eq(handoff.id, reply?.id ?? ''));
+    expect(after?.replyToId).toBeNull();
+  });
+
+  it('the counter is one row per workspace and starts at zero', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    await orm.insert(handoffCounter).values({ workspaceId: f.workspaceId });
+    const [row] = await orm
+      .select()
+      .from(handoffCounter)
+      .where(eq(handoffCounter.workspaceId, f.workspaceId));
+    expect(row?.lastNumber).toBe(0);
+    await expect(
+      outcome(orm.insert(handoffCounter).values({ workspaceId: f.workspaceId })),
+    ).resolves.toBe('23505');
+  });
+
+  it('the release job finds unreleased handoffs through a partial index', async () => {
+    const { pool } = getDb();
+    const { rows } = await pool.query<{ indexdef: string }>(
+      "select indexdef from pg_indexes where indexname = 'handoff_unreleased_idx'",
+    );
+    expect(rows[0]?.indexdef).toMatch(/\(release_at\) WHERE \(released_at IS NULL\)/);
   });
 });

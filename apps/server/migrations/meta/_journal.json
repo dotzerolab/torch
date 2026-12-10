@@ -78,6 +78,13 @@
       "when": 1796422028571,
       "tag": "0010_service_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796943702320,
+      "tag": "0011_handoffs",
+      "breakpoints": true
     }
   ]
 }

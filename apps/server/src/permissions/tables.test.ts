@@ -43,6 +43,15 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
     system: 'event numbering; written only by the event_assign_seq trigger',
   },
   idempotency_key: { system: 'server bookkeeping for replayed writes' },
+  handoff: {
+    system: 'private to sender and recipients; the rules arrive with the handoff permission object',
+  },
+  handoff_recipient: {
+    system: 'private to sender and recipients; the rules arrive with the handoff permission object',
+  },
+  handoff_counter: {
+    system: 'numbering of handoffs per workspace; written only by the send service',
+  },
 };
 
 const tables = (Object.values(schema) as unknown[])
