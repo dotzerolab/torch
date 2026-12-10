@@ -1,6 +1,6 @@
 // Builders shared by the handoff tests: a fixed clock, a send with sensible defaults, and a success-or-fail unwrap.
-import { handoff, member } from '@torch/shared/db/schema';
-import { eq } from 'drizzle-orm';
+import { type HandoffStatus, handoff, handoffRecipient, member } from '@torch/shared/db/schema';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import type { WorkspaceFixture } from '../test/fixtures.ts';
@@ -57,4 +57,27 @@ export type { ClientActor };
 /** Marks a handoff canceled directly (the cancel service arrives with the status task). */
 export async function cancelRow({ db }: Parties, id: string, when = T0) {
   await db.orm.update(handoff).set({ canceledAt: when }).where(eq(handoff.id, id));
+}
+
+/** Publishes a handoff directly (the release job has its own tests). */
+export async function releaseRow({ db }: Parties, id: string, when = at(60)) {
+  await db.orm.update(handoff).set({ releasedAt: when }).where(eq(handoff.id, id));
+}
+
+/** Puts a recipient row in a status directly, as the status service would leave it. */
+export async function setRow(
+  { db }: Parties,
+  handoffId: string,
+  memberId: string,
+  status: HandoffStatus,
+  when = at(61),
+) {
+  await db.orm
+    .update(handoffRecipient)
+    .set({
+      status,
+      statusChangedAt: when,
+      doneAt: status === 'done' ? when : null,
+    })
+    .where(and(eq(handoffRecipient.handoffId, handoffId), eq(handoffRecipient.memberId, memberId)));
 }
