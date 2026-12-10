@@ -73,6 +73,10 @@ import {
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createWorld, ENDPOINTS, type World } from '../test/endpoints.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { type HttpRow, http } from './http-row.ts';
+import { CYCLE_HTTP_ROWS } from './http-rows-cycles.ts';
+import { PROJECT_HTTP_ROWS } from './http-rows-projects.ts';
+import { TRIAGE_HTTP_ROWS } from './http-rows-triage.ts';
 
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'guest'];
 
@@ -1052,16 +1056,6 @@ describe('permission matrix: another workspace is closed to everybody', () => {
 // The fixture's private team (OPS) has the owner and the member in it, not the admin and not the guest. The public
 // team "with the owner only" has the owner in it: the admin and the member see it, the guest does not.
 
-type HttpRow = { endpoint: string; status: Record<Role, number> };
-
-const http = (
-  endpoint: string,
-  owner: number,
-  admin: number,
-  member: number,
-  guest: number,
-): HttpRow => ({ endpoint, status: { owner, admin, member, guest } });
-
 const HTTP_ROWS: HttpRow[] = [
   // Members: owners and admins list and administer people; an admin moves people between member and guest and
   // deactivates or reactivates members and guests only; only an owner touches admins and owners; nobody changes
@@ -1391,6 +1385,9 @@ const HTTP_ROWS: HttpRow[] = [
   http('handoffs: undo send (as sender)', 200, 200, 200, 200),
   http('handoffs: undo send (as recipient, not allowed)', 404, 404, 404, 404),
   http('handoffs: undo send (not a party)', 404, 404, 404, 404),
+  ...CYCLE_HTTP_ROWS,
+  ...PROJECT_HTTP_ROWS,
+  ...TRIAGE_HTTP_ROWS,
 ];
 
 describe('permission matrix over HTTP: completeness', () => {
