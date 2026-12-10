@@ -1056,6 +1056,11 @@ export const handoffCounter = pgTable('handoff_counter', {
  * `release_at` is the end of the undo window; `released_at` stays null until the release job publishes it, and only
  * then do events, notifications and email exist. `canceled_at` hides it from the recipients. The links to a reply
  * target and an issue are cleared, not blocked, when the target goes away.
+ *
+ * Migration note: the two `set null` foreign keys below are composite, and a plain `ON DELETE SET NULL` would also null
+ * `workspace_id`. `migrations/0011_handoffs.sql` therefore carries a column-list form, `ON DELETE SET NULL ("reply_to_id")`
+ * and `("issue_id")`, written by hand because the generator cannot emit it. Keep it if the migration is regenerated,
+ * squashed or renumbered.
  */
 export const handoff = pgTable(
   'handoff',
