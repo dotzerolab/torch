@@ -499,23 +499,25 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('create', 'project: only a private team the actor is not in'),
     NOBODY('create', 'project: mixed, one team visible and one hidden'),
     NOBODY('create', 'other workspace'),
-    // Editing (also archive, members and milestones) needs to see the project and not to be a guest.
+    // Editing (also archive, members and milestones) needs to see EVERY team of the project, and not to be a guest.
     row('edit', true, true, true, false, 'project: team of the actor'),
     row('edit', true, true, true, false, 'project: public team, actor not in it'),
     NOBODY('edit', 'project: only a private team the actor is not in'),
-    row('edit', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    // Read through one team, edited only by someone who sees all of them.
+    NOBODY('edit', 'project: mixed, one team visible and one hidden'),
     NOBODY('edit', 'other workspace'),
     // Adding a team: the actor must see the team being added, as well as edit the project.
     row('add a visible team', true, true, true, false, 'project: team of the actor'),
     row('add a visible team', true, true, true, false, 'project: public team, actor not in it'),
     NOBODY('add a visible team', 'project: only a private team the actor is not in'),
+    NOBODY('add a visible team', 'project: mixed, one team visible and one hidden'),
     NOBODY('add a visible team', 'other workspace'),
     NOBODY('add a hidden private team', 'project: team of the actor'),
     NOBODY('add a hidden private team', 'project: public team, actor not in it'),
     NOBODY('add a hidden private team', 'other workspace'),
   ],
   project_milestone: [
-    // A milestone is seen where its project is seen and edited by whoever may edit the project.
+    // A milestone is seen where its project is seen and edited by whoever may edit the project (sees every team of it).
     row('view', true, true, true, true, 'project: team of the actor'),
     row('view', true, true, true, false, 'project: public team, actor not in it'),
     NOBODY('view', 'project: only a private team the actor is not in'),
@@ -524,7 +526,7 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('edit', true, true, true, false, 'project: team of the actor'),
     row('edit', true, true, true, false, 'project: public team, actor not in it'),
     NOBODY('edit', 'project: only a private team the actor is not in'),
-    row('edit', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('edit', 'project: mixed, one team visible and one hidden'),
     NOBODY('edit', 'other workspace'),
   ],
   project_update: [
@@ -533,11 +535,12 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('view', 'project: only a private team the actor is not in'),
     NOBODY('view', 'other workspace'),
     row('post', true, true, true, false, 'project: team of the actor'),
-    row('post', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('post', 'project: mixed, one team visible and one hidden'),
     NOBODY('post', 'project: only a private team the actor is not in'),
     NOBODY('post', 'other workspace'),
     // Only the author edits, never a guest; not even an owner edits somebody else's update.
     row('edit own', true, true, true, false, 'project: team of the actor'),
+    NOBODY('edit own', 'project: mixed, one team visible and one hidden'),
     NOBODY('edit own', 'project: only a private team the actor is not in'),
     NOBODY('edit own', 'other workspace'),
     NOBODY('edit other', 'project: team of the actor'),

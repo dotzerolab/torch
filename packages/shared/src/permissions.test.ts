@@ -1071,11 +1071,18 @@ describe('planning rules', () => {
       expect(canCreateProject(inPublic, [PUBLIC, ABROAD])).toBe(false);
     });
 
-    it('edits a project (and its milestones, members and archive) as a non-guest who sees it', () => {
+    it('edits a project (and its milestones, members and archive) only as a non-guest who sees EVERY team of it', () => {
       expect(canEditProject(inPublic, [PUBLIC])).toBe(role !== 'guest');
-      expect(canEditProject(outside, [PUBLIC, PRIVATE])).toBe(role !== 'guest');
+      expect(canEditProject(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE])).toBe(
+        role !== 'guest',
+      );
+      // Read through one team, not edited: the hidden team is not theirs.
+      expect(canEditProject(outside, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canEditProject(inPublic, [PUBLIC, PRIVATE])).toBe(false);
       expect(canEditProject(outside, [PRIVATE])).toBe(false);
       expect(canEditProject(inPublic, [ABROAD])).toBe(false);
+      expect(canEditProject(inPublic, [PUBLIC, ABROAD])).toBe(false);
+      expect(canEditProject(inPublic, [])).toBe(false);
     });
 
     it('adds a team to a project only when it may edit the project and sees that team', () => {
@@ -1086,17 +1093,29 @@ describe('planning rules', () => {
       );
       expect(canAddTeamToProject(inPublic, [PUBLIC], ABROAD)).toBe(false);
       expect(canAddTeamToProject(outside, [PRIVATE], PUBLIC)).toBe(false);
+      // A project with a team the person cannot see is not theirs to extend.
+      expect(canAddTeamToProject(inPublic, [PUBLIC, PRIVATE], PUBLIC)).toBe(false);
     });
 
-    it('posts a project update as a non-guest who sees the project', () => {
+    it('posts a project update as a non-guest who sees every team of the project', () => {
       expect(canPostProjectUpdate(inPublic, [PUBLIC])).toBe(role !== 'guest');
       expect(canPostProjectUpdate(outside, [PRIVATE])).toBe(false);
+      expect(canPostProjectUpdate(inPublic, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canPostProjectUpdate(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE])).toBe(
+        role !== 'guest',
+      );
     });
 
     it('edits only their own update, and never as a guest', () => {
       expect(canEditProjectUpdate(inPublic, [PUBLIC], { authorId: SELF })).toBe(role !== 'guest');
       expect(canEditProjectUpdate(inPublic, [PUBLIC], { authorId: OTHER })).toBe(false);
       expect(canEditProjectUpdate(outside, [PRIVATE], { authorId: SELF })).toBe(false);
+      expect(canEditProjectUpdate(inPublic, [PUBLIC, PRIVATE], { authorId: SELF })).toBe(false);
+      expect(
+        canEditProjectUpdate(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE], {
+          authorId: SELF,
+        }),
+      ).toBe(role !== 'guest');
     });
 
     it('deletes their own update, or any update as an owner or admin who sees the project', () => {

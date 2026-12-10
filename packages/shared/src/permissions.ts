@@ -479,12 +479,18 @@ export function canCreateProject(actor: Actor, teams: readonly TeamAccess[]): bo
   );
 }
 
-/** Edit a project, its milestones, its members and its archive state: anybody but a guest who sees the project. */
+/**
+ * Edit a project, its milestones, its members and its archive state: anybody but a guest who sees EVERY team of it. A
+ * project that spans a team the person cannot see is read through the teams they have and edited only by someone who
+ * sees all of them. An empty list edits nothing.
+ */
 export function canEditProject(actor: Actor, teams: readonly TeamAccess[]): boolean {
-  return actor.role !== 'guest' && canSeeProject(actor, teams);
+  return (
+    actor.role !== 'guest' && teams.length > 0 && teams.every((team) => canSeeTeam(actor, team))
+  );
 }
 
-/** Add a team to a project: the actor may edit the project and sees the team being added. */
+/** Add a team to a project: the actor may edit the project (sees every team of it) and sees the team being added. */
 export function canAddTeamToProject(
   actor: Actor,
   projectTeams: readonly TeamAccess[],
@@ -498,15 +504,13 @@ export function canPostProjectUpdate(actor: Actor, teams: readonly TeamAccess[])
   return canEditProject(actor, teams);
 }
 
-/** Edit a project update: only its author, never as a guest, and only while they still see the project. */
+/** Edit a project update: only its author, never as a guest, and only while they can still edit the project. */
 export function canEditProjectUpdate(
   actor: Actor,
   teams: readonly TeamAccess[],
   update: { authorId: string },
 ): boolean {
-  return (
-    actor.role !== 'guest' && canSeeProject(actor, teams) && update.authorId === actor.memberId
-  );
+  return canEditProject(actor, teams) && update.authorId === actor.memberId;
 }
 
 /** Delete a project update: its author, or an owner or admin, for a project the actor sees. */

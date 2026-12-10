@@ -261,10 +261,12 @@ A project can span several teams, so it is judged by the list of its teams. Each
   see none, the project does not exist for you (404), and neither do its milestones, updates and documents. A guest sees it
   only through a team they belong to. A private team you are not in never counts, an owner or admin included.
 - **Creating a project needs every team of it to be visible to you, and not being a guest.**
-- **Editing a project, its milestones, its members and its archive state needs seeing it, and not being a guest.**
+- **Editing a project, its milestones, its members and its archive state needs seeing every team of it, and not being a guest.**
+  A mixed project (one team you see, one you do not) is read through the team you have and edited only by someone who
+  sees all of them.
 - **Adding a team to a project needs the right to edit the project and to see the team being added.**
-- **Posting a project update is editing the project.** Only its author edits an update, and never a guest; its author, or an
-  owner or admin who sees the project, deletes it.
+- **Posting a project update is editing the project.** Only its author edits an update, and only while they can still edit the
+  project (never a guest); its author, or an owner or admin who sees the project, deletes it.
 - **Everybody but a guest sees initiatives; owners and admins create them.** An initiative is managed by an owner or admin,
   or by the person who owns it (never a guest).
 - **Reading the cycles of a team is seeing the team.** Renaming a cycle or completing it early needs seeing the team and
