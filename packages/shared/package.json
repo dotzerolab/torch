@@ -25,7 +25,8 @@
     "./templates": "./src/templates.ts",
     "./views": "./src/views.ts",
     "./planning/calendar": "./src/planning/calendar.ts",
-    "./planning/estimates": "./src/planning/estimates.ts"
+    "./planning/estimates": "./src/planning/estimates.ts",
+    "./planning/team-settings": "./src/planning/team-settings.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

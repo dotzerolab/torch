@@ -75,6 +75,7 @@ export const AUDIT_ACTIONS = [
   'team.member_removed',
   'team.admin_joined',
   'team.emptied',
+  'team.settings_changed',
   'service_account.created',
   'service_account.teams_changed',
   'service_account.deactivated',

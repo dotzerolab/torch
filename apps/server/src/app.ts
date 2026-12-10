@@ -19,6 +19,7 @@ import type { Mailer } from './mail/mailer.ts';
 import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
+import { createPlanningRoutes } from './planning/routes.ts';
 import { createSearchRoutes } from './search/routes.ts';
 import { createServiceAccountRoutes } from './service-accounts/routes.ts';
 import { type AccessBus, createAccessBus } from './sync/access-bus.ts';
@@ -200,6 +201,7 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createServiceAccountRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
+    app.route('/api', createPlanningRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
   }
 
   if (deps.db?.orm && deps.auth && deps.mailer && deps.config) {

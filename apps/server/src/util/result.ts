@@ -3,4 +3,4 @@ import type { AdminErrorCode } from '@torch/shared/mutations/admin';
 
 export type ServiceResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: AdminErrorCode; status: 400 | 403 | 404 | 409 | 429 };
+  | { ok: false; code: AdminErrorCode; status: 400 | 403 | 404 | 409 | 422 | 429 };

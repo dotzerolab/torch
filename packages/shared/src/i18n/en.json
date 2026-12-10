@@ -205,6 +205,7 @@
   "admin.error.handle_taken": "Somebody in the workspace already uses this handle.",
   "admin.error.private_team_needs_member": "A private team needs at least one member.",
   "admin.error.rate_limited": "Too many requests. Try again in a few minutes.",
+  "admin.error.invalid_timezone": "This is not a known time zone.",
   "admin.error.network": "Could not reach the server. Nothing was changed.",
   "admin.error.unknown": "The change could not be saved.",
   "comments.title": "Comments",

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { MEMBER_LOCALES, MEMBER_ROLES } from '../db/enums.ts';
 
 /**
- * The refusals of an admin call. The status is the service's to choose (400, 401, 403, 404, 409, 429); an id that
+ * The refusals of an admin call. The status is the service's to choose (400, 401, 403, 404, 409, 422, 429); an id that
  * is not in the caller's workspace or not visible to them is always `not_found`, never `forbidden`.
  */
 export const ADMIN_ERROR_CODES = [
@@ -21,6 +21,7 @@ export const ADMIN_ERROR_CODES = [
   'handle_taken',
   'private_team_needs_member',
   'rate_limited',
+  'invalid_timezone',
 ] as const;
 export type AdminErrorCode = (typeof ADMIN_ERROR_CODES)[number];
 

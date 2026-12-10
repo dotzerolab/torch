@@ -649,6 +649,22 @@ export const ENDPOINTS: EndpointCase[] = [
       ...manage,
     },
   ]),
+  // The planning settings of a team: everybody who sees the team reads them, an owner or admin who sees it changes them.
+  ...TEAMS.flatMap(({ team: key, label, see, manage }): EndpointCase[] => [
+    {
+      name: `team settings: read (${label})`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/settings`,
+      ...see,
+    },
+    {
+      name: `team settings: change (${label})`,
+      method: 'PATCH',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/settings`,
+      body: { cycleWeeks: 3 },
+      ...manage,
+    },
+  ]),
   {
     // An owner or admin may join any team of the workspace, a private one they cannot see included.
     name: 'teams: add oneself (private team)',

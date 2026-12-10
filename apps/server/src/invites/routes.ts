@@ -68,9 +68,10 @@ const MESSAGES: Record<AdminErrorCode, string> = {
   handle_taken: 'This handle is already taken.',
   private_team_needs_member: 'A private team needs at least one member.',
   rate_limited: 'Too many requests. Try again later.',
+  invalid_timezone: 'This is not a known time zone.',
 };
 
-type Status = 200 | 201 | 202 | 400 | 401 | 403 | 404 | 409 | 429;
+type Status = 200 | 201 | 202 | 400 | 401 | 403 | 404 | 409 | 422 | 429;
 
 // Every answer here is personal or secret-bearing: nothing may be cached by a browser or a proxy. Set per answer,
 // never by a wildcard middleware, because a sub-app's middleware would also wrap the routes mounted after it.

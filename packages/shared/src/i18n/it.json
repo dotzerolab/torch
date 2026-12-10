@@ -205,6 +205,7 @@
   "admin.error.handle_taken": "Qualcuno nello spazio di lavoro usa già questo handle.",
   "admin.error.private_team_needs_member": "Un team privato ha bisogno di almeno un membro.",
   "admin.error.rate_limited": "Troppe richieste. Riprova tra qualche minuto.",
+  "admin.error.invalid_timezone": "Questo non è un fuso orario noto.",
   "admin.error.network": "Impossibile raggiungere il server. Non è stato cambiato nulla.",
   "admin.error.unknown": "Non è stato possibile salvare la modifica.",
   "comments.title": "Commenti",

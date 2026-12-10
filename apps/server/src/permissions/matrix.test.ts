@@ -1100,6 +1100,13 @@ const HTTP_ROWS: HttpRow[] = [
   http('teams: remove a member (private team)', 200, 404, 403, 404),
   http('teams: rename (public team with the owner only)', 200, 200, 403, 404),
   http('teams: add a member (public team with the owner only)', 200, 200, 403, 404),
+  // The planning settings of a team: everybody who sees the team reads them; an owner or admin who sees it changes them.
+  http('team settings: read (public team)', 200, 200, 200, 200),
+  http('team settings: read (private team)', 200, 404, 200, 404),
+  http('team settings: read (public team with the owner only)', 200, 200, 200, 404),
+  http('team settings: change (public team)', 200, 200, 403, 403),
+  http('team settings: change (private team)', 200, 404, 403, 404),
+  http('team settings: change (public team with the owner only)', 200, 200, 403, 404),
   http('teams: remove a member (public team with the owner only)', 200, 200, 403, 404),
   http('teams: add oneself (private team)', 200, 200, 403, 404),
   http('teams: private team directory', 200, 200, 403, 403),

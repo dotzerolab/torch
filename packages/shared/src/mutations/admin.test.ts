@@ -30,6 +30,7 @@ describe('ADMIN_ERROR_CODES', () => {
       'handle_taken',
       'private_team_needs_member',
       'rate_limited',
+      'invalid_timezone',
     ]);
   });
 });

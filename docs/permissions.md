@@ -242,7 +242,7 @@ action and its entry either both happen or neither does. Entries are recorded fo
 - members: role changed, deactivated, reactivated, profile updated;
 - invitations: created, resent, revoked, accepted;
 - teams: created, updated, person added, person removed, owner or admin joined, team emptied (a private team left
-  with nobody in it);
+  with nobody in it), planning settings changed (the names of the settings that changed, never their values);
 - service accounts: created, teams changed, deactivated; service tokens: created, revoked. Entries made by the
   operator command line have no acting member (empty), like a system action. No entry ever holds a token, a name or an
   address.
