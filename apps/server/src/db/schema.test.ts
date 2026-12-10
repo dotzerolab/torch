@@ -2130,13 +2130,11 @@ describe.skipIf(!databaseUrl)('handoff tables (Postgres)', () => {
     const [h] = await orm.insert(handoff).values(base(a, 2)).returning();
     await expect(
       outcome(
-        orm
-          .insert(handoffRecipient)
-          .values({
-            handoffId: h?.id ?? '',
-            workspaceId: a.workspaceId,
-            memberId: b.members.member.id,
-          }),
+        orm.insert(handoffRecipient).values({
+          handoffId: h?.id ?? '',
+          workspaceId: a.workspaceId,
+          memberId: b.members.member.id,
+        }),
       ),
     ).resolves.toBe('23503');
   });

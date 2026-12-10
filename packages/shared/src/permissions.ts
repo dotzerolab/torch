@@ -33,6 +33,7 @@ export const OBJECT_TYPES = [
   'mention_candidate',
   'issue_template',
   'service_account',
+  'handoff',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -353,4 +354,77 @@ export function canManageServiceAccounts(actor: Actor): boolean {
  */
 export function canAssignTeamToServiceAccount(actor: Actor, team: TeamAccess): boolean {
   return canManageServiceAccounts(actor) && canSeeTeam(actor, team);
+}
+
+// ---- Handoffs (P2) ----
+//
+// A handoff belongs to the workspace and is private to its sender and its recipients: no role grants a read, an owner or
+// an admin who is not a party sees nothing, and a service account is never a party (it has no sign-in). A recipient
+// reads only once the handoff is released (the undo window has closed) and until it is canceled; the sender reads it at
+// every stage. Whether a handoff is released or canceled is data the service passes in, not decided here.
+
+/** What the rules need to know about a handoff, and nothing else (no title, no body). */
+export type HandoffAccess = {
+  workspaceId: string;
+  senderId: string;
+  recipientIds: readonly string[];
+  released: boolean;
+  canceled: boolean;
+};
+
+/** Read a handoff: the sender always; a recipient once it is released and not canceled. No role grants it. */
+export function canReadHandoff(actor: Actor, handoff: HandoffAccess): boolean {
+  if (actor.workspaceId !== handoff.workspaceId) return false;
+  if (actor.memberId === handoff.senderId) return true;
+  return handoff.released && !handoff.canceled && handoff.recipientIds.includes(actor.memberId);
+}
+
+/**
+ * Send a handoff to this person: an active person (not a service account, not the actor) of the actor's workspace whom
+ * the actor can see. `visibleToActor` is the caller's `canSeeMember` answer, so a guest reaches only the people who
+ * share a team with them.
+ */
+export function canSendHandoff(
+  actor: Actor,
+  recipient: {
+    id: string;
+    workspaceId: string;
+    kind: 'person' | 'service';
+    deactivated: boolean;
+    visibleToActor: boolean;
+  },
+): boolean {
+  return (
+    recipient.workspaceId === actor.workspaceId &&
+    recipient.kind === 'person' &&
+    !recipient.deactivated &&
+    recipient.id !== actor.memberId &&
+    recipient.visibleToActor
+  );
+}
+
+/** A recipient's status is their own: only that person, a recipient of this handoff, and only while they can read it. */
+export function canSetHandoffStatus(
+  actor: Actor,
+  handoff: HandoffAccess,
+  recipientId: string,
+): boolean {
+  return (
+    actor.memberId === recipientId &&
+    handoff.recipientIds.includes(recipientId) &&
+    canReadHandoff(actor, handoff)
+  );
+}
+
+/**
+ * Cancel, close for a recipient, nudge or undo a send: the sender alone. A state rule (a nudge needs a released
+ * handoff, an undo an unreleased one) is the service's, not this function's.
+ */
+export function canManageHandoff(actor: Actor, handoff: HandoffAccess): boolean {
+  return actor.workspaceId === handoff.workspaceId && actor.memberId === handoff.senderId;
+}
+
+/** Team load, the full team list and the period report: every member who is not a guest. */
+export function canSeeTeamLoad(actor: Actor): boolean {
+  return actor.role !== 'guest';
 }
