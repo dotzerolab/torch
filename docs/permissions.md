@@ -202,7 +202,8 @@ team, and it is **private to the person who sent it and the people it was sent t
   who is not the sender or a recipient sees nothing of it, not the text, not the title, not that it exists. They get
   `404 not_found`, like anybody else who is not a party.
 - **Who may be a recipient:** an active person of the workspace whom the sender can see. A guest can therefore send
-  only to the people who share a team with them. A service account is never a sender or a recipient, and a service
+  only to the people who share a team with them, and receives only from people who share a team with them; a recipient who
+  is a guest also sees only the co-recipients they share a team with. A service account is never a sender or a recipient, and a service
   token reaches no handoff route at all.
 - **Who changes it:** a recipient sets only their own status (new, downloaded, working, done) and may reopen it. The
   sender alone nudges (at most once an hour per recipient), cancels, closes it for a recipient and takes a send back

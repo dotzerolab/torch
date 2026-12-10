@@ -11,8 +11,9 @@ import {
   issue,
   member,
   team,
+  teamMember,
 } from '@torch/shared/db/schema';
-import { type Actor, canSeeTeam } from '@torch/shared/permissions';
+import { type Actor, canReadHandoff, canSeeMember, canSeeTeam } from '@torch/shared/permissions';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
 
@@ -141,6 +142,73 @@ export async function loadHandoffDtos(
     : [];
   const issueById = new Map(issues.map((i) => [i.id, i]));
 
+  // A guest sees only the co-recipients they can see (shared team), the sender and themselves; the rest are left out
+  // with no count. Judged now, from the stored team memberships.
+  const teamsOf = new Map<string, Set<string>>();
+  if (viewer.role === 'guest') {
+    const coIds = [...new Set(recipientRows.map((r) => r.recipient.memberId))];
+    const teams = coIds.length
+      ? await db
+          .select({ memberId: teamMember.memberId, teamId: teamMember.teamId })
+          .from(teamMember)
+          .where(
+            and(
+              eq(teamMember.workspaceId, viewer.workspaceId),
+              inArray(teamMember.memberId, coIds),
+            ),
+          )
+      : [];
+    for (const row of teams) {
+      const set = teamsOf.get(row.memberId) ?? new Set<string>();
+      set.add(row.teamId);
+      teamsOf.set(row.memberId, set);
+    }
+  }
+  const seesRecipient = (memberId: string, senderId: string) =>
+    viewer.role !== 'guest' ||
+    memberId === viewer.memberId ||
+    memberId === senderId ||
+    canSeeMember(viewer, {
+      id: memberId,
+      workspaceId: viewer.workspaceId,
+      teamIds: teamsOf.get(memberId) ?? new Set(),
+    });
+
+  // The link to the handoff this one answers is kept only when the viewer is a party to that one too.
+  const parentIds = [...new Set(rows.flatMap((row) => (row.replyToId ? [row.replyToId] : [])))];
+  const parents = parentIds.length
+    ? await db
+        .select()
+        .from(handoff)
+        .where(and(eq(handoff.workspaceId, viewer.workspaceId), inArray(handoff.id, parentIds)))
+    : [];
+  const parentRecipients = parentIds.length
+    ? await db
+        .select({ handoffId: handoffRecipient.handoffId, memberId: handoffRecipient.memberId })
+        .from(handoffRecipient)
+        .where(
+          and(
+            eq(handoffRecipient.workspaceId, viewer.workspaceId),
+            inArray(handoffRecipient.handoffId, parentIds),
+          ),
+        )
+    : [];
+  const readableParents = new Set(
+    parents
+      .filter((parent) =>
+        canReadHandoff(viewer, {
+          workspaceId: parent.workspaceId,
+          senderId: parent.senderId,
+          recipientIds: parentRecipients
+            .filter((r) => r.handoffId === parent.id)
+            .map((r) => r.memberId),
+          released: parent.releasedAt !== null,
+          canceled: parent.canceledAt !== null,
+        }),
+      )
+      .map((parent) => parent.id),
+  );
+
   const toDto = (row: HandoffRow): HandoffDto => {
     const sender = senderById.get(row.senderId);
     if (!sender) throw new Error('a handoff without its sender');
@@ -161,7 +229,7 @@ export async function loadHandoffDtos(
       message: row.message,
       project: row.project,
       sender,
-      replyToId: row.replyToId,
+      replyToId: row.replyToId && readableParents.has(row.replyToId) ? row.replyToId : null,
       issue:
         linked && visible
           ? { id: linked.id, identifier: `${linked.teamKey}-${linked.number}`, title: linked.title }
@@ -171,7 +239,10 @@ export async function loadHandoffDtos(
       releasedAt: iso(row.releasedAt),
       canceledAt: iso(row.canceledAt),
       recipients: recipientRows
-        .filter((r) => r.recipient.handoffId === row.id)
+        .filter(
+          (r) =>
+            r.recipient.handoffId === row.id && seesRecipient(r.recipient.memberId, row.senderId),
+        )
         .map((r) =>
           recipientDto(
             r.recipient,

@@ -1,7 +1,7 @@
 import { handoff, handoffCounter, handoffRecipient, member } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { createWorkspaceFixture } from '../test/fixtures.ts';
+import { addMember, createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, freshTeam, makeIssue } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { sendHandoff, undoSend } from './send.ts';
@@ -161,6 +161,35 @@ describe.skipIf(!databaseUrl)('send a handoff', () => {
     expect(hidden).toEqual(missing);
     // A guest does reach a person who shares a team with them.
     got(await ask(w.f.members.member.id));
+  });
+
+  it('a guest who shares no team with the sender cannot receive: 422 invalid_recipient, same as a missing person', async () => {
+    const w = await world();
+    const stranger = await addMember(w.db.orm, w.f.workspaceId, 'guest');
+    for (const who of ['owner', 'admin', 'member'] as const) {
+      const actor = await actorOf(w.db, w.f, who);
+      const ask = (recipientId: string) =>
+        sendHandoff(
+          w.db.orm,
+          actor,
+          { title: 'Closed', body: '', recipientIds: [recipientId] },
+          { idempotencyKey: nextKey(), now: clock(T0) },
+        );
+      const refused = await ask(stranger.id);
+      expect(refused, who).toMatchObject({ ok: false, status: 422, code: 'invalid_recipient' });
+      expect(refused, who).toEqual(await ask('99999999-9999-4999-8999-999999999999'));
+    }
+    const rows = await w.db.orm
+      .select()
+      .from(handoffRecipient)
+      .where(eq(handoffRecipient.memberId, stranger.id));
+    expect(rows).toEqual([]);
+  });
+
+  it('a guest who shares a team with the sender can receive', async () => {
+    const w = await world();
+    const sent = await send(w, 'member', ['guest']);
+    expect(sent.recipients.map((r) => r.member.id)).toEqual([w.f.members.guest.id]);
   });
 
   it('a service account as recipient is 422', async () => {

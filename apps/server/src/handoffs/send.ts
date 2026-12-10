@@ -51,6 +51,7 @@ async function checkRecipients(tx: Orm | Tx, actor: Actor, ids: readonly string[
       id: member.id,
       workspaceId: member.workspaceId,
       kind: member.kind,
+      role: member.role,
       deactivatedAt: member.deactivatedAt,
     })
     .from(member)
@@ -76,6 +77,16 @@ async function checkRecipients(tx: Orm | Tx, actor: Actor, ids: readonly string[
       workspaceId: person.workspaceId,
       kind: person.kind,
       deactivated: person.deactivatedAt !== null,
+      // A guest receives only from people they can see: judged as the recipient looking at the sender.
+      seesActor: canSeeMember(
+        {
+          workspaceId: person.workspaceId,
+          memberId: person.id,
+          role: person.role,
+          teamIds: teamsOf.get(person.id) ?? new Set(),
+        },
+        { id: actor.memberId, workspaceId: actor.workspaceId, teamIds: actor.teamIds },
+      ),
       visibleToActor: canSeeMember(actor, {
         id: person.id,
         workspaceId: person.workspaceId,

@@ -381,8 +381,8 @@ export function canReadHandoff(actor: Actor, handoff: HandoffAccess): boolean {
 
 /**
  * Send a handoff to this person: an active person (not a service account, not the actor) of the actor's workspace whom
- * the actor can see. `visibleToActor` is the caller's `canSeeMember` answer, so a guest reaches only the people who
- * share a team with them.
+ * the actor can see, and who can see the actor. `visibleToActor` and `seesActor` are the caller's `canSeeMember`
+ * answers in each direction, so a guest sends only to people who share a team with them and receives only from them.
  */
 export function canSendHandoff(
   actor: Actor,
@@ -392,6 +392,7 @@ export function canSendHandoff(
     kind: 'person' | 'service';
     deactivated: boolean;
     visibleToActor: boolean;
+    seesActor: boolean;
   },
 ): boolean {
   return (
@@ -399,7 +400,8 @@ export function canSendHandoff(
     recipient.kind === 'person' &&
     !recipient.deactivated &&
     recipient.id !== actor.memberId &&
-    recipient.visibleToActor
+    recipient.visibleToActor &&
+    recipient.seesActor
   );
 }
 

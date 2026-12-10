@@ -143,6 +143,45 @@ describe.skipIf(!databaseUrl)('read handoffs', () => {
     expect(forSender.recipients.every((r) => r.nudgeCount === 2)).toBe(true);
   });
 
+  it('a guest recipient does not see co-recipients outside their teams, and a member sees all', async () => {
+    const w = await world();
+    // The guest shares ENG with owner, admin and member, and no team with the outsider.
+    const sent = await send(w, 'owner', ['guest', 'outsider', 'admin']);
+    await releaseRow(w, sent.id);
+    const names = (dto: { recipients: { member: { id: string } }[] }) =>
+      dto.recipients.map((r) => r.member.id).sort();
+    const guestSees = got(await getHandoff(w.db.orm, await w.who('guest'), sent.id)).value;
+    expect(names(guestSees)).toEqual([w.f.members.guest.id, w.f.members.admin.id].sort());
+    expect(JSON.stringify(guestSees)).not.toContain(w.f.members.outsider.name);
+    expect(JSON.stringify(guestSees)).not.toContain(w.f.members.outsider.handle);
+    expect(guestSees.sender.id).toBe(w.f.members.owner.id);
+    // A member recipient sees every co-recipient; the sender sees all of them too.
+    const memberSees = got(await getHandoff(w.db.orm, await w.who('outsider'), sent.id)).value;
+    expect(names(memberSees)).toHaveLength(3);
+    const senderSees = got(await getHandoff(w.db.orm, await w.who('owner'), sent.id)).value;
+    expect(names(senderSees)).toHaveLength(3);
+    // The inbox and the thread use the same DTO.
+    const inbox = got(await listInbox(w.db.orm, await w.who('guest'), {})).value.handoffs;
+    expect(names(inbox[0] ?? { recipients: [] })).toEqual(names(guestSees));
+    const thread = got(await getThread(w.db.orm, await w.who('guest'), sent.id)).value.handoffs;
+    expect(names(thread[0] ?? { recipients: [] })).toEqual(names(guestSees));
+  });
+
+  it('replyToId is null for a viewer who is not a party to the parent', async () => {
+    const w = await world();
+    const a = await send(w, 'owner', ['member'], { title: 'A', now: at(0) });
+    await releaseRow(w, a.id, at(61));
+    const b = await send(w, 'member', ['admin'], {
+      title: 'B',
+      now: at(100),
+      extra: { replyToId: a.id },
+    });
+    await releaseRow(w, b.id, at(161));
+    // The admin is not party to A: B shows no link to it. The member (party to both) and the sender see it.
+    expect(got(await getHandoff(w.db.orm, await w.who('admin'), b.id)).value.replyToId).toBeNull();
+    expect(got(await getHandoff(w.db.orm, await w.who('member'), b.id)).value.replyToId).toBe(a.id);
+  });
+
   it('take marks downloaded once and never lowers working or done', async () => {
     const w = await world();
     const sent = await send(w, 'owner', ['member']);

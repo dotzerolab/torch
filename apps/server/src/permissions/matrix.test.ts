@@ -403,6 +403,12 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('send to a visible person', 'other workspace'),
     row('send to a person who shares no team', true, true, true, false),
     NOBODY('send to a person who shares no team', 'other workspace'),
+    // A guest receives handoffs only from people they can see: a guest who shares no team with the sender is closed to
+    // every role, the sender's own sight of them notwithstanding.
+    NOBODY('send to a guest who shares no team'),
+    NOBODY('send to a guest who shares no team', 'other workspace'),
+    row('send to a guest who shares a team', true, true, true, true),
+    NOBODY('send to a guest who shares a team', 'other workspace'),
     NOBODY('send to a service account'),
     NOBODY('send to a service account', 'other workspace'),
     NOBODY('send to a deactivated person'),
@@ -523,10 +529,12 @@ function sendTarget(
     deactivated?: boolean;
     id?: string;
     shareTeam?: boolean;
+    recipientRole?: Role;
   } = {},
 ) {
   const workspaceId = relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE;
   const id = over.id ?? OTHER_MEMBER;
+  const shared = over.shareTeam === false ? new Set<string>() : new Set([TEAM]);
   return {
     id,
     workspaceId,
@@ -534,8 +542,13 @@ function sendTarget(
     deactivated: over.deactivated ?? false,
     // Visibility is the caller's `canSeeMember` answer: a guest sees the person only when they share a team.
     visibleToActor: canSeeMember(
-      { ...s.actor, teamIds: new Set(over.shareTeam === false ? [] : [TEAM]) },
+      { ...s.actor, teamIds: shared },
       { id, workspaceId, teamIds: new Set([TEAM]) },
+    ),
+    // And the other way round: a guest recipient must be able to see the sender.
+    seesActor: canSeeMember(
+      { workspaceId, memberId: id, role: over.recipientRole ?? 'member', teamIds: new Set([TEAM]) },
+      { id: s.actor.memberId, workspaceId: s.actor.workspaceId, teamIds: shared },
     ),
   };
 }
@@ -703,6 +716,13 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     'send to a visible person': (s, relation) => canSendHandoff(s.actor, sendTarget(s, relation)),
     'send to a person who shares no team': (s, relation) =>
       canSendHandoff(s.actor, sendTarget(s, relation, { shareTeam: false })),
+    'send to a guest who shares no team': (s, relation) =>
+      canSendHandoff(
+        s.actor,
+        sendTarget(s, relation, { shareTeam: false, recipientRole: 'guest' }),
+      ),
+    'send to a guest who shares a team': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { recipientRole: 'guest' })),
     'send to a service account': (s, relation) =>
       canSendHandoff(s.actor, sendTarget(s, relation, { kind: 'service' })),
     'send to a deactivated person': (s, relation) =>

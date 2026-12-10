@@ -991,11 +991,14 @@ describe('handoffs', () => {
     kind: 'person' as const,
     deactivated: false,
     visibleToActor: true,
+    seesActor: true,
   };
 
   it('sends to an active, visible person of the same workspace', () => {
     expect(canSendHandoff(actor('member', []), person)).toBe(true);
     expect(canSendHandoff(actor('member', []), { ...person, visibleToActor: false })).toBe(false);
+    // A guest recipient who cannot see the sender is closed too (receiving follows the same sight as sending).
+    expect(canSendHandoff(actor('owner', []), { ...person, seesActor: false })).toBe(false);
     expect(canSendHandoff(actor('member', []), { ...person, kind: 'service' })).toBe(false);
     expect(canSendHandoff(actor('member', []), { ...person, deactivated: true })).toBe(false);
     expect(canSendHandoff(actor('member', []), { ...person, id: ME })).toBe(false);
