@@ -12,24 +12,33 @@
 import {
   type Actor,
   canAddSelfToTeam,
+  canAddTeamToProject,
   canAssignTeamToServiceAccount,
   canAttach,
   canBeMentioned,
   canChangeMemberRole,
   canComment,
+  canConfigureTeamSettings,
+  canCreateInitiative,
   canCreateIssue,
+  canCreateProject,
   canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteProjectUpdate,
   canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssue,
+  canEditProject,
+  canEditProjectUpdate,
   canEditView,
   canGrantRole,
   canInvite,
   canListPrivateTeams,
+  canManageCycle,
   canManageHandoff,
+  canManageInitiative,
   canManageInvite,
   canManageLabels,
   canManageMembers,
@@ -38,17 +47,22 @@ import {
   canManageTeams,
   canManageTemplates,
   canManageWorkflow,
+  canPostProjectUpdate,
   canReadDocuments,
   canReadHandoff,
   canRemoveAttachment,
   canSearchIssues,
+  canSeeCycle,
+  canSeeInitiative,
   canSeeMember,
   canSeeMemberEmail,
+  canSeeProject,
   canSeeTeam,
   canSeeTeamLoad,
   canSeeView,
   canSendHandoff,
   canSetHandoffStatus,
+  canTriage,
   canUseTemplates,
   type HandoffAccess,
   OBJECT_TYPES,
@@ -74,7 +88,13 @@ type Relation =
   | 'recipient'
   | 'recipient of an unreleased handoff'
   | 'recipient of a canceled handoff'
-  | 'not a party';
+  | 'not a party'
+  // Relations of a project, which spans teams: the list of its teams decides. The actor is in TEAM only for the
+  // first one.
+  | 'project: team of the actor'
+  | 'project: public team, actor not in it'
+  | 'project: only a private team the actor is not in'
+  | 'project: mixed, one team visible and one hidden';
 type MatrixRow = { action: string; roles: Record<Role, boolean>; relation?: Relation };
 
 const row = (
@@ -438,6 +458,111 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     // Team load and the report show who has what to every non-guest member.
     row('see team load', true, true, true, false),
   ],
+
+  cycle: [
+    // Reading the cycles of a team is seeing the team; renaming or completing one is for everybody but a guest.
+    row('view', true, true, true, true, 'in team'),
+    row('view', true, true, true, false, 'not in team, public'),
+    NOBODY('view', 'not in team, private'),
+    NOBODY('view', 'other workspace'),
+    row('manage', true, true, true, false, 'in team'),
+    row('manage', true, true, true, false, 'not in team, public'),
+    NOBODY('manage', 'not in team, private'),
+    NOBODY('manage', 'other workspace'),
+  ],
+  team_settings: [
+    // Anyone who sees the team reads its settings; only an owner or admin who sees it changes them.
+    row('view', true, true, true, true, 'in team'),
+    row('view', true, true, true, false, 'not in team, public'),
+    NOBODY('view', 'not in team, private'),
+    NOBODY('view', 'other workspace'),
+    row('edit', true, true, false, false, 'in team'),
+    row('edit', true, true, false, false, 'not in team, public'),
+    NOBODY('edit', 'not in team, private'),
+    NOBODY('edit', 'other workspace'),
+  ],
+  project: [
+    // A project is seen through any one of its teams. A guest sees it only through a team they belong to; a private
+    // team the actor is not in never counts, an owner or admin included.
+    row('view', true, true, true, true, 'project: team of the actor'),
+    row('view', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('view', 'project: only a private team the actor is not in'),
+    row('view', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('view', 'other workspace'),
+    // Creating needs every team of the new project to be visible, and not being a guest.
+    row('create', true, true, true, false, 'project: team of the actor'),
+    row('create', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('create', 'project: only a private team the actor is not in'),
+    NOBODY('create', 'project: mixed, one team visible and one hidden'),
+    NOBODY('create', 'other workspace'),
+    // Editing (also archive, members and milestones) needs to see the project and not to be a guest.
+    row('edit', true, true, true, false, 'project: team of the actor'),
+    row('edit', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('edit', 'project: only a private team the actor is not in'),
+    row('edit', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('edit', 'other workspace'),
+    // Adding a team: the actor must see the team being added, as well as edit the project.
+    row('add a visible team', true, true, true, false, 'project: team of the actor'),
+    row('add a visible team', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('add a visible team', 'project: only a private team the actor is not in'),
+    NOBODY('add a visible team', 'other workspace'),
+    NOBODY('add a hidden private team', 'project: team of the actor'),
+    NOBODY('add a hidden private team', 'project: public team, actor not in it'),
+    NOBODY('add a hidden private team', 'other workspace'),
+  ],
+  project_milestone: [
+    // A milestone is seen where its project is seen and edited by whoever may edit the project.
+    row('view', true, true, true, true, 'project: team of the actor'),
+    row('view', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('view', 'project: only a private team the actor is not in'),
+    row('view', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('view', 'other workspace'),
+    row('edit', true, true, true, false, 'project: team of the actor'),
+    row('edit', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('edit', 'project: only a private team the actor is not in'),
+    row('edit', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('edit', 'other workspace'),
+  ],
+  project_update: [
+    row('view', true, true, true, true, 'project: team of the actor'),
+    row('view', true, true, true, false, 'project: public team, actor not in it'),
+    NOBODY('view', 'project: only a private team the actor is not in'),
+    NOBODY('view', 'other workspace'),
+    row('post', true, true, true, false, 'project: team of the actor'),
+    row('post', true, true, true, false, 'project: mixed, one team visible and one hidden'),
+    NOBODY('post', 'project: only a private team the actor is not in'),
+    NOBODY('post', 'other workspace'),
+    // Only the author edits, never a guest; not even an owner edits somebody else's update.
+    row('edit own', true, true, true, false, 'project: team of the actor'),
+    NOBODY('edit own', 'project: only a private team the actor is not in'),
+    NOBODY('edit own', 'other workspace'),
+    NOBODY('edit other', 'project: team of the actor'),
+    NOBODY('edit other', 'project: public team, actor not in it'),
+    NOBODY('edit other', 'other workspace'),
+    // The author deletes their own; an owner or admin who sees the project deletes any.
+    row('delete own', true, true, true, true, 'project: team of the actor'),
+    NOBODY('delete own', 'project: only a private team the actor is not in'),
+    NOBODY('delete own', 'other workspace'),
+    row('delete other', true, true, false, false, 'project: team of the actor'),
+    row('delete other', true, true, false, false, 'project: public team, actor not in it'),
+    NOBODY('delete other', 'project: only a private team the actor is not in'),
+    NOBODY('delete other', 'other workspace'),
+  ],
+  initiative: [
+    // Initiatives belong to the workspace, not to a team: a guest sees none, only an owner or admin creates one, and
+    // an initiative is managed by an owner or admin or by its owner.
+    row('view', true, true, true, false),
+    row('create', true, true, false, false),
+    row('manage', true, true, false, false),
+    row('manage as its owner', true, true, true, false),
+  ],
+  triage: [
+    // Working the triage queue of a team: anybody but a guest who sees the team.
+    row('act', true, true, true, false, 'in team'),
+    row('act', true, true, true, false, 'not in team, public'),
+    NOBODY('act', 'not in team, private'),
+    NOBODY('act', 'other workspace'),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -448,22 +573,45 @@ const TEAM = '10000000-0000-4000-8000-0000000000a1';
 const SELF = '20000000-0000-4000-8000-0000000000a1';
 const OTHER_MEMBER = '20000000-0000-4000-8000-0000000000a2';
 
-type Scenario = { actor: Actor; team: TeamAccess; handoff: HandoffAccess };
+const HIDDEN_TEAM = '10000000-0000-4000-8000-0000000000a2';
+const NEW_TEAM = '10000000-0000-4000-8000-0000000000a3';
 
-/** The actor is a member of TEAM only for `in team` (and, adversarially, for `other workspace`). */
+type Scenario = {
+  actor: Actor;
+  team: TeamAccess;
+  /** The teams of a project, for the project relations; the one team of the scenario otherwise. */
+  teams: TeamAccess[];
+  handoff: HandoffAccess;
+};
+
+/**
+ * The actor is a member of TEAM only for `in team`, `project: team of the actor` and, adversarially, `other
+ * workspace`. The project relations list the teams of a project: TEAM, and for the mixed one a private HIDDEN_TEAM.
+ */
 function scenario(role: Role, relation: Relation | undefined): Scenario {
   const actor: Actor = {
     workspaceId: WORKSPACE,
     memberId: SELF,
     role,
-    teamIds: new Set(relation === 'in team' || relation === 'other workspace' ? [TEAM] : []),
+    teamIds: new Set(
+      relation === 'in team' ||
+        relation === 'other workspace' ||
+        relation === 'project: team of the actor'
+        ? [TEAM]
+        : [],
+    ),
   };
   const team: TeamAccess = {
     id: TEAM,
     workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
-    private: relation === 'not in team, private',
+    private:
+      relation === 'not in team, private' ||
+      relation === 'project: only a private team the actor is not in',
   };
-  return { actor, team, handoff: handoffFor(relation) };
+  const hidden: TeamAccess = { id: HIDDEN_TEAM, workspaceId: team.workspaceId, private: true };
+  const teams =
+    relation === 'project: mixed, one team visible and one hidden' ? [team, hidden] : [team];
+  return { actor, team, teams, handoff: handoffFor(relation) };
 }
 
 const THIRD_MEMBER = '20000000-0000-4000-8000-0000000000a3';
@@ -552,6 +700,13 @@ function sendTarget(
     ),
   };
 }
+
+/** A team being added to a project: public and visible, or private with the actor not in it. */
+const newTeam = (s: Scenario, hidden: boolean): TeamAccess => ({
+  id: NEW_TEAM,
+  workspaceId: s.team.workspaceId,
+  private: hidden,
+});
 
 /** A member the actor is looking at or changing. */
 function targetMember(role: Role, relation: Relation | undefined, over: { id?: string } = {}) {
@@ -735,6 +890,43 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     cancel: (s) => canManageHandoff(s.actor, s.handoff),
     'see team load': (s) => canSeeTeamLoad(s.actor),
   },
+
+  cycle: {
+    view: (s) => canSeeCycle(s.actor, s.team),
+    manage: (s) => canManageCycle(s.actor, s.team),
+  },
+  team_settings: {
+    view: (s) => canSeeTeam(s.actor, s.team),
+    edit: (s) => canConfigureTeamSettings(s.actor, s.team),
+  },
+  project: {
+    view: (s) => canSeeProject(s.actor, s.teams),
+    create: (s) => canCreateProject(s.actor, s.teams),
+    edit: (s) => canEditProject(s.actor, s.teams),
+    'add a visible team': (s) => canAddTeamToProject(s.actor, s.teams, newTeam(s, false)),
+    'add a hidden private team': (s) => canAddTeamToProject(s.actor, s.teams, newTeam(s, true)),
+  },
+  project_milestone: {
+    view: (s) => canSeeProject(s.actor, s.teams),
+    edit: (s) => canEditProject(s.actor, s.teams),
+  },
+  project_update: {
+    view: (s) => canSeeProject(s.actor, s.teams),
+    post: (s) => canPostProjectUpdate(s.actor, s.teams),
+    'edit own': (s) => canEditProjectUpdate(s.actor, s.teams, { authorId: SELF }),
+    'edit other': (s) => canEditProjectUpdate(s.actor, s.teams, { authorId: OTHER_MEMBER }),
+    'delete own': (s) => canDeleteProjectUpdate(s.actor, s.teams, { authorId: SELF }),
+    'delete other': (s) => canDeleteProjectUpdate(s.actor, s.teams, { authorId: OTHER_MEMBER }),
+  },
+  initiative: {
+    view: (s) => canSeeInitiative(s.actor),
+    create: (s) => canCreateInitiative(s.actor),
+    manage: (s) => canManageInitiative(s.actor, { ownerId: OTHER_MEMBER }),
+    'manage as its owner': (s) => canManageInitiative(s.actor, { ownerId: SELF }),
+  },
+  triage: {
+    act: (s) => canTriage(s.actor, s.team),
+  },
 };
 
 /**
@@ -758,6 +950,11 @@ const ROLE_ONLY = new Set([
   'label: manage workspace label',
   'service_account: manage',
   'handoff: see team load',
+  // Initiatives are workspace-wide and the service reads them by workspace: no team or project to be in another one.
+  'initiative: view',
+  'initiative: create',
+  'initiative: manage',
+  'initiative: manage as its owner',
 ]);
 
 const keyOf = (r: MatrixRow) => `${r.action} [${r.relation ?? '-'}]`;

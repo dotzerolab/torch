@@ -34,6 +34,13 @@ export const OBJECT_TYPES = [
   'issue_template',
   'service_account',
   'handoff',
+  'cycle',
+  'team_settings',
+  'project',
+  'project_milestone',
+  'project_update',
+  'initiative',
+  'triage',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -429,4 +436,104 @@ export function canManageHandoff(actor: Actor, handoff: HandoffAccess): boolean 
 /** Team load, the full team list and the period report: every member who is not a guest. */
 export function canSeeTeamLoad(actor: Actor): boolean {
   return actor.role !== 'guest';
+}
+
+// ---- Cycles, projects, initiatives and triage (P4) ----
+
+/**
+ * Read the cycles of a team: whoever can see the team. A project is judged by the list of its teams, so every function
+ * below that takes `teams` is true only through a team the actor can see; a project whose teams are all invisible to
+ * the actor does not exist for them (404), its milestones, updates and documents included.
+ */
+export function canSeeCycle(actor: Actor, team: TeamAccess): boolean {
+  return canSeeTeam(actor, team);
+}
+
+/** Rename a cycle or complete it early: anybody but a guest who can see the team. */
+export function canManageCycle(actor: Actor, team: TeamAccess): boolean {
+  return actor.role !== 'guest' && canSeeTeam(actor, team);
+}
+
+/** Change the cycle, triage and estimate settings of a team: owners and admins who can see the team. */
+export function canConfigureTeamSettings(actor: Actor, team: TeamAccess): boolean {
+  return isOwnerOrAdmin(actor) && canSeeTeam(actor, team);
+}
+
+/** Take issues out of the triage queue of a team (accept, decline, snooze): anybody but a guest who can see the team. */
+export function canTriage(actor: Actor, team: TeamAccess): boolean {
+  return actor.role !== 'guest' && canSeeTeam(actor, team);
+}
+
+/**
+ * Seeing a project: at least one of its teams is visible (spec section 6). A project that spans a private team the actor is
+ * not in, and a public team they are, is seen through the public one. An empty list sees nothing.
+ */
+export function canSeeProject(actor: Actor, teams: readonly TeamAccess[]): boolean {
+  return teams.some((team) => canSeeTeam(actor, team));
+}
+
+/** Create a project: anybody but a guest, for a non-empty list of teams that the actor sees all of. */
+export function canCreateProject(actor: Actor, teams: readonly TeamAccess[]): boolean {
+  return (
+    actor.role !== 'guest' && teams.length > 0 && teams.every((team) => canSeeTeam(actor, team))
+  );
+}
+
+/** Edit a project, its milestones, its members and its archive state: anybody but a guest who sees the project. */
+export function canEditProject(actor: Actor, teams: readonly TeamAccess[]): boolean {
+  return actor.role !== 'guest' && canSeeProject(actor, teams);
+}
+
+/** Add a team to a project: the actor may edit the project and sees the team being added. */
+export function canAddTeamToProject(
+  actor: Actor,
+  projectTeams: readonly TeamAccess[],
+  team: TeamAccess,
+): boolean {
+  return canEditProject(actor, projectTeams) && canSeeTeam(actor, team);
+}
+
+/** Post a status update on a project: whoever may edit it. */
+export function canPostProjectUpdate(actor: Actor, teams: readonly TeamAccess[]): boolean {
+  return canEditProject(actor, teams);
+}
+
+/** Edit a project update: only its author, never as a guest, and only while they still see the project. */
+export function canEditProjectUpdate(
+  actor: Actor,
+  teams: readonly TeamAccess[],
+  update: { authorId: string },
+): boolean {
+  return (
+    actor.role !== 'guest' && canSeeProject(actor, teams) && update.authorId === actor.memberId
+  );
+}
+
+/** Delete a project update: its author, or an owner or admin, for a project the actor sees. */
+export function canDeleteProjectUpdate(
+  actor: Actor,
+  teams: readonly TeamAccess[],
+  update: { authorId: string },
+): boolean {
+  return (
+    canSeeProject(actor, teams) && (update.authorId === actor.memberId || isOwnerOrAdmin(actor))
+  );
+}
+
+/** Initiatives span teams and are not tied to one: everybody but a guest sees them. */
+export function canSeeInitiative(actor: Actor): boolean {
+  return actor.role !== 'guest';
+}
+
+/** Create an initiative: owners and admins. */
+export function canCreateInitiative(actor: Actor): boolean {
+  return isOwnerOrAdmin(actor);
+}
+
+/** Edit, archive and fill an initiative: owners and admins, or its owner (never a guest). */
+export function canManageInitiative(actor: Actor, initiative: { ownerId: string | null }): boolean {
+  return (
+    isOwnerOrAdmin(actor) ||
+    (actor.role !== 'guest' && initiative.ownerId !== null && initiative.ownerId === actor.memberId)
+  );
 }
