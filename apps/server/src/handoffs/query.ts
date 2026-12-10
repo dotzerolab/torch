@@ -9,6 +9,7 @@ import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import { type HandoffDto, loadHandoffDtos } from './dto.ts';
 import { type HandoffResult, refuse } from './errors.ts';
+import { recordHandoffEvent } from './events.ts';
 
 export const DEFAULT_PAGE = 50;
 export const MAX_PAGE = 100;
@@ -226,6 +227,13 @@ export async function takeHandoff(
         .where(
           and(eq(handoffRecipient.handoffId, id), eq(handoffRecipient.memberId, actor.memberId)),
         );
+      await recordHandoffEvent(tx, actor, {
+        type: 'handoff.recipient_status_changed',
+        handoffId: id,
+        recipientId: actor.memberId,
+        from: 'new',
+        to: 'downloaded',
+      });
     }
     const [dto] = await loadHandoffDtos(tx, actor, [id]);
     return dto ? { ok: true as const, value: dto } : refuse('not_found', 404);

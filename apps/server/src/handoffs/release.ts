@@ -1,11 +1,11 @@
 // The release job. A sent handoff is held until `release_at`; this publishes it: it sets `released_at` and nothing else
-// yet (the outbox event, and through it the notifications and the mail, follow from the release in the same
-// transaction). Several processes may run it: a batch locks the rows it takes with `skip locked`, so each handoff is
+// and writes its `handoff.sent` event in the same transaction (the notifications and the mail follow from that event). Several processes may run it: a batch locks the rows it takes with `skip locked`, so each handoff is
 // released once, and a send taken back at the last moment waits on the same row lock and loses to the release.
-import { handoff } from '@torch/shared/db/schema';
+import { handoff, handoffRecipient } from '@torch/shared/db/schema';
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import { databaseErrorInfo } from '../util/pg-error.ts';
+import { recordHandoffEvent } from './events.ts';
 
 const BATCH = 100;
 const RUN_EVERY_MS = 5000;
@@ -24,7 +24,12 @@ export async function releaseDue(
   for (;;) {
     const done = await orm.transaction(async (tx) => {
       const due = await tx
-        .select({ id: handoff.id })
+        .select({
+          id: handoff.id,
+          workspaceId: handoff.workspaceId,
+          senderId: handoff.senderId,
+          number: handoff.number,
+        })
         .from(handoff)
         .where(
           and(
@@ -47,6 +52,30 @@ export async function releaseDue(
             due.map((row) => row.id),
           ),
         );
+      const recipients = await tx
+        .select({ handoffId: handoffRecipient.handoffId, memberId: handoffRecipient.memberId })
+        .from(handoffRecipient)
+        .where(
+          inArray(
+            handoffRecipient.handoffId,
+            due.map((row) => row.id),
+          ),
+        );
+      for (const row of due) {
+        await recordHandoffEvent(
+          tx,
+          { workspaceId: row.workspaceId, memberId: row.senderId, client: 'system' },
+          {
+            type: 'handoff.sent',
+            handoffId: row.id,
+            number: row.number,
+            recipientIds: recipients
+              .filter((r) => r.handoffId === row.id)
+              .map((r) => r.memberId)
+              .sort(),
+          },
+        );
+      }
       return due.length;
     });
     released += done;

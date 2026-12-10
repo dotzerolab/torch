@@ -48,6 +48,7 @@ import { useSharedDatabase } from '../test/shared-database.ts';
 import { createV1Callers } from '../test/v1-callers.ts';
 import { createServiceTokenAuth } from './auth.ts';
 import { V1_ENDPOINTS, V1_UNAUTHENTICATED, type V1CallerKind } from './endpoints.ts';
+import { V1_EVENT_TYPES } from './feed.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -67,6 +68,12 @@ describe('the bearer fence is structural', () => {
 
     expect(v1.length).toBeGreaterThan(0);
     for (const route of v1) expect(route.path.toLowerCase(), route.path).not.toContain('handoff');
+  });
+});
+
+describe('the feed whitelist is structural', () => {
+  it('no integrator event type belongs to a handoff (handoff events carry no team and are never whitelisted)', () => {
+    for (const type of V1_EVENT_TYPES) expect(type.toLowerCase(), type).not.toContain('handoff');
   });
 });
 

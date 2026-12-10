@@ -15,6 +15,7 @@ import {
   invalidRecipient,
   refusal,
 } from './errors.ts';
+import { recordHandoffEvent } from './events.ts';
 import { loadHandoffAccess } from './query.ts';
 
 export type NudgeResult = {
@@ -91,6 +92,12 @@ export async function nudgeHandoff(
           .where(
             and(eq(handoffRecipient.handoffId, handoffId), eq(handoffRecipient.memberId, memberId)),
           );
+        await recordHandoffEvent(tx, actor, {
+          type: 'handoff.nudged',
+          handoffId,
+          recipientId: memberId,
+          nudgeCount: next,
+        });
       }
       return { ok: true as const, value: result };
     });

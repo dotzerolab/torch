@@ -17,6 +17,7 @@ import {
   refusal,
   refuse,
 } from './errors.ts';
+import { recordHandoffEvent } from './events.ts';
 import { loadHandoffAccess } from './query.ts';
 
 type Clock = { now?: () => Date };
@@ -80,6 +81,15 @@ export async function setRecipientStatus(
             ),
           );
       }
+      if (step === 'change') {
+        await recordHandoffEvent(tx, actor, {
+          type: 'handoff.recipient_status_changed',
+          handoffId,
+          recipientId: actor.memberId,
+          from: mine.status,
+          to: status,
+        });
+      }
       const [dto] = await loadHandoffDtos(tx, actor, [handoffId]);
       const own = dto?.recipients.find((r) => r.member.id === actor.memberId);
       if (!own) throw new Error('a recipient row could not be read back');
@@ -111,6 +121,10 @@ export async function cancelHandoff(
         .update(handoff)
         .set({ canceledAt: now })
         .where(and(eq(handoff.workspaceId, actor.workspaceId), eq(handoff.id, handoffId)));
+      // An unreleased handoff never existed for events: its cancel says nothing to anybody.
+      if (found.row.releasedAt !== null) {
+        await recordHandoffEvent(tx, actor, { type: 'handoff.canceled', handoffId });
+      }
     }
     return { ok: true as const, value: { id: handoffId } };
   });
@@ -163,6 +177,13 @@ export async function closeFor(
               ),
             ),
           );
+      }
+      if (open.length > 0) {
+        await recordHandoffEvent(tx, actor, {
+          type: 'handoff.closed_for',
+          handoffId,
+          recipientIds: open.map((row) => row.memberId),
+        });
       }
       return { ok: true as const, value: { closed: open.map((row) => row.memberId) } };
     });
