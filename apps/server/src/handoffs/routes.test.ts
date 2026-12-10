@@ -96,6 +96,7 @@ describe.skipIf(!databaseUrl)('handoff routes over HTTP', () => {
   };
   const safeJson = (text: string) => {
     try {
+      // biome-ignore lint/suspicious/noExplicitAny: a test reads fields of answers whose shape each test asserts
       return JSON.parse(text) as Record<string, any>;
     } catch {
       return {};

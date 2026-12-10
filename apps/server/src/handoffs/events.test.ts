@@ -28,7 +28,7 @@ import { takeHandoff } from './query.ts';
 import { releaseDue } from './release.ts';
 import { sendHandoff, undoSend } from './send.ts';
 import { cancelHandoff, closeFor, setRecipientStatus } from './status.ts';
-import { at, clock, got, nextKey, releaseRow, send, setRow, T0 } from './test-helpers.ts';
+import { at, clock, got, nextKey, releaseRow, send, T0 } from './test-helpers.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
