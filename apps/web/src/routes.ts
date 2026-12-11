@@ -7,11 +7,26 @@ export type Route =
   | { name: 'teamView'; key: string; viewId: string }
   | { name: 'issue'; identifier: string }
   | { name: 'myIssues' }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'cycles'; key: string }
+  | { name: 'cycle'; key: string; number: number }
+  | { name: 'triage'; key: string }
+  | { name: 'projects' }
+  | { name: 'project'; id: string }
+  | { name: 'roadmap' }
+  | { name: 'initiatives' }
+  | { name: 'initiative'; id: string };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A team key, a dash and the number: the key itself may hold dashes. */
 const IDENTIFIER = /^(.+)-\d+$/;
+
+/** The number in `/cycles/3`: a positive whole number, written as digits only. */
+function cycleNumber(part: string): number | null {
+  if (!/^\d+$/.test(part)) return null;
+  const number = Number(part);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
 
 function decode(part: string): string | null {
   try {
@@ -27,10 +42,27 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 0) return { name: 'home' };
   if (first === 'settings') return { name: 'settings' };
   if (first === 'my-issues' && parts.length === 1) return { name: 'myIssues' };
+  if (first === 'roadmap' && parts.length === 1) return { name: 'roadmap' };
+  if (first === 'projects' || first === 'initiatives') {
+    const list = first === 'projects' ? 'projects' : 'initiatives';
+    if (parts.length === 1) return { name: list };
+    if (parts.length === 2 && second !== undefined && GUID.test(second)) {
+      return first === 'projects'
+        ? { name: 'project', id: second.toLowerCase() }
+        : { name: 'initiative', id: second.toLowerCase() };
+    }
+    return { name: 'home' };
+  }
   if (first === 'teams' && second !== undefined) {
     const key = decode(second);
     if (key === null) return { name: 'home' };
     if (parts.length === 2) return { name: 'team', key };
+    if (third === 'cycles' && parts.length === 3) return { name: 'cycles', key };
+    if (third === 'cycles' && parts.length === 4 && fourth !== undefined) {
+      const number = cycleNumber(fourth);
+      return number === null ? { name: 'home' } : { name: 'cycle', key, number };
+    }
+    if (third === 'triage' && parts.length === 3) return { name: 'triage', key };
     if (parts.length === 4 && third === 'views' && fourth !== undefined && GUID.test(fourth)) {
       return { name: 'teamView', key, viewId: fourth.toLowerCase() };
     }
@@ -48,6 +80,9 @@ export function routeTeamKey(route: Route): string | null {
   switch (route.name) {
     case 'team':
     case 'teamView':
+    case 'cycles':
+    case 'cycle':
+    case 'triage':
       return route.key;
     case 'issue':
       return IDENTIFIER.exec(route.identifier)?.[1] ?? null;

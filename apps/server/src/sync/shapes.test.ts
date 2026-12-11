@@ -85,7 +85,19 @@ describe('teamsShape', () => {
       'key',
       'name',
       'private',
+      'cycles_enabled',
+      'triage_enabled',
+      'estimate_scale',
     ]);
+  });
+
+  it('the team shape never carries timezone or cadence: the settings dialog reads them over REST', () => {
+    const { columns } = teamsShape(actor('member', []));
+
+    for (const hidden of ['timezone', 'cycle_weeks', 'cycle_start_weekday', 'cycle_start_minute']) {
+      expect(columns).not.toContain(hidden);
+    }
+    expect(columns?.filter((name) => /timezone|cycle_|cadence/i.test(name))).toEqual([]);
   });
 
   it('never interpolates ids into the SQL text', () => {
@@ -128,7 +140,19 @@ describe('teamScopedShape', () => {
       'started_at',
       'completed_at',
       'canceled_at',
+      'cycle_id',
+      'project_id',
+      'project_milestone_id',
     ]);
+  });
+
+  it('the issue shape carries the three planning columns and still no description', () => {
+    const { columns } = teamScopedShape('issues', TEAM_A);
+
+    expect(columns).toEqual(
+      expect.arrayContaining(['cycle_id', 'project_id', 'project_milestone_id']),
+    );
+    expect(columns).not.toContain('description');
   });
 
   it("the issue shape's columns are exactly the pinned list, with no search column", () => {
@@ -136,7 +160,7 @@ describe('teamScopedShape', () => {
 
     // Search is an expression index over title and description: no stored vector, so nothing for the shape to carry.
     expect(columns?.filter((name) => /search|vector|tsv/i.test(name))).toEqual([]);
-    expect(columns).toHaveLength(19);
+    expect(columns).toHaveLength(22);
   });
 
   it('workflow states: one shape per team with the state columns', () => {
@@ -254,6 +278,7 @@ describe('teamDataShape', () => {
       ['issue_labels', 'issue_label'],
       ['issue_subscribers', 'issue_subscriber'],
       ['issue_links', 'issue_link'],
+      ['cycles', 'cycle'],
     ] as const) {
       const shape = teamDataShape(kind, TEAM_A);
 
@@ -299,6 +324,27 @@ describe('teamDataShape', () => {
       'created_by',
       'created_at',
     ]);
+  });
+
+  it('cycles: one shape per team, the window and the lifecycle stamps, never the zone it was computed in', () => {
+    const shape = teamDataShape('cycles', TEAM_A);
+
+    expect(shape.table).toBe('cycle');
+    expect(shape.where).toBe('team_id = $1');
+    expect(shape.params).toEqual([TEAM_A]);
+    expectParameterised(shape);
+    expect(shape.columns).toEqual([
+      'id',
+      'workspace_id',
+      'team_id',
+      'number',
+      'name',
+      'starts_at',
+      'ends_at',
+      'started_at',
+      'completed_at',
+    ]);
+    expect(shape.columns).not.toContain('timezone');
   });
 
   it('relations: rows that start or end in the team, ids only, never a title or a number', () => {

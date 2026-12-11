@@ -15,7 +15,18 @@ export type ShapeDefinition = {
 /** An IN list must not be empty; no row has this id, so "no teams" matches nothing. */
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
-const TEAM_COLUMNS = ['id', 'workspace_id', 'key', 'name', 'private'];
+// The planning switches ride the live team shape so the sidebar can show or hide Cycles and Triage; the timezone and
+// the cadence stay out of it (the settings dialog reads them over REST).
+const TEAM_COLUMNS = [
+  'id',
+  'workspace_id',
+  'key',
+  'name',
+  'private',
+  'cycles_enabled',
+  'triage_enabled',
+  'estimate_scale',
+];
 // Never `description` (ADR 0001 section 4): large text syncs per opened object, not in the list shape.
 const ISSUE_COLUMNS = [
   'id',
@@ -37,6 +48,9 @@ const ISSUE_COLUMNS = [
   'started_at',
   'completed_at',
   'canceled_at',
+  'cycle_id',
+  'project_id',
+  'project_milestone_id',
 ];
 /**
  * The synced member profile: an allowlist, so a column added to `member` later stays private until someone adds
@@ -206,6 +220,22 @@ const TEAM_DATA_SHAPES = {
       'type',
       'created_by',
       'created_at',
+    ],
+  },
+  // The cycles of one team, a snapshot shape on the device. Never `timezone` (the zone the window was computed in).
+  cycles: {
+    table: 'cycle',
+    where: 'team_id = $1',
+    columns: [
+      'id',
+      'workspace_id',
+      'team_id',
+      'number',
+      'name',
+      'starts_at',
+      'ends_at',
+      'started_at',
+      'completed_at',
     ],
   },
 } as const;

@@ -632,7 +632,18 @@ describe('the # menu', () => {
 });
 
 describe('Preview', () => {
-  const teams = [{ id: 't1', workspace_id: 'w1', key: 'ENG', name: 'Engineering', private: false }];
+  const teams = [
+    {
+      id: 't1',
+      workspace_id: 'w1',
+      key: 'ENG',
+      name: 'Engineering',
+      private: false,
+      cycles_enabled: false,
+      triage_enabled: false,
+      estimate_scale: 'fibonacci' as const,
+    },
+  ];
   const shell = {
     workspace: { id: 'w1', name: 'Demo', slug: 'demo', memberId: 'me', role: 'member' as const },
     teams,

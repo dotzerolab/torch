@@ -18,6 +18,7 @@ type TeamKind =
   | 'issueRelations'
   | 'issueLinks'
   | 'issueSubscribers'
+  | 'cycles'
   | 'documents';
 /** Shapes of one opened issue (its description, its history, its comments, its files): a team's, keyed by the issue too. */
 type IssueKind = 'issueDetail' | 'issueActivity' | 'issueComments' | 'issueAttachments';
@@ -78,6 +79,7 @@ export const TEAM_KINDS: readonly (TeamKind | IssueKind | DocumentKind)[] = [
   'issueRelations',
   'issueLinks',
   'issueSubscribers',
+  'cycles',
   'issueDetail',
   'issueActivity',
   'issueComments',
@@ -89,8 +91,8 @@ export const TEAM_KINDS: readonly (TeamKind | IssueKind | DocumentKind)[] = [
 /**
  * Snapshot shapes: read to `up-to-date` and then closed, so they hold no connection and are not counted against
  * `MAX_LIVE_SHAPES`. They are refreshed (`refresh`) when a screen needs them current. Kinds that read small tables or
- * one object (labels, relations, links, subscribers, workflow states, an issue's description, history, comments and
- * files, a document's body) belong here;
+ * one object (labels, relations, links, subscribers, workflow states, cycles, an issue's description, history, comments
+ * and files, a document's body) belong here;
  * a new snapshot kind is an entry in this list and a factory in `collections.ts`.
  */
 export const SNAPSHOT_KINDS: readonly ShapeKind[] = [
@@ -100,6 +102,7 @@ export const SNAPSHOT_KINDS: readonly ShapeKind[] = [
   'issueRelations',
   'issueLinks',
   'issueSubscribers',
+  'cycles',
   'workspaceLabels',
   'issueDetail',
   'issueActivity',

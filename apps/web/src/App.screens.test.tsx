@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RouteScreen } from './App.tsx';
+import { LocaleProvider } from './design/locale.tsx';
+
+// The issue screens read the shell and the network; here they only need to be told apart.
+vi.mock('./issues/IssuesScreen.tsx', () => ({ IssuesScreen: () => <p>issues screen</p> }));
+vi.mock('./settings/SettingsScreen.tsx', () => ({ SettingsScreen: () => <p>settings screen</p> }));
+
+const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function at(path: string, locale: 'en' | 'it' = 'en') {
+  window.history.replaceState({}, '', path);
+  return render(
+    <LocaleProvider locale={locale}>
+      <RouteScreen locale={locale} />
+    </LocaleProvider>,
+  );
+}
+
+afterEach(() => window.history.replaceState({}, '', '/'));
+
+describe('RouteScreen', () => {
+  it.each([
+    ['/teams/ENG/cycles', 'Cycles'],
+    ['/teams/ENG/cycles/3', 'Cycles'],
+    ['/teams/ENG/triage', 'Triage'],
+    ['/projects', 'Projects'],
+    [`/projects/${GUID}`, 'Projects'],
+    ['/roadmap', 'Roadmap'],
+    ['/initiatives', 'Initiatives'],
+    [`/initiatives/${GUID}`, 'Initiatives'],
+  ])('%s opens its screen, a placeholder until the screen itself lands', async (path, title) => {
+    at(path);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+  });
+
+  it('names the placeholder in the language of the page', async () => {
+    at('/roadmap', 'it');
+
+    expect(await screen.findByText('Roadmap')).toBeInTheDocument();
+    expect(await screen.findByText('In arrivo.')).toBeInTheDocument();
+  });
+
+  it('keeps the settings and issue routes where they were', async () => {
+    at('/settings/profile');
+    expect(await screen.findByText('settings screen')).toBeInTheDocument();
+  });
+
+  it('shows the issue screens for a team, an issue, My issues and an address it does not know', () => {
+    for (const path of ['/teams/ENG', '/issues/ENG-1', '/my-issues', '/nope']) {
+      const { unmount } = at(path);
+      expect(screen.getByText('issues screen'), path).toBeInTheDocument();
+      unmount();
+    }
+  });
+});

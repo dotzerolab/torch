@@ -257,3 +257,62 @@ describe('the search button', () => {
     expect(await screen.findByRole('combobox')).toBeInTheDocument();
   });
 });
+
+describe('AppShell planning screens', () => {
+  it('g p goes to the projects and g r to the roadmap, and the help lists both', async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.keyboard('gp');
+    expect(window.location.pathname).toBe('/projects');
+    await user.keyboard('gr');
+    expect(window.location.pathname).toBe('/roadmap');
+
+    await user.keyboard('?');
+    expect(await screen.findByText('Go to projects')).toBeInTheDocument();
+    expect(screen.getByText('Go to roadmap')).toBeInTheDocument();
+  });
+
+  it('a workspace-wide planning screen names itself in the header and marks no team', () => {
+    window.history.replaceState({}, '', '/projects');
+    renderShell();
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Projects');
+    expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /Engineering/ })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByTestId('create-issue')).not.toBeInTheDocument();
+  });
+
+  it('a project, the roadmap and the initiatives name themselves too', () => {
+    for (const [path, title] of [
+      ['/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Projects'],
+      ['/roadmap', 'Roadmap'],
+      ['/initiatives', 'Initiatives'],
+    ] as const) {
+      window.history.replaceState({}, '', path);
+      const { unmount } = renderShell();
+      expect(screen.getByRole('heading', { level: 1 }), path).toHaveTextContent(title);
+      unmount();
+    }
+  });
+
+  it('the cycles and the triage queue of a team make it the shell team', () => {
+    for (const path of ['/teams/OPS/cycles', '/teams/OPS/cycles/2', '/teams/OPS/triage']) {
+      window.history.replaceState({}, '', path);
+      const { unmount } = renderShell();
+      expect(screen.getByRole('heading', { level: 1 }), path).toHaveTextContent('Operations');
+      expect(screen.getByRole('link', { name: /Operations/ }), path).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      unmount();
+    }
+  });
+
+  it('does not leave the planning address for the first team', () => {
+    window.history.replaceState({}, '', '/roadmap');
+    renderShell();
+
+    expect(window.location.pathname).toBe('/roadmap');
+  });
+});

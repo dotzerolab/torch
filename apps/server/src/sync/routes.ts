@@ -347,6 +347,7 @@ export function createSyncRoutes(deps: SyncRouteDeps): Hono {
   teamDataRoute('issue-subscribers', 'issue_subscribers');
   teamDataRoute('issue-links', 'issue_links');
   teamDataRoute('issue-relations', 'issue_relations');
+  teamDataRoute('cycles', 'cycles');
 
   // Labels of no team: every member of the workspace reads them, a guest included.
   routes.get('/w/:workspaceId/workspace-labels', async (c) => {

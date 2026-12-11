@@ -66,6 +66,9 @@ function row(n: number, extra: Partial<SyncedIssue> = {}, pending = false): Issu
     started_at: null,
     completed_at: null,
     canceled_at: null,
+    cycle_id: null,
+    project_id: null,
+    project_milestone_id: null,
     ...extra,
   };
   return { id: issue.id, issue, identifier: pending ? '' : `ENG-${n}`, labelIds: [], pending };

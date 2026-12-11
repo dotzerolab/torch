@@ -12,6 +12,7 @@ vi.mock('../api.ts', async (importOriginal) => ({
 
 import {
   BACKOFF_OPTIONS,
+  createCyclesCollection,
   createDocumentContentCollection,
   createDocumentsCollection,
   createIssueActivityCollection,
@@ -31,7 +32,9 @@ import {
   handleShapeError,
   observeSync,
   STALE_RESUME_TEXT,
+  type SyncedCycle,
   type SyncedIssue,
+  type SyncedTeam,
   sendIssueMutations,
 } from './collections.ts';
 import { bindTestSession, resetIdentityForTests } from './identity.ts';
@@ -434,6 +437,29 @@ const open = async <T extends Preloadable>(collection: T): Promise<T> => {
   return collection;
 };
 
+/** An issue as the shape delivers it. */
+const ISSUE_ROW = {
+  id: ISSUE,
+  workspace_id: WS,
+  team_id: TEAM,
+  number: 7,
+  title: 'Seven',
+  state_id: 's1',
+  priority: 2,
+  assignee_id: null,
+  creator_id: 'm1',
+  created_at: '2026-11-25T10:00:00Z',
+  updated_at: '2026-11-25T10:00:00Z',
+  archived_at: null,
+  estimate: 3,
+  due_date: '2026-12-01',
+  parent_id: null,
+  sort_order: 1.5,
+  started_at: null,
+  completed_at: null,
+  canceled_at: null,
+};
+
 describe('snapshot shapes', () => {
   beforeEach(() => bindTestSession(WS));
   afterEach(async () => {
@@ -690,6 +716,9 @@ describe('snapshot shapes', () => {
         started_at: '2026-11-25T11:00:00Z',
         completed_at: null,
         canceled_at: null,
+        cycle_id: null,
+        project_id: null,
+        project_milestone_id: null,
       },
     ]);
     const issues = await open(createIssuesCollection(WS, TEAM, 'issues-t1', shapeContext()));
@@ -701,6 +730,68 @@ describe('snapshot shapes', () => {
     expect(row?.started_at).toBe('2026-11-25T11:00:00Z');
     expect(row?.completed_at).toBeNull();
     expect(row?.canceled_at).toBeNull();
+  });
+
+  it('an issue row from the shape carries cycleId, projectId, projectMilestoneId', async () => {
+    serve([
+      {
+        ...ISSUE_ROW,
+        cycle_id: 'cy1',
+        project_id: 'p1',
+        project_milestone_id: 'pm1',
+      },
+    ]);
+    const issues = await open(createIssuesCollection(WS, TEAM, 'issues-plan', shapeContext()));
+    const row: SyncedIssue | undefined = issues.get(ISSUE);
+    expect(row?.cycle_id).toBe('cy1');
+    expect(row?.project_id).toBe('p1');
+    expect(row?.project_milestone_id).toBe('pm1');
+  });
+
+  it('a team row from the shape carries the planning switches and the estimate scale', async () => {
+    serve([
+      {
+        id: TEAM,
+        workspace_id: WS,
+        key: 'ENG',
+        name: 'Engineering',
+        private: false,
+        cycles_enabled: true,
+        triage_enabled: false,
+        estimate_scale: 'fibonacci',
+      },
+    ]);
+    const teams = await open(createTeamsCollection(WS, 'teams-plan', shapeContext()));
+    const row: SyncedTeam | undefined = teams.get(TEAM);
+    expect(row?.cycles_enabled).toBe(true);
+    expect(row?.triage_enabled).toBe(false);
+    expect(row?.estimate_scale).toBe('fibonacci');
+  });
+
+  it('cycles: a snapshot of one team, keyed by id, read from the cycles route', async () => {
+    const urls = serve([
+      {
+        id: 'cy1',
+        workspace_id: WS,
+        team_id: TEAM,
+        number: 3,
+        name: null,
+        starts_at: '2026-12-07T00:00:00Z',
+        ends_at: '2026-12-21T00:00:00Z',
+        started_at: '2026-12-07T00:00:05Z',
+        completed_at: null,
+      },
+    ]);
+    const cycles = await open(createCyclesCollection(WS, TEAM, 'cycles-t1', shapeContext()));
+    // A snapshot ends at `up-to-date`: no request waits for changes.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain(`/api/sync/w/${WS}/teams/${TEAM}/cycles`);
+    expect(urls.some((url) => url.includes('live=true'))).toBe(false);
+    const row: SyncedCycle | undefined = cycles.get('cy1');
+    expect(row?.number).toBe(3);
+    expect(row?.ends_at).toBe('2026-12-21T00:00:00Z');
+    expect(row?.completed_at).toBeNull();
   });
 });
 

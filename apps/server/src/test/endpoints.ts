@@ -1399,6 +1399,7 @@ export const ENDPOINTS: EndpointCase[] = [
         ['issue subscribers', 'issue-subscribers'],
         ['issue links', 'issue-links'],
         ['issue relations', 'issue-relations'],
+        ['cycles', 'cycles'],
       ] as const
     ).map(
       ([title, route]): EndpointCase => ({

@@ -1,19 +1,20 @@
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakePlatform } from '../test/device-platform.ts';
 import { bindSession, bindTestSession, deviceScope, resetIdentityForTests } from './identity.ts';
 import { outboxDatabaseName } from './outbox.ts';
 import {
   ANY_TEAM,
   beginDeviceCopy,
+  closeWorkspaceStore,
   deleteMyIssuesRows,
   deleteTeamRows,
   deleteTeamsExcept,
   endDeviceCopy,
+  hasDeviceCopy,
   LOCAL_SCHEMA_VERSION,
   openWorkspaceStore,
   queueDeviceCopy,
   resetStoresForTests,
-  type StoragePlatform,
   startDeviceSession,
   storedGeneration,
   storeName,
@@ -50,6 +51,7 @@ function idOf(kind: (typeof TEAM_KINDS)[number], workspaceId: string, teamId: st
     issueRelations: remember,
     issueLinks: remember,
     issueSubscribers: remember,
+    cycles: remember,
     issueDetail: remember,
     issueActivity: remember,
     issueComments: remember,
@@ -59,51 +61,6 @@ function idOf(kind: (typeof TEAM_KINDS)[number], workspaceId: string, teamId: st
   });
   registry.get({ kind, workspaceId, teamId, issueId: ISSUE_1 } as ShapeKey);
   return id;
-}
-
-/** An in-memory OPFS root, IndexedDB name list and SQLite engine (one real database per file name). */
-function fakePlatform() {
-  const files = new Set<string>();
-  const indexedDbs = new Set<string>();
-  const databases = new Map<string, DatabaseSync>();
-  let pending: string[] = [];
-  const stuck = new Set<string>();
-  const platform: StoragePlatform = {
-    pendingWipes: {
-      read: () => pending,
-      write: (prefixes) => {
-        pending = prefixes;
-      },
-    },
-    root: async () => ({
-      async *keys() {
-        yield* [...files];
-      },
-      removeEntry: async (name) => {
-        // A file another tab still holds cannot be removed.
-        if (stuck.has(name)) throw new Error('in use');
-        files.delete(name);
-        databases.get(name)?.close();
-        databases.delete(name);
-      },
-    }),
-    indexedDbNames: async () => [...indexedDbs],
-    deleteIndexedDb: async (name) => {
-      indexedDbs.delete(name);
-    },
-    openDatabase: async (name) => {
-      files.add(name);
-      files.add(`${name}-journal`);
-      const sqlite = databases.get(name) ?? new DatabaseSync(':memory:');
-      databases.set(name, sqlite);
-      return {
-        execute: async <TRow>(sql: string, params: ReadonlyArray<unknown> = []) =>
-          sqlite.prepare(sql).all(...(params as never[])) as unknown as ReadonlyArray<TRow>,
-        close: () => {},
-      };
-    },
-  };
-  return { platform, files, indexedDbs, databases, stuck, pending: () => pending };
 }
 
 beforeEach(() => {
@@ -158,13 +115,15 @@ describe('persistence', () => {
     files.add(`${scope}-v3-journal`);
     files.add(`${scope}-v4`);
     files.add(`${scope}-v4-journal`);
-    // A store of the layout the page writes now (a second tab opened it earlier) stays.
     files.add(`${scope}-v5`);
+    files.add(`${scope}-v5-journal`);
+    // A store of the layout the page writes now (a second tab opened it earlier) stays.
+    files.add(`${scope}-v6`);
 
     const store = await openWorkspaceStore(WS_A, platform);
 
-    expect(LOCAL_SCHEMA_VERSION).toBe(5);
-    expect(store.name).toBe(`${scope}-v5`);
+    expect(LOCAL_SCHEMA_VERSION).toBe(6);
+    expect(store.name).toBe(`${scope}-v6`);
     for (const old of [
       'v1',
       'v1-journal',
@@ -174,10 +133,44 @@ describe('persistence', () => {
       'v3-journal',
       'v4',
       'v4-journal',
+      'v5',
+      'v5-journal',
     ]) {
       expect(files.has(`${scope}-${old}`)).toBe(false);
     }
+    expect(files.has(`${scope}-v6`)).toBe(true);
+  });
+
+  it('a device copy of version 5 is reset once, and what is stored after that stays', async () => {
+    const { platform, files } = fakePlatform();
+    const scope = deviceScope(WS_A);
+    // The device copy of the version before the planning columns, with a collection on it.
+    const old = await openWorkspaceStore(WS_A, platform, 5);
+    await old.database.execute('CREATE TABLE collection_registry (collection_id TEXT)');
+    await old.database.execute("INSERT INTO collection_registry VALUES ('issues-old')");
+    await closeWorkspaceStore(WS_A);
     expect(files.has(`${scope}-v5`)).toBe(true);
+    resetStoresForTests();
+
+    // The page of the new version opens it: the old copy is gone, the new one is empty, so every shape reads cold and the
+    // signed-in rows come back from the server.
+    const fresh = await openWorkspaceStore(WS_A, platform);
+    expect(fresh.name).toBe(`${scope}-v6`);
+    expect(files.has(`${scope}-v5`)).toBe(false);
+    expect(files.has(`${scope}-v5-journal`)).toBe(false);
+    expect(hasDeviceCopy(WS_A, 'issues-old')).toBe(false);
+    expect(await fresh.database.execute('SELECT name FROM sqlite_master')).toEqual([]);
+
+    // What the new version writes is kept by the visits after it: the reset happens once.
+    await fresh.database.execute('CREATE TABLE collection_registry (collection_id TEXT)');
+    await fresh.database.execute("INSERT INTO collection_registry VALUES ('issues-new')");
+    await closeWorkspaceStore(WS_A);
+    resetStoresForTests();
+    const again = await openWorkspaceStore(WS_A, platform);
+    expect(await again.database.execute('SELECT collection_id FROM collection_registry')).toEqual([
+      { collection_id: 'issues-new' },
+    ]);
+    expect(hasDeviceCopy(WS_A, 'issues-new')).toBe(true);
   });
 
   it('does not take a version that merely starts with the current one for the current store', async () => {
