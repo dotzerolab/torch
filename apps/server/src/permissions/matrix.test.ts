@@ -50,12 +50,14 @@ import {
   canPostProjectUpdate,
   canReadDocuments,
   canReadHandoff,
+  canReadNotification,
   canRemoveAttachment,
   canSearchIssues,
   canSeeCycle,
   canSeeInitiative,
   canSeeMember,
   canSeeMemberEmail,
+  canSeeNotificationSubject,
   canSeeProject,
   canSeeTeam,
   canSeeTeamLoad,
@@ -66,6 +68,7 @@ import {
   canUploadHandoffFile,
   canUseTemplates,
   type HandoffAccess,
+  type NotificationAccess,
   OBJECT_TYPES,
   type ObjectType,
   type Role,
@@ -478,6 +481,27 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('upload a file as a deactivated person'),
   ],
 
+  notification: [
+    // A notification belongs to its recipient alone. No role grants a read: an owner or an admin who is not the recipient
+    // reads, marks and archives nothing, and a guest has notifications like anyone else.
+    row('read', true, true, true, true, 'recipient'),
+    NOBODY('read', 'not a party'),
+    NOBODY('read', 'other workspace'),
+    row('mark read', true, true, true, true, 'recipient'),
+    NOBODY('mark read', 'not a party'),
+    NOBODY('mark read', 'other workspace'),
+    row('archive', true, true, true, true, 'recipient'),
+    NOBODY('archive', 'not a party'),
+    NOBODY('archive', 'other workspace'),
+    // What a notification is about is shown only to someone who can see the issue's team, whatever its recipient.
+    row('see the subject', true, true, true, true, 'in team'),
+    row('see the subject', true, true, true, false, 'not in team, public'),
+    NOBODY('see the subject', 'not in team, private'),
+    NOBODY('see the subject', 'other workspace'),
+    // A subject with no team (a handoff, a mention in nothing) hides nothing.
+    row('see a subject without a team', true, true, true, true),
+  ],
+
   cycle: [
     // Reading the cycles of a team is seeing the team; renaming or completing one is for everybody but a guest.
     row('view', true, true, true, true, 'in team'),
@@ -604,6 +628,7 @@ type Scenario = {
   /** The teams of a project, for the project relations; the one team of the scenario otherwise. */
   teams: TeamAccess[];
   handoff: HandoffAccess;
+  notification: NotificationAccess;
 };
 
 /**
@@ -633,7 +658,13 @@ function scenario(role: Role, relation: Relation | undefined): Scenario {
   const hidden: TeamAccess = { id: HIDDEN_TEAM, workspaceId: team.workspaceId, private: true };
   const teams =
     relation === 'project: mixed, one team visible and one hidden' ? [team, hidden] : [team];
-  return { actor, team, teams, handoff: handoffFor(relation) };
+  return {
+    actor,
+    team,
+    teams,
+    handoff: handoffFor(relation),
+    notification: notificationFor(relation),
+  };
 }
 
 const THIRD_MEMBER = '20000000-0000-4000-8000-0000000000a3';
@@ -687,6 +718,18 @@ function handoffFor(relation: Relation | undefined): HandoffAccess {
         recipientIds: [THIRD_MEMBER],
         ...open,
       };
+  }
+}
+
+/** The notification the actor (SELF) stands in `relation` to: theirs, someone else's, or (adversarially) another workspace's. */
+function notificationFor(relation: Relation | undefined): NotificationAccess {
+  switch (relation) {
+    case 'recipient':
+      return { workspaceId: WORKSPACE, recipientId: SELF };
+    case 'other workspace':
+      return { workspaceId: OTHER_WORKSPACE, recipientId: SELF };
+    default:
+      return { workspaceId: WORKSPACE, recipientId: OTHER_MEMBER };
   }
 }
 
@@ -918,6 +961,13 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     'upload a file as a deactivated person': (s) =>
       canUploadHandoffFile(s.actor, { kind: 'person', deactivated: true }),
   },
+  notification: {
+    read: (s) => canReadNotification(s.actor, s.notification),
+    'mark read': (s) => canReadNotification(s.actor, s.notification),
+    archive: (s) => canReadNotification(s.actor, s.notification),
+    'see the subject': (s) => canSeeNotificationSubject(s.actor, s.team),
+    'see a subject without a team': (s) => canSeeNotificationSubject(s.actor, null),
+  },
 
   cycle: {
     view: (s) => canSeeCycle(s.actor, s.team),
@@ -981,6 +1031,7 @@ const ROLE_ONLY = new Set([
   'handoff: upload a file',
   'handoff: upload a file as a service account',
   'handoff: upload a file as a deactivated person',
+  'notification: see a subject without a team',
   // Initiatives are workspace-wide and the service reads them by workspace: no team or project to be in another one.
   'initiative: view',
   'initiative: create',

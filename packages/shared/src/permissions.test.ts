@@ -40,12 +40,14 @@ import {
   canPostProjectUpdate,
   canReadDocuments,
   canReadHandoff,
+  canReadNotification,
   canRemoveAttachment,
   canSearchIssues,
   canSeeCycle,
   canSeeInitiative,
   canSeeMember,
   canSeeMemberEmail,
+  canSeeNotificationSubject,
   canSeeProject,
   canSeeTeam,
   canSeeTeamLoad,
@@ -246,6 +248,7 @@ describe('OBJECT_TYPES', () => {
       'issue_template',
       'service_account',
       'handoff',
+      'notification',
       'cycle',
       'team_settings',
       'project',
@@ -1034,6 +1037,37 @@ describe('handoffs', () => {
 });
 
 // ---- Planning (P4) ----
+
+describe('notifications', () => {
+  const ME = '20000000-0000-4000-8000-000000000001';
+  const OTHER = '20000000-0000-4000-8000-000000000002';
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+
+  describe.each(ROLES)('as %s', (role) => {
+    it('reads, marks and archives their own notification only', () => {
+      expect(
+        canReadNotification(actor(role, []), { workspaceId: WORKSPACE, recipientId: ME }),
+      ).toBe(true);
+      expect(
+        canReadNotification(actor(role, [TEAM]), { workspaceId: WORKSPACE, recipientId: OTHER }),
+      ).toBe(false);
+    });
+
+    it('never reads one of another workspace, even one addressed to the same member id', () => {
+      expect(
+        canReadNotification(actor(role, []), { workspaceId: OTHER_WORKSPACE, recipientId: ME }),
+      ).toBe(false);
+    });
+
+    it('sees a subject without a team, and one in a team only when the team is visible', () => {
+      expect(canSeeNotificationSubject(actor(role, []), null)).toBe(true);
+      expect(canSeeNotificationSubject(actor(role, []))).toBe(true);
+      const hidden = { id: TEAM, workspaceId: WORKSPACE, private: true };
+      expect(canSeeNotificationSubject(actor(role, []), hidden)).toBe(false);
+      expect(canSeeNotificationSubject(actor(role, [TEAM]), hidden)).toBe(true);
+    });
+  });
+});
 
 describe('planning rules', () => {
   const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];

@@ -34,6 +34,7 @@ export const OBJECT_TYPES = [
   'issue_template',
   'service_account',
   'handoff',
+  'notification',
   'cycle',
   'team_settings',
   'project',
@@ -447,6 +448,28 @@ export function canUploadHandoffFile(
 /** Team load, the full team list and the period report: every member who is not a guest. */
 export function canSeeTeamLoad(actor: Actor): boolean {
   return actor.role !== 'guest';
+}
+
+// ---- Notifications (P2) ----
+//
+// A notification belongs to its recipient alone: no role grants a read, so an owner or an admin sees none of someone
+// else's, and marking one read or archiving it is the recipient's too. What it is about is judged at read time, not when
+// it was made: the subject (an issue) is shown only while the reader can see the issue's team; a handoff is judged by
+// `canReadHandoff`.
+
+/** What the rules need to know about a notification, and nothing else (no kind, no subject). */
+export type NotificationAccess = { workspaceId: string; recipientId: string };
+
+/** Read, mark read or archive a notification: its recipient, in their own workspace. No role grants it. */
+export function canReadNotification(actor: Actor, notification: NotificationAccess): boolean {
+  return (
+    actor.workspaceId === notification.workspaceId && actor.memberId === notification.recipientId
+  );
+}
+
+/** Whether the reader may be shown what a notification is about: no team hides nothing, a team must be visible. */
+export function canSeeNotificationSubject(actor: Actor, team?: TeamAccess | null): boolean {
+  return !team || canSeeTeam(actor, team);
 }
 
 // ---- Cycles, projects, initiatives and triage (P4) ----
