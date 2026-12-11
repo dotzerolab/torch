@@ -19,6 +19,7 @@ import {
   canGrantRole,
   canInvite,
   canListPrivateTeams,
+  canManageHandoff,
   canManageInvite,
   canManageLabels,
   canManageMembers,
@@ -28,13 +29,18 @@ import {
   canManageTemplates,
   canManageWorkflow,
   canReadDocuments,
+  canReadHandoff,
   canRemoveAttachment,
   canSearchIssues,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
+  canSeeTeamLoad,
   canSeeView,
+  canSendHandoff,
+  canSetHandoffStatus,
   canUseTemplates,
+  type HandoffAccess,
   OBJECT_TYPES,
   type Role,
   type TeamAccess,
@@ -225,6 +231,7 @@ describe('OBJECT_TYPES', () => {
       'mention_candidate',
       'issue_template',
       'service_account',
+      'handoff',
     ]);
   });
 });
@@ -921,5 +928,86 @@ describe('issue templates', () => {
       expect(canUseTemplates(actor(role, []), team({ private: true }))).toBe(false);
       expect(canManageTemplates(actor(role, []), team({ private: true }))).toBe(false);
     }
+  });
+});
+
+describe('handoffs', () => {
+  const ME = '20000000-0000-4000-8000-000000000001';
+  const OTHER = '20000000-0000-4000-8000-000000000002';
+  const THIRD = '20000000-0000-4000-8000-000000000003';
+  const access = (over: Partial<HandoffAccess> = {}): HandoffAccess => ({
+    workspaceId: WORKSPACE,
+    senderId: OTHER,
+    recipientIds: [THIRD],
+    released: true,
+    canceled: false,
+    ...over,
+  });
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+
+  describe.each(ROLES)('as %s', (role) => {
+    // The privacy rule: a role never opens a handoff its holder is not a party to.
+    it('reads nothing of a handoff they are not a party to, even a released one', () => {
+      expect(canReadHandoff(actor(role, [TEAM]), access())).toBe(false);
+    });
+
+    it('reads a handoff they sent, at every stage', () => {
+      const mine = { senderId: ME, recipientIds: [OTHER] };
+      expect(canReadHandoff(actor(role, []), access({ ...mine, released: false }))).toBe(true);
+      expect(canReadHandoff(actor(role, []), access({ ...mine, canceled: true }))).toBe(true);
+    });
+
+    it('reads a handoff sent to them only while it is released and not canceled', () => {
+      const toMe = { recipientIds: [ME] };
+      expect(canReadHandoff(actor(role, []), access(toMe))).toBe(true);
+      expect(canReadHandoff(actor(role, []), access({ ...toMe, released: false }))).toBe(false);
+      expect(canReadHandoff(actor(role, []), access({ ...toMe, canceled: true }))).toBe(false);
+    });
+
+    it('reads nothing in another workspace, even as both parties', () => {
+      const foreign = access({ workspaceId: OTHER_WORKSPACE, senderId: ME, recipientIds: [ME] });
+      expect(canReadHandoff(actor(role, []), foreign)).toBe(false);
+      expect(canManageHandoff(actor(role, []), foreign)).toBe(false);
+    });
+
+    it('manages only a handoff they sent', () => {
+      expect(canManageHandoff(actor(role, []), access({ senderId: ME }))).toBe(true);
+      expect(canManageHandoff(actor(role, []), access({ recipientIds: [ME] }))).toBe(false);
+      expect(canManageHandoff(actor(role, []), access())).toBe(false);
+    });
+
+    it('sets only their own status, as a recipient of a released handoff', () => {
+      const toMe = access({ recipientIds: [ME] });
+      expect(canSetHandoffStatus(actor(role, []), toMe, ME)).toBe(true);
+      expect(canSetHandoffStatus(actor(role, []), toMe, OTHER)).toBe(false);
+      expect(canSetHandoffStatus(actor(role, []), { ...toMe, released: false }, ME)).toBe(false);
+      expect(canSetHandoffStatus(actor(role, []), access({ senderId: ME }), ME)).toBe(false);
+    });
+  });
+
+  const person = {
+    id: OTHER,
+    workspaceId: WORKSPACE,
+    kind: 'person' as const,
+    deactivated: false,
+    visibleToActor: true,
+    seesActor: true,
+  };
+
+  it('sends to an active, visible person of the same workspace', () => {
+    expect(canSendHandoff(actor('member', []), person)).toBe(true);
+    expect(canSendHandoff(actor('member', []), { ...person, visibleToActor: false })).toBe(false);
+    // A guest recipient who cannot see the sender is closed too (receiving follows the same sight as sending).
+    expect(canSendHandoff(actor('owner', []), { ...person, seesActor: false })).toBe(false);
+    expect(canSendHandoff(actor('member', []), { ...person, kind: 'service' })).toBe(false);
+    expect(canSendHandoff(actor('member', []), { ...person, deactivated: true })).toBe(false);
+    expect(canSendHandoff(actor('member', []), { ...person, id: ME })).toBe(false);
+    expect(canSendHandoff(actor('member', []), { ...person, workspaceId: OTHER_WORKSPACE })).toBe(
+      false,
+    );
+  });
+
+  it('shows team load to everybody but a guest', () => {
+    expect(ROLES.map((role) => canSeeTeamLoad(actor(role, [])))).toEqual([true, true, true, false]);
   });
 });

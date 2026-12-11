@@ -25,6 +25,7 @@ import {
 
 import {
   ACTIVITY_CLIENTS,
+  HANDOFF_STATUSES,
   ISSUE_RELATION_TYPES,
   MEMBER_KINDS,
   MEMBER_LOCALES,
@@ -35,6 +36,8 @@ import {
 export {
   ACTIVITY_CLIENTS,
   type ActivityClient,
+  HANDOFF_STATUSES,
+  type HandoffStatus,
   ISSUE_RELATION_TYPES,
   type IssueRelationType,
   MEMBER_KINDS,
@@ -1039,6 +1042,121 @@ export const documentRevision = pgTable(
   ],
 );
 
+/** The last handoff number given out in a workspace, so numbers (`H-<n>`) are consecutive per workspace. */
+export const handoffCounter = pgTable('handoff_counter', {
+  workspaceId: uuid('workspace_id')
+    .primaryKey()
+    .references(() => workspace.id),
+  lastNumber: bigint('last_number', { mode: 'number' }).notNull().default(0),
+});
+
+/**
+ * A handoff: text, an optional project tag, a reply thread and a link to an issue, sent by one person to others. It is
+ * private to the sender and the recipients (owners and admins included) and belongs to the workspace, not a team.
+ * `release_at` is the end of the undo window; `released_at` stays null until the release job publishes it, and only
+ * then do events, notifications and email exist. `canceled_at` hides it from the recipients. The links to a reply
+ * target and an issue are cleared, not blocked, when the target goes away.
+ *
+ * Migration note: the two `set null` foreign keys below are composite, and a plain `ON DELETE SET NULL` would also null
+ * `workspace_id`. `migrations/0011_handoffs.sql` therefore carries a column-list form, `ON DELETE SET NULL ("reply_to_id")`
+ * and `("issue_id")`, written by hand because the generator cannot emit it. Keep it if the migration is regenerated,
+ * squashed or renumbered.
+ */
+export const handoff = pgTable(
+  'handoff',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    number: integer('number').notNull(),
+    senderId: uuid('sender_id').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    message: text('message'),
+    project: text('project'),
+    replyToId: uuid('reply_to_id'),
+    issueId: uuid('issue_id'),
+    createdAt: createdAt(),
+    releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('handoff_workspace_number_unique').on(t.workspaceId, t.number),
+    // Target of the reply link and of the recipient rows.
+    unique('handoff_workspace_id_unique').on(t.workspaceId, t.id),
+    index('handoff_sender_created_idx').on(t.senderId, t.createdAt),
+    // The release job finds the handoffs whose window has closed here.
+    index('handoff_unreleased_idx').on(t.releaseAt).where(sql`${t.releasedAt} is null`),
+    check('handoff_title_length', sql`char_length(${t.title}) between 1 and 200`),
+    check('handoff_body_length', sql`char_length(${t.body}) <= 100000`),
+    check('handoff_message_length', sql`char_length(${t.message}) <= 200`),
+    check('handoff_project_format', sql`${t.project} ~ '^[A-Za-z0-9._-]{1,64}$'`),
+    check(
+      'handoff_released_after_created',
+      sql`${t.releasedAt} is null or ${t.releasedAt} >= ${t.createdAt}`,
+    ),
+    foreignKey({
+      name: 'handoff_sender_fk',
+      columns: [t.workspaceId, t.senderId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+    foreignKey({
+      name: 'handoff_reply_to_fk',
+      columns: [t.workspaceId, t.replyToId],
+      foreignColumns: [t.workspaceId, t.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'handoff_issue_fk',
+      columns: [t.workspaceId, t.issueId],
+      foreignColumns: [issue.workspaceId, issue.id],
+    }).onDelete('set null'),
+  ],
+);
+
+/**
+ * One row per person a handoff was sent to: their step (`status`), when it changed, and the sender's nudges. A close
+ * made by the sender keeps status `done` and sets `closed_by_sender_at`; the recipient may reopen it. The nudge columns
+ * are written only by the nudge service, under a lock of this row.
+ */
+export const handoffRecipient = pgTable(
+  'handoff_recipient',
+  {
+    handoffId: uuid('handoff_id').notNull(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    status: text('status', { enum: HANDOFF_STATUSES }).notNull().default('new'),
+    statusChangedAt: timestamp('status_changed_at', { withTimezone: true }).notNull().defaultNow(),
+    downloadedAt: timestamp('downloaded_at', { withTimezone: true }),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    closedBySenderAt: timestamp('closed_by_sender_at', { withTimezone: true }),
+    nudgeCount: integer('nudge_count').notNull().default(0),
+    lastNudgedAt: timestamp('last_nudged_at', { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ name: 'handoff_recipient_pk', columns: [t.handoffId, t.memberId] }),
+    index('handoff_recipient_member_status_idx').on(t.memberId, t.status),
+    index('handoff_recipient_done_idx').on(t.workspaceId, t.doneAt),
+    check(
+      'handoff_recipient_status_known',
+      sql`${t.status} in ('new', 'downloaded', 'working', 'done')`,
+    ),
+    check(
+      'handoff_recipient_closed_needs_done',
+      sql`${t.closedBySenderAt} is null or ${t.status} = 'done'`,
+    ),
+    foreignKey({
+      name: 'handoff_recipient_handoff_fk',
+      columns: [t.workspaceId, t.handoffId],
+      foreignColumns: [handoff.workspaceId, handoff.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'handoff_recipient_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
 export type WorkspaceRow = typeof workspace.$inferSelect;
 export type MemberRow = typeof member.$inferSelect;
 export type TeamRow = typeof team.$inferSelect;
@@ -1061,6 +1179,8 @@ export type CommentEditRow = typeof commentEdit.$inferSelect;
 export type AttachmentRow = typeof attachment.$inferSelect;
 export type DocumentRow = typeof document.$inferSelect;
 export type DocumentRevisionRow = typeof documentRevision.$inferSelect;
+export type HandoffRow = typeof handoff.$inferSelect;
+export type HandoffRecipientRow = typeof handoffRecipient.$inferSelect;
 export type LoginTokenRow = typeof loginToken.$inferSelect;
 export type SessionRow = typeof session.$inferSelect;
 export type InviteRow = typeof invite.$inferSelect;

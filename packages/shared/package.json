@@ -12,6 +12,7 @@
     "./i18n": "./src/i18n/index.ts",
     "./db/schema": "./src/db/schema.ts",
     "./permissions": "./src/permissions.ts",
+    "./handoff": "./src/handoff.ts",
     "./db/workflow-defaults": "./src/db/workflow-defaults.ts",
     "./mutations/issue": "./src/mutations/issue.ts",
     "./mutations/admin": "./src/mutations/admin.ts",

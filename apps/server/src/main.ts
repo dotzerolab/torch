@@ -6,6 +6,7 @@ import { startCleanupSchedule } from './db/cleanup.ts';
 import { createDb } from './db.ts';
 import { readStorageConfig, StorageConfigError } from './files/config.ts';
 import { createS3Storage } from './files/storage.ts';
+import { startHandoffRelease } from './handoffs/release.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
 
@@ -79,9 +80,12 @@ console.info(`server listening on port ${port}`);
 
 // Expired sign-in tokens, old sessions and dead invitations: once at startup, then every 6 hours (counts are logged).
 const stopCleanup = db ? startCleanupSchedule(db.orm, { storage: files }) : undefined;
+// Handoffs are held for 60 seconds after a send; this publishes the ones whose window has closed (every few seconds).
+const stopHandoffRelease = db ? startHandoffRelease(db.orm) : undefined;
 
 function shutdown() {
   stopCleanup?.();
+  stopHandoffRelease?.();
   server.close(() => {
     void (db ? db.close() : Promise.resolve()).finally(() => process.exit(0));
   });

@@ -7,6 +7,7 @@ import {
   attachment,
   comment,
   document,
+  handoff,
   invite,
   issue,
   issueLink,
@@ -29,6 +30,7 @@ import { generateToken, hashToken } from '../auth/tokens.ts';
 import type { Db, Orm } from '../db.ts';
 import { createFakeStorage, type FakeStorage } from '../files/fake-storage.ts';
 import { stagingKeyOf } from '../files/keys.ts';
+import { sendHandoff } from '../handoffs/send.ts';
 import { createIssue } from '../issues/create-issue.ts';
 import { createMemoryMailer } from '../mail/mailer.ts';
 import { loadActor, loadClientActor } from '../permissions/load-actor.ts';
@@ -137,6 +139,16 @@ export type Ids = {
   /** A service account of the public team, with one live token, new for the attempt. */
   serviceAccountId: string;
   serviceTokenId: string;
+  /**
+   * Handoffs, new for the attempt. `handoffId` was sent by the member who makes the call to the workspace owner (to the
+   * admin, for the owner), released. `incomingHandoffId` was sent to the member who makes the call by somebody else,
+   * released. `strangerHandoffId` is between two other people, released. `unreleasedHandoffId` was sent by the member
+   * who makes the call and is still inside its undo window.
+   */
+  handoffId: string;
+  incomingHandoffId: string;
+  strangerHandoffId: string;
+  unreleasedHandoffId: string;
 };
 
 export type EndpointCase = {
@@ -156,6 +168,16 @@ export type EndpointCase = {
   minRole: Role | 'none';
   /** Roles below `minRole` that succeed anyway: the members of a private team. */
   alsoAllowed?: readonly Role[];
+  /**
+   * Handoffs are private to their parties, whatever the role: a case names how the caller stands to the handoff it
+   * acts on. `sender` and `recipient` are allowed to do it, for every role (a guest included). `stranger` means nobody
+   * may: the caller is not a party, or is the wrong party for this action, and every role (the owner too) gets 404.
+   */
+  party?: 'sender' | 'recipient' | 'stranger';
+  /** Headers the call carries (an `Idempotency-Key`); a function of the attempt's ids. */
+  headers?: (ids: Ids) => Record<string, string>;
+  /** What an id of another workspace answers when it is not 404 `not_found` (a recipient that cannot be used). */
+  otherIds?: { status: number; error: string };
 };
 
 type Rule = Pick<EndpointCase, 'minRole' | 'alsoAllowed'>;
@@ -165,6 +187,7 @@ export const ROLES: readonly Role[] = ['guest', 'member', 'admin', 'owner'];
 
 /** Should `role` succeed on `c`, by the case's own `minRole` and `alsoAllowed`? */
 export function succeeds(c: EndpointCase, role: Role): boolean {
+  if (c.party) return c.party !== 'stranger';
   if (c.alsoAllowed?.includes(role)) return true;
   return c.minRole !== 'none' && RANK[role] >= RANK[c.minRole];
 }
@@ -241,6 +264,10 @@ export const PLACEHOLDER_IDS: Ids = {
   adminInviteId: ':inviteId',
   serviceAccountId: ':accountId',
   serviceTokenId: ':tokenId',
+  handoffId: ':handoffId',
+  incomingHandoffId: ':handoffId',
+  strangerHandoffId: ':handoffId',
+  unreleasedHandoffId: ':handoffId',
 };
 
 /** `METHOD /route/pattern`, the form `listRoutes` entries are compared in. */
@@ -278,6 +305,102 @@ type AttachmentKey = 'attachmentId' | 'privateAttachmentId' | 'ownerOnlyAttachme
 type FileKey = 'fileId' | 'privateFileId' | 'ownerOnlyFileId';
 type DocumentKey = 'documentId' | 'privateDocumentId' | 'ownerOnlyDocumentId';
 type TemplateKey = 'templateId' | 'privateTemplateId' | 'ownerOnlyTemplateId';
+
+type HandoffKey = 'handoffId' | 'incomingHandoffId' | 'strangerHandoffId' | 'unreleasedHandoffId';
+type HandoffParty = NonNullable<EndpointCase['party']>;
+
+/** The eight routes that act on one handoff, with how each kind of caller stands to it. */
+const HANDOFF_ROUTES: readonly {
+  route: string;
+  method: string;
+  suffix: string;
+  body?: unknown;
+  parties: readonly (readonly [string, HandoffKey, HandoffParty])[];
+}[] = [
+  {
+    route: 'get',
+    method: 'GET',
+    suffix: '',
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient', 'incomingHandoffId', 'recipient'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'take',
+    method: 'POST',
+    suffix: '/take',
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient', 'incomingHandoffId', 'recipient'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'thread',
+    method: 'GET',
+    suffix: '/thread',
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient', 'incomingHandoffId', 'recipient'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'status',
+    method: 'POST',
+    suffix: '/status',
+    body: { status: 'working' },
+    parties: [
+      ['as recipient', 'incomingHandoffId', 'recipient'],
+      ['as sender, not allowed', 'handoffId', 'stranger'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'nudge',
+    method: 'POST',
+    suffix: '/nudge',
+    body: {},
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient, not allowed', 'incomingHandoffId', 'stranger'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'cancel',
+    method: 'POST',
+    suffix: '/cancel',
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient, not allowed', 'incomingHandoffId', 'stranger'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'close for',
+    method: 'POST',
+    suffix: '/close',
+    body: {},
+    parties: [
+      ['as sender', 'handoffId', 'sender'],
+      ['as recipient, not allowed', 'incomingHandoffId', 'stranger'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+  {
+    route: 'undo send',
+    method: 'POST',
+    suffix: '/undo',
+    parties: [
+      ['as sender', 'unreleasedHandoffId', 'sender'],
+      ['as recipient, not allowed', 'incomingHandoffId', 'stranger'],
+      ['not a party', 'strangerHandoffId', 'stranger'],
+    ],
+  },
+];
 
 /**
  * The three teams of a world with who may see (and edit the issues of) each and who may manage it, as the rules say:
@@ -1219,6 +1342,46 @@ export const ENDPOINTS: EndpointCase[] = [
       }),
     ),
   ]),
+  // Handoffs (P2): private to the sender and the recipients, whatever the role. A case names how the caller stands to
+  // the handoff (`party`); a `stranger` case is one nobody may do, and every role, the owner included, gets 404.
+  {
+    name: 'handoffs: send',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/handoffs`,
+    body: (ids: Ids) => ({
+      title: `Hello ${ids.uid}`,
+      body: 'Some text',
+      recipientIds: [ids.memberId],
+    }),
+    headers: (ids) => ({ 'idempotency-key': `send-${ids.uid}` }),
+    minRole: 'guest',
+    // A recipient of another workspace cannot be used: the same answer as one that does not exist.
+    otherIds: { status: 422, error: 'invalid_recipient' },
+  },
+  {
+    name: 'handoffs: inbox',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/handoffs/inbox`,
+    minRole: 'guest',
+  },
+  {
+    name: 'handoffs: sent',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/handoffs/sent`,
+    minRole: 'guest',
+  },
+  ...HANDOFF_ROUTES.flatMap(({ route, method, suffix, body, parties }) =>
+    parties.map(
+      ([label, key, party]): EndpointCase => ({
+        name: `handoffs: ${route} (${label})`,
+        method,
+        path: (ids) => `${api(ids)}/handoffs/${ids[key]}${suffix}`,
+        ...(body === undefined ? {} : { body }),
+        minRole: 'guest',
+        party,
+      }),
+    ),
+  ),
 ];
 
 // ---- the world ----
@@ -1226,6 +1389,8 @@ export const ENDPOINTS: EndpointCase[] = [
 const UNUSED = '00000000-0000-4000-8000-000000000000';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const ORIGIN = 'http://app.example.test';
+/** In the body of every fixture handoff: a test scans responses for it to prove a private body did not leak. */
+export const HANDOFF_BODY_MARK = 'PRIVATE-HANDOFF-BODY';
 
 /** A workspace of the world: the fixture plus the owner-only public team and one issue per team. */
 export type Workspace = {
@@ -1377,6 +1542,10 @@ export async function newAttempt(
     adminInviteId: UNUSED,
     serviceAccountId: UNUSED,
     serviceTokenId: UNUSED,
+    handoffId: UNUSED,
+    incomingHandoffId: UNUSED,
+    strangerHandoffId: UNUSED,
+    unreleasedHandoffId: UNUSED,
   };
 
   const deactivated = async (memberRole: 'member' | 'admin') => {
@@ -1673,6 +1842,73 @@ export async function newAttempt(
     if (!minted.ok) throw new Error(`service token setup answered ${minted.code}`);
     ids.serviceTokenId = minted.value.token.id;
   }
+  // Handoffs, all through the real send; the released ones are published straight away.
+  const handoffs = [
+    'handoffId',
+    'incomingHandoffId',
+    'strangerHandoffId',
+    'unreleasedHandoffId',
+  ] as const;
+  if (handoffs.some((key) => needs.has(key))) {
+    const toEngMember = async () =>
+      (await addMember(orm, workspaceId, 'member', { teamIds: [ws.teams.eng] })).id;
+    const make = async (
+      senderId: string,
+      recipientId: string,
+      label: string,
+      released: boolean,
+    ) => {
+      const sender = await loadClientActor(orm, workspaceId, senderId, 'web');
+      if (!sender) throw new Error('no sender for the handoff fixture');
+      const sent = await sendHandoff(
+        orm,
+        sender,
+        {
+          title: `Handoff ${label} ${uid}`,
+          body: `${HANDOFF_BODY_MARK} ${label} ${uid}`,
+          recipientIds: [recipientId],
+        },
+        {
+          idempotencyKey: `fixture-${uid}-${label}`,
+          // The released ones were sent long ago; the unreleased one is still inside its undo window.
+          now: () => new Date(Date.now() - (released ? 120_000 : 0)),
+        },
+      );
+      if (!sent.ok) throw new Error(`handoff setup answered ${sent.code}`);
+      if (released) {
+        await orm
+          .update(handoff)
+          .set({ releasedAt: new Date() })
+          .where(eq(handoff.id, sent.value.id));
+      }
+      return sent.value.id;
+    };
+    if (needs.has('handoffId')) {
+      // Sent by the caller to the workspace owner (to the admin of the workspace when the caller is the owner).
+      const target = role === 'owner' ? await toEngMember() : ws.ownerId;
+      ids.handoffId = await make(actor.id, target, 'sent', true);
+    }
+    if (needs.has('incomingHandoffId')) {
+      ids.incomingHandoffId = await make(
+        ws.ownerId === actor.id ? await toEngMember() : ws.ownerId,
+        actor.id,
+        'incoming',
+        true,
+      );
+    }
+    if (needs.has('strangerHandoffId')) {
+      ids.strangerHandoffId = await make(
+        await toEngMember(),
+        await toEngMember(),
+        'stranger',
+        true,
+      );
+    }
+    if (needs.has('unreleasedHandoffId')) {
+      const target = role === 'owner' ? await toEngMember() : ws.ownerId;
+      ids.unreleasedHandoffId = await make(actor.id, target, 'unreleased', false);
+    }
+  }
   if (needs.has('inviteId')) ids.inviteId = await pendingInvite('member');
   if (needs.has('adminInviteId')) ids.adminInviteId = await pendingInvite('admin');
   return { cookie, ids };
@@ -1698,6 +1934,13 @@ export type World = {
     cookie?: string,
     headers?: Record<string, string>,
   ): Promise<Outcome>;
+  /** The same call, answering the status, the headers and the whole body text. */
+  sendRaw(
+    c: EndpointCase,
+    ids: Ids,
+    cookie?: string,
+    headers?: Record<string, string>,
+  ): Promise<{ status: number; headers: Headers; text: string }>;
 };
 
 /**
@@ -1724,24 +1967,30 @@ export async function createWorld(db: Db): Promise<World> {
   const a = await createWorkspace(db.orm);
   const b = await createWorkspace(db.orm);
 
+  const sendRaw: World['sendRaw'] = async (c, ids, cookie, extra) => {
+    const body = bodyOf(c, ids);
+    const headers: Record<string, string> = { origin: ORIGIN, ...c.headers?.(ids), ...extra };
+    if (cookie) headers.cookie = cookie;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const res = await app.fetch(
+      new Request(`${ORIGIN}${c.path(ids)}${queryOf(c, ids)}`, {
+        method: c.method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+    return { status: res.status, headers: res.headers, text: await res.text() };
+  };
+
   return {
     a,
     b,
     app,
     attempt: (ws, role, c) => newAttempt(db.orm, ws, role, c ? idsUsedBy(c) : new Set(), files),
+    sendRaw,
     async send(c, ids, cookie, extra) {
-      const body = bodyOf(c, ids);
-      const headers: Record<string, string> = { origin: ORIGIN, ...extra };
-      if (cookie) headers.cookie = cookie;
-      if (body !== undefined) headers['content-type'] = 'application/json';
-      const res = await app.fetch(
-        new Request(`${ORIGIN}${c.path(ids)}${queryOf(c, ids)}`, {
-          method: c.method,
-          headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
-        }),
-      );
-      const text = await res.text();
+      const { status, text } = await sendRaw(c, ids, cookie, extra);
+      const res = { status };
       let error: string | undefined;
       try {
         const parsed = JSON.parse(text) as { error?: unknown };

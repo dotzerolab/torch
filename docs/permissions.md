@@ -192,6 +192,28 @@ has no row there fails the build.
 A revoked token, a deactivated account, no token, a session cookie in place of a token and a malformed token are all
 401 on every route, whatever it is. Archiving, relations, links, subscribers, comments and attachments are not in v1.
 
+## Handoffs
+
+A handoff is text, files and a link to an issue sent from one person to others. It belongs to the workspace, not to a
+team, and it is **private to the person who sent it and the people it was sent to**.
+
+- **Who reads it:** the sender at every stage, and each recipient from the moment it is released (when the 60-second
+  window to take a send back has closed) until the sender cancels it. **No role grants a read**: an owner or an admin
+  who is not the sender or a recipient sees nothing of it, not the text, not the title, not that it exists. They get
+  `404 not_found`, like anybody else who is not a party.
+- **Who may be a recipient:** an active person of the workspace whom the sender can see. A guest can therefore send
+  only to the people who share a team with them, and receives only from people who share a team with them; a recipient who
+  is a guest also sees only the co-recipients they share a team with. A service account is never a sender or a recipient, and a service
+  token reaches no handoff route at all.
+- **Who changes it:** a recipient sets only their own status (new, downloaded, working, done) and may reopen it. The
+  sender alone nudges (at most once an hour per recipient), cancels, closes it for a recipient and takes a send back
+  during the window. A recipient or an administrator never does any of these for somebody else.
+- **The linked issue** is shown to a reader only when that reader can see the issue's team; otherwise the link is
+  hidden, with no identifier or title.
+- **Team load and the report** list who has what, with titles, for every member who is not a guest.
+
+Nothing about a handoff reaches the integrator API or its event feed.
+
 ## Who sees email addresses
 
 Owners and admins, in the member list and the invitation list, and nobody else. The member profile that syncs to

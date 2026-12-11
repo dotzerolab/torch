@@ -29,6 +29,7 @@ import {
   canGrantRole,
   canInvite,
   canListPrivateTeams,
+  canManageHandoff,
   canManageInvite,
   canManageLabels,
   canManageMembers,
@@ -38,13 +39,18 @@ import {
   canManageTemplates,
   canManageWorkflow,
   canReadDocuments,
+  canReadHandoff,
   canRemoveAttachment,
   canSearchIssues,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
+  canSeeTeamLoad,
   canSeeView,
+  canSendHandoff,
+  canSetHandoffStatus,
   canUseTemplates,
+  type HandoffAccess,
   OBJECT_TYPES,
   type ObjectType,
   type Role,
@@ -56,7 +62,19 @@ import { useSharedDatabase } from '../test/shared-database.ts';
 
 const ROLES: readonly Role[] = ['owner', 'admin', 'member', 'guest'];
 
-type Relation = 'in team' | 'not in team, public' | 'not in team, private' | 'other workspace';
+type Relation =
+  | 'in team'
+  | 'not in team, public'
+  | 'not in team, private'
+  | 'other workspace'
+  // Handoffs (P2): how the actor stands to the handoff or to the person it goes to.
+  | 'sender'
+  | 'sender of an unreleased handoff'
+  | 'sender of a canceled handoff'
+  | 'recipient'
+  | 'recipient of an unreleased handoff'
+  | 'recipient of a canceled handoff'
+  | 'not a party';
 type MatrixRow = { action: string; roles: Record<Role, boolean>; relation?: Relation };
 
 const row = (
@@ -369,6 +387,57 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('list a team on an account', 'not in team, private'),
     NOBODY('list a team on an account', 'other workspace'),
   ],
+  handoff: [
+    // A handoff is private to its sender and its recipients. No role grants a read: an owner or an admin who is not a
+    // party reads nothing, and a recipient reads only once it is released and not canceled.
+    row('read', true, true, true, true, 'sender'),
+    row('read', true, true, true, true, 'sender of an unreleased handoff'),
+    row('read', true, true, true, true, 'sender of a canceled handoff'),
+    row('read', true, true, true, true, 'recipient'),
+    NOBODY('read', 'recipient of an unreleased handoff'),
+    NOBODY('read', 'recipient of a canceled handoff'),
+    NOBODY('read', 'not a party'),
+    NOBODY('read', 'other workspace'),
+    // Sending: to an active person the actor can see, in the same workspace; never to oneself or a service account.
+    row('send to a visible person', true, true, true, true),
+    NOBODY('send to a visible person', 'other workspace'),
+    row('send to a person who shares no team', true, true, true, false),
+    NOBODY('send to a person who shares no team', 'other workspace'),
+    // A guest receives handoffs only from people they can see: a guest who shares no team with the sender is closed to
+    // every role, the sender's own sight of them notwithstanding.
+    NOBODY('send to a guest who shares no team'),
+    NOBODY('send to a guest who shares no team', 'other workspace'),
+    row('send to a guest who shares a team', true, true, true, true),
+    NOBODY('send to a guest who shares a team', 'other workspace'),
+    NOBODY('send to a service account'),
+    NOBODY('send to a service account', 'other workspace'),
+    NOBODY('send to a deactivated person'),
+    NOBODY('send to a deactivated person', 'other workspace'),
+    NOBODY('send to oneself'),
+    NOBODY('send to oneself', 'other workspace'),
+    // A status is the recipient's own: the sender does not set it for them, and nobody sets someone else's.
+    row('set own status', true, true, true, true, 'recipient'),
+    NOBODY('set own status', 'sender'),
+    NOBODY('set own status', 'recipient of an unreleased handoff'),
+    NOBODY('set own status', 'recipient of a canceled handoff'),
+    NOBODY('set own status', 'not a party'),
+    NOBODY('set own status', 'other workspace'),
+    NOBODY("set someone else's status", 'sender'),
+    NOBODY("set someone else's status", 'recipient'),
+    NOBODY("set someone else's status", 'not a party'),
+    NOBODY("set someone else's status", 'other workspace'),
+    // Nudge, cancel, close for and undo are the sender's, whatever their role; a recipient never.
+    row('nudge', true, true, true, true, 'sender'),
+    NOBODY('nudge', 'recipient'),
+    NOBODY('nudge', 'not a party'),
+    NOBODY('nudge', 'other workspace'),
+    row('cancel', true, true, true, true, 'sender'),
+    NOBODY('cancel', 'recipient'),
+    NOBODY('cancel', 'not a party'),
+    NOBODY('cancel', 'other workspace'),
+    // Team load and the report show who has what to every non-guest member.
+    row('see team load', true, true, true, false),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -379,7 +448,7 @@ const TEAM = '10000000-0000-4000-8000-0000000000a1';
 const SELF = '20000000-0000-4000-8000-0000000000a1';
 const OTHER_MEMBER = '20000000-0000-4000-8000-0000000000a2';
 
-type Scenario = { actor: Actor; team: TeamAccess };
+type Scenario = { actor: Actor; team: TeamAccess; handoff: HandoffAccess };
 
 /** The actor is a member of TEAM only for `in team` (and, adversarially, for `other workspace`). */
 function scenario(role: Role, relation: Relation | undefined): Scenario {
@@ -394,7 +463,94 @@ function scenario(role: Role, relation: Relation | undefined): Scenario {
     workspaceId: relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE,
     private: relation === 'not in team, private',
   };
-  return { actor, team };
+  return { actor, team, handoff: handoffFor(relation) };
+}
+
+const THIRD_MEMBER = '20000000-0000-4000-8000-0000000000a3';
+
+/** The handoff the actor (SELF) stands in `relation` to. For `other workspace` the actor is adversarially both parties. */
+function handoffFor(relation: Relation | undefined): HandoffAccess {
+  const open = { released: true, canceled: false };
+  switch (relation) {
+    case 'sender':
+      return { workspaceId: WORKSPACE, senderId: SELF, recipientIds: [OTHER_MEMBER], ...open };
+    case 'sender of an unreleased handoff':
+      return {
+        workspaceId: WORKSPACE,
+        senderId: SELF,
+        recipientIds: [OTHER_MEMBER],
+        released: false,
+        canceled: false,
+      };
+    case 'sender of a canceled handoff':
+      return {
+        workspaceId: WORKSPACE,
+        senderId: SELF,
+        recipientIds: [OTHER_MEMBER],
+        released: true,
+        canceled: true,
+      };
+    case 'recipient':
+      return { workspaceId: WORKSPACE, senderId: OTHER_MEMBER, recipientIds: [SELF], ...open };
+    case 'recipient of an unreleased handoff':
+      return {
+        workspaceId: WORKSPACE,
+        senderId: OTHER_MEMBER,
+        recipientIds: [SELF],
+        released: false,
+        canceled: false,
+      };
+    case 'recipient of a canceled handoff':
+      return {
+        workspaceId: WORKSPACE,
+        senderId: OTHER_MEMBER,
+        recipientIds: [SELF],
+        released: true,
+        canceled: true,
+      };
+    case 'other workspace':
+      return { workspaceId: OTHER_WORKSPACE, senderId: SELF, recipientIds: [SELF], ...open };
+    default:
+      return {
+        workspaceId: WORKSPACE,
+        senderId: OTHER_MEMBER,
+        recipientIds: [THIRD_MEMBER],
+        ...open,
+      };
+  }
+}
+
+/** A person the actor may send to, as the service describes them after asking `canSeeMember`. */
+function sendTarget(
+  s: Scenario,
+  relation: Relation | undefined,
+  over: {
+    kind?: 'person' | 'service';
+    deactivated?: boolean;
+    id?: string;
+    shareTeam?: boolean;
+    recipientRole?: Role;
+  } = {},
+) {
+  const workspaceId = relation === 'other workspace' ? OTHER_WORKSPACE : WORKSPACE;
+  const id = over.id ?? OTHER_MEMBER;
+  const shared = over.shareTeam === false ? new Set<string>() : new Set([TEAM]);
+  return {
+    id,
+    workspaceId,
+    kind: over.kind ?? 'person',
+    deactivated: over.deactivated ?? false,
+    // Visibility is the caller's `canSeeMember` answer: a guest sees the person only when they share a team.
+    visibleToActor: canSeeMember(
+      { ...s.actor, teamIds: shared },
+      { id, workspaceId, teamIds: new Set([TEAM]) },
+    ),
+    // And the other way round: a guest recipient must be able to see the sender.
+    seesActor: canSeeMember(
+      { workspaceId, memberId: id, role: over.recipientRole ?? 'member', teamIds: new Set([TEAM]) },
+      { id: s.actor.memberId, workspaceId: s.actor.workspaceId, teamIds: shared },
+    ),
+  };
 }
 
 /** A member the actor is looking at or changing. */
@@ -555,6 +711,30 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     manage: (s) => canManageServiceAccounts(s.actor),
     'list a team on an account': (s) => canAssignTeamToServiceAccount(s.actor, s.team),
   },
+  handoff: {
+    read: (s) => canReadHandoff(s.actor, s.handoff),
+    'send to a visible person': (s, relation) => canSendHandoff(s.actor, sendTarget(s, relation)),
+    'send to a person who shares no team': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { shareTeam: false })),
+    'send to a guest who shares no team': (s, relation) =>
+      canSendHandoff(
+        s.actor,
+        sendTarget(s, relation, { shareTeam: false, recipientRole: 'guest' }),
+      ),
+    'send to a guest who shares a team': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { recipientRole: 'guest' })),
+    'send to a service account': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { kind: 'service' })),
+    'send to a deactivated person': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { deactivated: true })),
+    'send to oneself': (s, relation) =>
+      canSendHandoff(s.actor, sendTarget(s, relation, { id: SELF })),
+    'set own status': (s) => canSetHandoffStatus(s.actor, s.handoff, SELF),
+    "set someone else's status": (s) => canSetHandoffStatus(s.actor, s.handoff, OTHER_MEMBER),
+    nudge: (s) => canManageHandoff(s.actor, s.handoff),
+    cancel: (s) => canManageHandoff(s.actor, s.handoff),
+    'see team load': (s) => canSeeTeamLoad(s.actor),
+  },
 };
 
 /**
@@ -577,6 +757,7 @@ const ROLE_ONLY = new Set([
   'team: list private directory',
   'label: manage workspace label',
   'service_account: manage',
+  'handoff: see team load',
 ]);
 
 const keyOf = (r: MatrixRow) => `${r.action} [${r.relation ?? '-'}]`;
@@ -976,6 +1157,36 @@ const HTTP_ROWS: HttpRow[] = [
   http('sync: issue attachments (public team with the owner only)', 200, 200, 200, 404),
   http('sync: team documents (public team with the owner only)', 200, 200, 200, 404),
   http('sync: document content (public team with the owner only)', 200, 200, 200, 404),
+
+  // Handoffs: private to the sender and the recipients whatever the role. A guest sends and receives like anybody; a
+  // call by the wrong party, or by a stranger, is 404 for every role (the owner and the admin included).
+  http('handoffs: send', 201, 201, 201, 201),
+  http('handoffs: inbox', 200, 200, 200, 200),
+  http('handoffs: sent', 200, 200, 200, 200),
+  http('handoffs: get (as sender)', 200, 200, 200, 200),
+  http('handoffs: get (as recipient)', 200, 200, 200, 200),
+  http('handoffs: get (not a party)', 404, 404, 404, 404),
+  http('handoffs: take (as sender)', 200, 200, 200, 200),
+  http('handoffs: take (as recipient)', 200, 200, 200, 200),
+  http('handoffs: take (not a party)', 404, 404, 404, 404),
+  http('handoffs: thread (as sender)', 200, 200, 200, 200),
+  http('handoffs: thread (as recipient)', 200, 200, 200, 200),
+  http('handoffs: thread (not a party)', 404, 404, 404, 404),
+  http('handoffs: status (as recipient)', 200, 200, 200, 200),
+  http('handoffs: status (as sender, not allowed)', 404, 404, 404, 404),
+  http('handoffs: status (not a party)', 404, 404, 404, 404),
+  http('handoffs: nudge (as sender)', 200, 200, 200, 200),
+  http('handoffs: nudge (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: nudge (not a party)', 404, 404, 404, 404),
+  http('handoffs: cancel (as sender)', 200, 200, 200, 200),
+  http('handoffs: cancel (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: cancel (not a party)', 404, 404, 404, 404),
+  http('handoffs: close for (as sender)', 200, 200, 200, 200),
+  http('handoffs: close for (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: close for (not a party)', 404, 404, 404, 404),
+  http('handoffs: undo send (as sender)', 200, 200, 200, 200),
+  http('handoffs: undo send (as recipient, not allowed)', 404, 404, 404, 404),
+  http('handoffs: undo send (not a party)', 404, 404, 404, 404),
 ];
 
 describe('permission matrix over HTTP: completeness', () => {

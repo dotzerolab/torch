@@ -27,3 +27,7 @@ export const WORKFLOW_STATE_TYPES = [
   'canceled',
 ] as const;
 export type WorkflowStateType = (typeof WORKFLOW_STATE_TYPES)[number];
+
+/** A recipient's step on a handoff, in the order it normally happens (`new` is the start, `done` the end). */
+export const HANDOFF_STATUSES = ['new', 'downloaded', 'working', 'done'] as const;
+export type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
