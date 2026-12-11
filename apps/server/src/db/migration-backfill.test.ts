@@ -6,10 +6,16 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { notification } from '@torch/shared/db/schema';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { createDb } from '../db.ts';
+import { releaseDue } from '../handoffs/release.ts';
+import { at, clock, send } from '../handoffs/test-helpers.ts';
+import { consumeAll, consumeWorkspace } from '../notifications/consume.ts';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { freshTeam, makeIssue } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -179,34 +185,34 @@ describe.skipIf(!databaseUrl)('migration data steps', () => {
   });
 });
 
+const migrationsDir = fileURLToPath(new URL('../../migrations', import.meta.url));
+
+async function migrateUpTo(url: string, lastTag: string): Promise<void> {
+  const copy = mkdtempSync(join(tmpdir(), 'torch-migrations-'));
+  try {
+    cpSync(migrationsDir, copy, { recursive: true });
+    const journalPath = join(copy, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    const cut = journal.entries.findIndex((entry) => entry.tag === lastTag);
+    expect(cut).toBeGreaterThanOrEqual(0);
+    journal.entries = journal.entries.slice(0, cut + 1);
+    writeFileSync(journalPath, JSON.stringify(journal));
+    const pool = new pg.Pool({ connectionString: url, max: 1 });
+    try {
+      await migrate(drizzle({ client: pool }), { migrationsFolder: copy });
+    } finally {
+      await pool.end();
+    }
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 // A database really built by the earlier migrations, then moved forward by one: the journal is cut after `tag`, the
 // database is migrated with the cut copy, filled through SQL that only knows the old columns, and the full set is applied.
 describe.skipIf(!databaseUrl)('0012 on a database made by 0011', () => {
-  const migrationsDir = fileURLToPath(new URL('../../migrations', import.meta.url));
-
-  async function migrateUpTo(url: string, lastTag: string): Promise<void> {
-    const copy = mkdtempSync(join(tmpdir(), 'torch-migrations-'));
-    try {
-      cpSync(migrationsDir, copy, { recursive: true });
-      const journalPath = join(copy, 'meta', '_journal.json');
-      const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-        entries: { tag: string }[];
-      };
-      const cut = journal.entries.findIndex((entry) => entry.tag === lastTag);
-      expect(cut).toBeGreaterThanOrEqual(0);
-      journal.entries = journal.entries.slice(0, cut + 1);
-      writeFileSync(journalPath, JSON.stringify(journal));
-      const pool = new pg.Pool({ connectionString: url, max: 1 });
-      try {
-        await migrate(drizzle({ client: pool }), { migrationsFolder: copy });
-      } finally {
-        await pool.end();
-      }
-    } finally {
-      rmSync(copy, { recursive: true, force: true });
-    }
-  }
-
   it('leaves every issue without a cycle, project or milestone and every team on the defaults', async () => {
     const base = new URL(process.env.DATABASE_URL as string);
     const baseName = base.pathname.replace(/^\//, '').replace(/[^a-z0-9_]/gi, '_');
@@ -310,6 +316,132 @@ describe.skipIf(!databaseUrl)('0012 on a database made by 0011', () => {
         expect(journalAfter.rows).toEqual(journalBefore.rows);
       } finally {
         await db.end();
+      }
+    } finally {
+      await admin.query(`drop database if exists ${name} with (force)`);
+      await admin.end();
+    }
+  });
+});
+
+// The upgrade of a workspace that already has history: its notification cursor starts at the head of its log, so the
+// first run after the upgrade does not notify for everything that happened before.
+describe.skipIf(!databaseUrl)('0014 on a database made by 0013', () => {
+  it('starts every existing workspace at the head of its events, and a new event or workspace still notifies', async () => {
+    const base = new URL(process.env.DATABASE_URL as string);
+    const baseName = base.pathname.replace(/^\//, '').replace(/[^a-z0-9_]/gi, '_');
+    const name = `${baseName}_mig_${randomBytes(6).toString('hex')}`;
+    const admin = new pg.Client({ connectionString: base.toString() });
+    admin.on('error', () => {});
+    await admin.connect();
+    await admin.query(`create database ${name}`);
+    const url = new URL(base.toString());
+    url.pathname = `/${name}`;
+    try {
+      await migrateUpTo(url.toString(), '0013_handoff_files');
+      const old = new pg.Client({ connectionString: url.toString() });
+      await old.connect();
+      try {
+        const one = async (text: string, values: unknown[] = []): Promise<string> => {
+          const result = await old.query<{ id: string }>(text, values);
+          const id = result.rows[0]?.id;
+          if (!id) throw new Error('insert returned no row');
+          return id;
+        };
+        const workspaceId = await one(
+          `insert into workspace (name, slug) values ('Old', 'old-workspace') returning id`,
+        );
+        const ownerId = await one(
+          `insert into member (workspace_id, email, name, handle, role)
+           values ($1, 'owner@example.test', 'Owner', 'owner', 'owner') returning id`,
+          [workspaceId],
+        );
+        const assigneeId = await one(
+          `insert into member (workspace_id, email, name, handle, role)
+           values ($1, 'member@example.test', 'Member', 'member', 'member') returning id`,
+          [workspaceId],
+        );
+        const teamId = await one(
+          `insert into team (workspace_id, key, name) values ($1, 'OLD', 'Old') returning id`,
+          [workspaceId],
+        );
+        const stateId = await one(
+          `insert into workflow_state (workspace_id, team_id, name, type, position)
+           values ($1, $2, 'Backlog', 'backlog', 1) returning id`,
+          [workspaceId, teamId],
+        );
+        const issueId = await one(
+          `insert into issue (workspace_id, team_id, number, title, state_id, creator_id)
+           values ($1, $2, 1, 'Old issue', $3, $4) returning id`,
+          [workspaceId, teamId, stateId, ownerId],
+        );
+        const assigned = (n: number) =>
+          old.query(
+            `insert into event (workspace_id, team_id, type, version, client, actor_id, subject_type, subject_id, data)
+             values ($1, $2, 'issue.assigned', 1, 'web', $3, 'issue', $4, $5::jsonb)`,
+            [
+              workspaceId,
+              teamId,
+              ownerId,
+              issueId,
+              JSON.stringify({ changes: { assigneeId: { before: null, after: assigneeId } }, n }),
+            ],
+          );
+        // History: three past assignments.
+        for (const n of [1, 2, 3]) await assigned(n);
+        const head = await old.query<{ last_seq: string }>(
+          'select last_seq from event_sequence where workspace_id = $1',
+          [workspaceId],
+        );
+        expect(head.rows[0]?.last_seq).toBe('3');
+        const before = await old.query(`select to_regclass('notification_cursor') as t`);
+        expect(before.rows[0]?.t).toBeNull();
+
+        await runMigrations(url.toString());
+
+        const cursor = await old.query<{ last_seq: string }>(
+          'select last_seq from notification_cursor where workspace_id = $1',
+          [workspaceId],
+        );
+        expect(cursor.rows).toEqual([{ last_seq: '3' }]);
+
+        const db = createDb(url.toString());
+        try {
+          // The first run after the upgrade tells nobody about the past.
+          const first = await consumeAll(db.orm, { log: () => {} });
+          expect(first.failed).toEqual([]);
+          expect(await db.orm.select().from(notification)).toEqual([]);
+
+          // A new event after the upgrade does notify.
+          await assigned(4);
+          await consumeAll(db.orm, { log: () => {} });
+          const after = await db.orm.select().from(notification);
+          expect(after.map((row) => [row.recipientId, row.kind, row.issueId])).toEqual([
+            [assigneeId, 'assigned', issueId],
+          ]);
+
+          // A workspace made after the upgrade has no cursor row and still gets its first handoff notification.
+          const f = await createWorkspaceFixture(db.orm);
+          const sent = await send({ db, f }, 'owner', ['member']);
+          await releaseDue(db.orm, { now: clock(at(61)), workspaceId: f.workspaceId });
+          const none = await old.query(
+            'select 1 from notification_cursor where workspace_id = $1',
+            [f.workspaceId],
+          );
+          expect(none.rowCount).toBe(0);
+          await consumeWorkspace(db.orm, f.workspaceId, { log: () => {} });
+          const fresh = await db.orm
+            .select()
+            .from(notification)
+            .where(eq(notification.workspaceId, f.workspaceId));
+          expect(fresh.map((row) => [row.recipientId, row.kind, row.handoffId])).toEqual([
+            [f.members.member.id, 'handoff_received', sent.id],
+          ]);
+        } finally {
+          await db.close();
+        }
+      } finally {
+        await old.end();
       }
     } finally {
       await admin.query(`drop database if exists ${name} with (force)`);
