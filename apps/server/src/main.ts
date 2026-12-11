@@ -9,6 +9,7 @@ import { createS3Storage } from './files/storage.ts';
 import { readHandoffLimits } from './handoffs/files/limits.ts';
 import { startHandoffRelease } from './handoffs/release.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
+import { startNotificationConsumer } from './notifications/schedule.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -91,10 +92,13 @@ console.info(`server listening on port ${port}`);
 const stopCleanup = db ? startCleanupSchedule(db.orm, { storage: files }) : undefined;
 // Handoffs are held for 60 seconds after a send; this publishes the ones whose window has closed (every few seconds).
 const stopHandoffRelease = db ? startHandoffRelease(db.orm) : undefined;
+// Notifications are made from the outbox events by this consumer (every 2 seconds), never by the code that changed the thing.
+const stopNotifications = db ? startNotificationConsumer(db.orm) : undefined;
 
 function shutdown() {
   stopCleanup?.();
   stopHandoffRelease?.();
+  stopNotifications?.();
   server.close(() => {
     void (db ? db.close() : Promise.resolve()).finally(() => process.exit(0));
   });

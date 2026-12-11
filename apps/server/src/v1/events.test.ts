@@ -4,7 +4,7 @@
 import { event, eventSequence, issue } from '@torch/shared/db/schema';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { createComment } from '../comments/service.ts';
+import { createComment, editComment } from '../comments/service.ts';
 import { encodeEventCursor, readEvents } from '../events/read.ts';
 import { addRelation } from '../issues/relations.ts';
 import { updateIssue } from '../issues/update-issue.ts';
@@ -172,6 +172,29 @@ describe.skipIf(!databaseUrl)('the event feed over /api/v1', () => {
       for (const answer of [asked, mixed]) {
         expect([answer.status, answer.json.error]).toEqual([400, 'invalid_input']);
       }
+    });
+
+    it('comment.edited never appears in the feed and types=comment.edited is 400', async () => {
+      const s = await harness.setup();
+      const target = s.f.issues.eng[0];
+      if (!target) throw new Error('no fixture issue');
+      const owner = await actorOf(s.db, s.f, 'owner');
+      const commented = await createComment(s.db.orm, owner, target.id, { body: 'A remark' });
+      if (!commented.ok) throw new Error('comment refused');
+      expect((await editComment(s.db.orm, owner, commented.value.id, { body: 'Changed' })).ok).toBe(
+        true,
+      );
+      const stored = await s.db.orm
+        .select()
+        .from(event)
+        .where(eq(event.workspaceId, s.f.workspaceId));
+      expect(stored.map((row) => row.type)).toContain('comment.edited');
+
+      const feed = eventsOf(await s.call('GET', '/api/v1/events'));
+      const asked = await s.call('GET', '/api/v1/events', { query: { types: 'comment.edited' } });
+
+      expect(feed).toEqual([]);
+      expect([asked.status, asked.json.error]).toEqual([400, 'invalid_input']);
     });
 
     it('only the five issue types are in V1_EVENT_TYPES, and types filters', async () => {

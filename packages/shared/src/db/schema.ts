@@ -1286,6 +1286,87 @@ export const handoffAttachment = pgTable(
 );
 
 /**
+ * One notification for one person, made by the consumer of the outbox (never by the code that changed the thing). The
+ * unique `(recipient_id, dedupe_key)` is what makes the consumer safe to repeat: a second run writes nothing twice.
+ * `data` holds ids and short enums only, never a title or a text: those are read when the list is read, so a rename or
+ * a lost permission shows through. The links to an issue and a handoff cascade, so a deleted object leaves no orphan.
+ */
+export const notification = pgTable(
+  'notification',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    recipientId: uuid('recipient_id').notNull(),
+    kind: text('kind').notNull(),
+    actorId: uuid('actor_id'),
+    issueId: uuid('issue_id'),
+    handoffId: uuid('handoff_id'),
+    commentId: uuid('comment_id'),
+    dedupeKey: text('dedupe_key').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('notification_recipient_dedupe_unique').on(t.recipientId, t.dedupeKey),
+    index('notification_recipient_created_idx').on(t.recipientId, t.createdAt.desc()),
+    // The unread count and the unread list read this one.
+    index('notification_recipient_unread_idx')
+      .on(t.recipientId)
+      .where(sql`${t.readAt} is null and ${t.archivedAt} is null`),
+    foreignKey({
+      name: 'notification_recipient_fk',
+      columns: [t.workspaceId, t.recipientId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+    foreignKey({
+      name: 'notification_actor_fk',
+      columns: [t.workspaceId, t.actorId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+    foreignKey({
+      name: 'notification_issue_fk',
+      columns: [t.workspaceId, t.issueId],
+      foreignColumns: [issue.workspaceId, issue.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'notification_handoff_fk',
+      columns: [t.workspaceId, t.handoffId],
+      foreignColumns: [handoff.workspaceId, handoff.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** A person's choice per kind: whether it shows in the app and whether it goes out as email. No row means the default. */
+export const notificationPreference = pgTable(
+  'notification_preference',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    kind: text('kind').notNull(),
+    inApp: boolean('in_app').notNull(),
+    email: boolean('email').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'notification_preference_pk', columns: [t.memberId, t.kind] }),
+    foreignKey({
+      name: 'notification_preference_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/** How far the notification consumer has read the outbox of a workspace (`event.seq`). One row per workspace. */
+export const notificationCursor = pgTable('notification_cursor', {
+  workspaceId: uuid('workspace_id')
+    .primaryKey()
+    .references(() => workspace.id),
+  lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
+});
+
+/**
  * A cycle of a team: a window of whole wall-clock weeks in the team's zone. Cycles are contiguous (each starts when the
  * one before ends) and store their instants, so history never moves when the team changes its settings. `started_at` and
  * `completed_at` are set by the scheduler.

@@ -29,6 +29,9 @@ import {
   label,
   loginToken,
   member,
+  notification,
+  notificationCursor,
+  notificationPreference,
   project,
   projectMember,
   projectMilestone,
@@ -85,6 +88,9 @@ const TABLES = [
   'initiative_project',
   'issue_activity',
   'issue_template',
+  'notification',
+  'notification_cursor',
+  'notification_preference',
   'project',
   'project_member',
   'project_milestone',
@@ -2798,5 +2804,188 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
     expect(
       await orm.select().from(handoffAttachment).where(eq(handoffAttachment.handoffId, id)),
     ).toEqual([]);
+  });
+});
+
+// Notifications are rows made by the consumer of the outbox. The database holds what makes that safe to repeat and to
+// clean up: one row per (recipient, dedupe key), cascades from the objects they point at, one preference per kind and
+// one cursor per workspace.
+describe.skipIf(!databaseUrl)('notification tables (Postgres)', () => {
+  const getDb = useSharedDatabase();
+
+  const base = (f: WorkspaceFixture, over: Record<string, unknown> = {}) => ({
+    workspaceId: f.workspaceId,
+    recipientId: f.members.member.id,
+    kind: 'mention',
+    dedupeKey: 'comment:1:mention',
+    ...over,
+  });
+  const outcome = (p: PromiseLike<unknown>) =>
+    Promise.resolve(p).then(
+      () => 'inserted',
+      (error) => pgErrorCode(error),
+    );
+
+  it('a dedupe key is unique per recipient, not across recipients', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    await orm.insert(notification).values(base(f));
+    await expect(outcome(orm.insert(notification).values(base(f)))).resolves.toBe('23505');
+    await expect(
+      outcome(orm.insert(notification).values(base(f, { recipientId: f.members.admin.id }))),
+    ).resolves.toBe('inserted');
+    await expect(
+      outcome(orm.insert(notification).values(base(f, { dedupeKey: 'comment:2:mention' }))),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a new notification is unread and not archived, with an empty data object', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [row] = await orm.insert(notification).values(base(f)).returning();
+    expect(row?.readAt).toBeNull();
+    expect(row?.archivedAt).toBeNull();
+    expect(row?.actorId).toBeNull();
+    expect(row?.data).toEqual({});
+    expect(row?.createdAt).toBeInstanceOf(Date);
+  });
+
+  it('a recipient, an actor, an issue and a handoff must belong to the same workspace', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    const [foreignHandoff] = await orm
+      .insert(handoff)
+      .values({
+        workspaceId: b.workspaceId,
+        number: 1,
+        senderId: b.members.owner.id,
+        title: 'Elsewhere',
+        body: '',
+        releaseAt: new Date(),
+      })
+      .returning();
+    await expect(
+      outcome(orm.insert(notification).values(base(a, { recipientId: b.members.member.id }))),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        orm.insert(notification).values(base(a, { dedupeKey: 'k2', actorId: b.members.member.id })),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        orm.insert(notification).values(base(a, { dedupeKey: 'k3', issueId: b.issues.eng[0]?.id })),
+      ),
+    ).resolves.toBe('23503');
+    await expect(
+      outcome(
+        orm
+          .insert(notification)
+          .values(base(a, { dedupeKey: 'k4', handoffId: foreignHandoff?.id })),
+      ),
+    ).resolves.toBe('23503');
+  });
+
+  it('deleting an issue deletes the notifications about it and leaves the others', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const target = f.issues.eng[0]?.id ?? '';
+    await orm
+      .insert(notification)
+      .values([base(f, { dedupeKey: 'a', issueId: target }), base(f, { dedupeKey: 'b' })]);
+    await orm.delete(issue).where(eq(issue.id, target));
+    const left = await orm
+      .select()
+      .from(notification)
+      .where(eq(notification.workspaceId, f.workspaceId));
+    expect(left.map((row) => row.dedupeKey)).toEqual(['b']);
+  });
+
+  it('deleting a handoff deletes the notifications about it', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [h] = await orm
+      .insert(handoff)
+      .values({
+        workspaceId: f.workspaceId,
+        number: 1,
+        senderId: f.members.owner.id,
+        title: 'Hand over',
+        body: '',
+        releaseAt: new Date(),
+      })
+      .returning();
+    await orm
+      .insert(notification)
+      .values([base(f, { dedupeKey: 'a', handoffId: h?.id }), base(f, { dedupeKey: 'b' })]);
+    await orm.delete(handoff).where(eq(handoff.id, h?.id ?? ''));
+    const left = await orm
+      .select()
+      .from(notification)
+      .where(eq(notification.workspaceId, f.workspaceId));
+    expect(left.map((row) => row.dedupeKey)).toEqual(['b']);
+  });
+
+  it('a preference is unique per member and kind', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const row = {
+      workspaceId: f.workspaceId,
+      memberId: f.members.member.id,
+      kind: 'mention',
+      inApp: true,
+      email: false,
+    };
+    await orm.insert(notificationPreference).values(row);
+    await expect(outcome(orm.insert(notificationPreference).values(row))).resolves.toBe('23505');
+    await expect(
+      outcome(orm.insert(notificationPreference).values({ ...row, kind: 'assigned' })),
+    ).resolves.toBe('inserted');
+    await expect(
+      outcome(orm.insert(notificationPreference).values({ ...row, memberId: f.members.admin.id })),
+    ).resolves.toBe('inserted');
+  });
+
+  it('a preference cannot name a member of another workspace', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    await expect(
+      outcome(
+        orm.insert(notificationPreference).values({
+          workspaceId: a.workspaceId,
+          memberId: b.members.member.id,
+          kind: 'mention',
+          inApp: true,
+          email: true,
+        }),
+      ),
+    ).resolves.toBe('23503');
+  });
+
+  it('the cursor is one row per workspace and starts at zero', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [row] = await orm
+      .insert(notificationCursor)
+      .values({ workspaceId: f.workspaceId })
+      .returning();
+    expect(row?.lastSeq).toBe(0);
+    await expect(
+      outcome(orm.insert(notificationCursor).values({ workspaceId: f.workspaceId, lastSeq: 5 })),
+    ).resolves.toBe('23505');
+  });
+
+  it('keeps workspace_id on the notification tables', async () => {
+    const { pool } = getDb();
+    const { rows } = await pool.query(
+      `select t.table_name from information_schema.tables t
+        where t.table_schema = 'public' and t.table_name = any($1::text[])
+          and not exists (select 1 from information_schema.columns c
+                           where c.table_schema = 'public' and c.table_name = t.table_name and c.column_name = 'workspace_id')`,
+      [['notification', 'notification_preference', 'notification_cursor']],
+    );
+    expect(rows).toEqual([]);
   });
 });

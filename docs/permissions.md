@@ -217,6 +217,23 @@ team, and it is **private to the person who sent it and the people it was sent t
 
 Nothing about a handoff reaches the integrator API or its event feed.
 
+## Notifications
+
+A notification is a line in a person's Inbox: a handoff they received, a mention, an assignment, a change to an issue
+they follow. It is **private to its recipient**.
+
+- **Who reads it:** the recipient. No role grants a read: an owner or an admin sees none of someone else's. Marking one
+  read and archiving it are the recipient's too; an id that is not yours is ignored, never an error, so ids cannot be
+  probed. A guest has notifications like anyone else (their own handoffs, mentions in the teams they belong to).
+- **What it shows is judged when it is read, not when it was made:** the issue it points to appears only while the
+  reader can see the issue's team, and a handoff only while the reader may read it. A notification whose subject the
+  reader can no longer see is left out of the list and out of the count, and comes back if they regain the access.
+  Titles are never stored in the notification, so a rename shows through.
+- **Who is notified:** never the person who caused the change, never a service account or a deactivated member, and
+  for a mention or a followed issue only a person who can see the issue's team. A handoff notifies only its sender and
+  its recipients, and only once the handoff is released.
+- **Service tokens** reach no notification route.
+
 ## Who sees email addresses
 
 Owners and admins, in the member list and the invitation list, and nobody else. The member profile that syncs to

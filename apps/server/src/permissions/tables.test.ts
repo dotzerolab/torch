@@ -53,6 +53,9 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   handoff_counter: {
     system: 'numbering of handoffs per workspace; written only by the send service',
   },
+  notification: { object: 'notification' },
+  notification_preference: { object: 'notification' },
+  notification_cursor: { system: 'how far the notification consumer has read the outbox' },
   cycle: { object: 'cycle' },
   cycle_day: { object: 'cycle' },
   project: { object: 'project' },
