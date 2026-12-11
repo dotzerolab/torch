@@ -26,7 +26,16 @@ const workspace = (id: string): SessionWorkspace => ({
   memberId: 'me',
   role: 'member',
 });
-const ENG: SyncedTeam = { id: 't1', workspace_id: 'w1', key: 'ENG', name: 'Eng', private: false };
+const ENG: SyncedTeam = {
+  id: 't1',
+  workspace_id: 'w1',
+  key: 'ENG',
+  name: 'Eng',
+  private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
+};
 const state = (id: string): ShellState => ({
   workspace: workspace(id),
   teams: [ENG],

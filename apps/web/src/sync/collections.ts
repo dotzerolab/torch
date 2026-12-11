@@ -6,6 +6,7 @@ import { FetchError } from '@electric-sql/client';
 import { persistedCollectionOptions } from '@tanstack/browser-db-sqlite-persistence';
 import { electricCollectionOptions } from '@tanstack/electric-db-collection';
 import { createCollection } from '@tanstack/react-db';
+import type { TeamSettings } from '@torch/shared/planning/team-settings';
 import { createDeviceFollower } from './device-follow.ts';
 import { toIssueUpdate } from './issue-update.ts';
 import { hubFor, type MirrorOp } from './mirror.ts';
@@ -29,13 +30,20 @@ import {
 } from './registry.ts';
 import { isSigningOut } from './signing-out.ts';
 
-/** A `team` row as the shape delivers it (column names as in the database). */
+/**
+ * A `team` row as the shape delivers it (column names as in the database). The switches of the planning features ride it
+ * so the sidebar shows Cycles and Triage only for a team that uses them; the time zone and the cadence do not (the settings
+ * dialog reads them over REST).
+ */
 export type SyncedTeam = {
   id: string;
   workspace_id: string;
   key: string;
   name: string;
   private: boolean;
+  cycles_enabled: boolean;
+  triage_enabled: boolean;
+  estimate_scale: TeamSettings['estimateScale'];
 };
 
 /**
@@ -100,6 +108,23 @@ export type SyncedIssue = {
   started_at: string | null;
   completed_at: string | null;
   canceled_at: string | null;
+  /** The cycle, project and project milestone the issue belongs to, when it does. */
+  cycle_id: string | null;
+  project_id: string | null;
+  project_milestone_id: string | null;
+};
+
+/** A `cycle` row of a team's shape: its window and when it started and ended (never the zone it was computed in). */
+export type SyncedCycle = {
+  id: string;
+  workspace_id: string;
+  team_id: string;
+  number: number;
+  name: string | null;
+  starts_at: string;
+  ends_at: string;
+  started_at: string | null;
+  completed_at: string | null;
 };
 
 /** A `label` row. `team_id` is null for a label of the whole workspace; a group (`is_group`) only holds other labels. */
@@ -905,6 +930,27 @@ export function createIssueLinksCollection(
   return createCollection(shaped({ kind: 'issueLinks', workspaceId, teamId }, build, context));
 }
 
+/** The cycles of a team: a snapshot, read again when a cycle screen opens. */
+export function createCyclesCollection(
+  workspaceId: string,
+  teamId: string,
+  id = `cycles-${workspaceId}-${teamId}`,
+  context = NO_CONTEXT,
+) {
+  const build = () =>
+    electricCollectionOptions<SyncedCycle>({
+      id,
+      getKey: (row) => row.id,
+      shapeOptions: shapeOptions(
+        `/api/sync/w/${workspaceId}/teams/${teamId}/cycles`,
+        { workspaceId, teamId },
+        context,
+        { snapshot: true },
+      ),
+    });
+  return createCollection(shaped({ kind: 'cycles', workspaceId, teamId }, build, context));
+}
+
 /** Who follows which issue of the team. A member follows an issue once: the pair is the key. */
 export function createIssueSubscribersCollection(
   workspaceId: string,
@@ -1205,6 +1251,7 @@ export const collectionFactories = {
     createIssueLinksCollection(key.workspaceId, key.teamId, id, context),
   issueSubscribers: (key, id, context) =>
     createIssueSubscribersCollection(key.workspaceId, key.teamId, id, context),
+  cycles: (key, id, context) => createCyclesCollection(key.workspaceId, key.teamId, id, context),
   workspaceLabels: (key, id, context) =>
     createWorkspaceLabelsCollection(key.workspaceId, id, context),
   issueDetail: (key, id, context) =>

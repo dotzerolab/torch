@@ -36,6 +36,7 @@ const KIND_NAMES = [
   'issueRelations',
   'issueLinks',
   'issueSubscribers',
+  'cycles',
   'issueDetail',
   'issueActivity',
   'issueComments',
@@ -736,6 +737,7 @@ describe('snapshot shapes', () => {
   it('names the snapshot kinds: the existing workflow states and the new read-only tables', () => {
     expect([...SNAPSHOT_KINDS].sort()).toEqual(
       [
+        'cycles',
         'documentContent',
         'issueActivity',
         'issueAttachments',
@@ -762,6 +764,32 @@ describe('snapshot shapes', () => {
       expect(isSnapshotKind(kind)).toBe(false);
     }
     expect(isSnapshotKind('nonsense')).toBe(false);
+  });
+
+  it('SNAPSHOT_KINDS contains cycles, a team kind, and the live budget is still four', () => {
+    expect(SNAPSHOT_KINDS).toContain('cycles');
+    expect(isSnapshotKind('cycles')).toBe(true);
+    expect(TEAM_KINDS).toContain('cycles');
+    expect(MAX_LIVE_SHAPES).toBe(4);
+  });
+
+  it('opening a team screen and its cycles keeps liveCount at or under MAX_LIVE_SHAPES', () => {
+    const { factories } = fakeFactories();
+    const overBudget = vi.fn();
+    const registry = createRegistry(factories, { overBudget });
+    openLive(registry);
+    const cycles = { kind: 'cycles', workspaceId: ws, teamId: 't1' } as const;
+
+    registry.get(cycles);
+    registry.hold(cycles);
+
+    expect(registry.liveCount()).toBe(MAX_LIVE_SHAPES);
+    expect(registry.liveCount()).toBeLessThanOrEqual(MAX_LIVE_SHAPES);
+    expect(overBudget).not.toHaveBeenCalled();
+  });
+
+  it('a snapshot of cycles never travels between tabs', () => {
+    expect(isShapeId('cycles:w1:t1')).toBe(false);
   });
 
   it('snapshots are not live: nine open snapshots leave the live count and the budget alone', () => {

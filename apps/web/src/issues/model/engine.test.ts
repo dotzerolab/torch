@@ -64,6 +64,9 @@ function row(
     started_at: null,
     completed_at: null,
     canceled_at: null,
+    cycle_id: null,
+    project_id: null,
+    project_milestone_id: null,
     ...overrides,
   };
   return { id: issue.id, issue, identifier: `ENG-${issue.number}`, labelIds, pending };

@@ -74,6 +74,9 @@ const team = (id: string, key: string, name: string): SyncedTeam => ({
   key,
   name,
   private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 });
 const TEAMS = [
   team('t1', 'ENG', 'Engineering'),
@@ -132,6 +135,9 @@ const issue = (id: string, teamId: string, number: number): SyncedIssue => ({
   started_at: null,
   completed_at: null,
   canceled_at: null,
+  cycle_id: null,
+  project_id: null,
+  project_milestone_id: null,
 });
 const link = (issueId: string, labelId: string): SyncedIssueLabel => ({
   workspace_id: WS,

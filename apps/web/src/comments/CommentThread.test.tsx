@@ -66,7 +66,18 @@ const comment = (id: string, over: Partial<SyncedComment> = {}): SyncedComment =
 });
 
 const shell = (role: ShellState['workspace']['role'], memberId: string): ShellState => {
-  const teams = [{ id: 't1', workspace_id: 'w1', key: 'ENG', name: 'Engineering', private: false }];
+  const teams = [
+    {
+      id: 't1',
+      workspace_id: 'w1',
+      key: 'ENG',
+      name: 'Engineering',
+      private: false,
+      cycles_enabled: false,
+      triage_enabled: false,
+      estimate_scale: 'fibonacci' as const,
+    },
+  ];
   return {
     workspace: { id: 'w1', name: 'Demo', slug: 'demo', memberId, role },
     teams,

@@ -39,8 +39,26 @@ vi.mock('./mutate.ts', () => ({
 const { MyIssuesScreen } = await import('./MyIssuesScreen.tsx');
 
 const TEAMS: SyncedTeam[] = [
-  { id: 't1', workspace_id: 'w', key: 'ENG', name: 'Engineering', private: false },
-  { id: 't2', workspace_id: 'w', key: 'OPS', name: 'Operations', private: true },
+  {
+    id: 't1',
+    workspace_id: 'w',
+    key: 'ENG',
+    name: 'Engineering',
+    private: false,
+    cycles_enabled: false,
+    triage_enabled: false,
+    estimate_scale: 'fibonacci',
+  },
+  {
+    id: 't2',
+    workspace_id: 'w',
+    key: 'OPS',
+    name: 'Operations',
+    private: true,
+    cycles_enabled: false,
+    triage_enabled: false,
+    estimate_scale: 'fibonacci',
+  },
 ];
 
 const row = (n: number, team: 't1' | 't2', extra: Parameters<typeof makeRow>[1] = {}): IssueRow => {

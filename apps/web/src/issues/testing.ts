@@ -94,6 +94,9 @@ export function makeRow(
     started_at: null,
     completed_at: null,
     canceled_at: null,
+    cycle_id: null,
+    project_id: null,
+    project_milestone_id: null,
     ...extra,
   };
   return { id: issue.id, issue, identifier: `ENG-${n}`, labelIds, pending: false };

@@ -34,6 +34,9 @@ const ENG: SyncedTeam = {
   key: 'ENG',
   name: 'Engineering',
   private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 };
 const OPS: SyncedTeam = {
   id: 't2',
@@ -41,6 +44,9 @@ const OPS: SyncedTeam = {
   key: 'OPS',
   name: 'Operations',
   private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 };
 
 const hit = (identifier: string, over: Partial<SearchHitDto> = {}): SearchHitDto => ({

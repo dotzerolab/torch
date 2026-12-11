@@ -24,6 +24,9 @@ const team: SyncedTeam = {
   key: 'ENG',
   name: 'Engineering',
   private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 };
 const summary = (
   id: string,

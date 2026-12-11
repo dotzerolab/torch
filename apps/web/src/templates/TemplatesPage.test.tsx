@@ -38,6 +38,9 @@ const ENG: SyncedTeam = {
   key: 'ENG',
   name: 'Engineering',
   private: false,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 };
 const OPS: SyncedTeam = {
   id: 't2',
@@ -45,6 +48,9 @@ const OPS: SyncedTeam = {
   key: 'OPS',
   name: 'Operations',
   private: true,
+  cycles_enabled: false,
+  triage_enabled: false,
+  estimate_scale: 'fibonacci',
 };
 
 const workspace = (role: SessionWorkspace['role']): SessionWorkspace => ({
