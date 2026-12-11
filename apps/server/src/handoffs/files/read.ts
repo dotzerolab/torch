@@ -79,17 +79,18 @@ export async function listHandoffFiles(
   );
 }
 
-/** A signed URL for one file of a handoff: 10 minutes, a download of `application/octet-stream`. */
-export async function getHandoffFileUrl(
+/**
+ * A ready file of a handoff that the actor may read now (a party, the handoff released and not canceled), or the refusal.
+ * An id that does not exist, a file of another workspace, a handoff the actor is not a party to and one that is not open
+ * are the same 404.
+ */
+export async function findReadableFile(
   orm: Orm,
-  storage: FileStorage,
   requested: ClientActor,
   fileId: string,
-  opts: Clock = {},
-): Promise<HandoffResult<{ url: string; expiresAt: string }>> {
+): Promise<HandoffResult<HandoffAttachmentRow>> {
   if (!isUuid(fileId)) return refuse('not_found', 404);
-  const now = nowOf(opts);
-  const found = await guarded(() =>
+  return guarded(() =>
     orm.transaction(async (tx) => {
       const actor = await currentActor(tx, requested);
       if (!actor) throw refusal('unauthenticated', 401);
@@ -108,6 +109,18 @@ export async function getHandoffFileUrl(
       return file;
     }),
   );
+}
+
+/** A signed URL for one file of a handoff: 10 minutes, a download of `application/octet-stream`. */
+export async function getHandoffFileUrl(
+  orm: Orm,
+  storage: FileStorage,
+  requested: ClientActor,
+  fileId: string,
+  opts: Clock = {},
+): Promise<HandoffResult<{ url: string; expiresAt: string }>> {
+  const now = nowOf(opts);
+  const found = await findReadableFile(orm, requested, fileId);
   if (!found.ok) return found;
   try {
     const url = await sign(storage, found.value);
