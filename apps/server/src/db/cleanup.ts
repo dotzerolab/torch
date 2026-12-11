@@ -1,7 +1,14 @@
 // Housekeeping: rows that nothing reads any more. Sign-in tokens and sessions only ever grow otherwise, and an
 // invitation that was never accepted is no use after its link is long dead. Accepted invitations stay: they are the
 // record of who joined how.
-import { attachment, idempotencyKey, invite, loginToken, session } from '@torch/shared/db/schema';
+import {
+  attachment,
+  handoffAttachment,
+  idempotencyKey,
+  invite,
+  loginToken,
+  session,
+} from '@torch/shared/db/schema';
 import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import { pruneEvents } from '../events/retention.ts';
@@ -17,6 +24,7 @@ export type CleanupCounts = {
   invites: number;
   idempotencyKeys: number;
   pendingAttachments: number;
+  pendingHandoffFiles: number;
   events: number;
 };
 
@@ -55,6 +63,7 @@ export async function cleanupExpiredRows(
     .delete(idempotencyKey)
     .where(lt(idempotencyKey.createdAt, new Date(now.getTime() - DAY_MS)));
   const pendingAttachments = storage ? await removeStaleUploads(orm, now, storage) : 0;
+  const pendingHandoffFiles = storage ? await removeStaleHandoffFiles(orm, now, storage) : 0;
   const events = await pruneEvents(orm, now);
   return {
     loginTokens: loginTokens.rowCount ?? 0,
@@ -62,6 +71,7 @@ export async function cleanupExpiredRows(
     invites: invites.rowCount ?? 0,
     idempotencyKeys: idempotencyKeys.rowCount ?? 0,
     pendingAttachments,
+    pendingHandoffFiles,
     events,
   };
 }
@@ -95,6 +105,51 @@ async function removeStaleUploads(orm: Orm, now: Date, storage: FileStorage): Pr
     const gone = await orm
       .delete(attachment)
       .where(and(eq(attachment.id, row.id), eq(attachment.status, 'pending')));
+    removed += gone.rowCount ?? 0;
+  }
+  return removed;
+}
+
+/**
+ * The same for handoff files: a file that never became ready, or that a removal queued (handoff files pending since
+ * the epoch), loses its staging key and its own key, then its row. A row that belongs to a handoff is never touched here
+ * (a check of the table makes such a row ready), and neither is a ready one.
+ */
+async function removeStaleHandoffFiles(orm: Orm, now: Date, storage: FileStorage): Promise<number> {
+  const stale = await orm
+    .select({
+      id: handoffAttachment.id,
+      workspaceId: handoffAttachment.workspaceId,
+      storageKey: handoffAttachment.storageKey,
+    })
+    .from(handoffAttachment)
+    .where(
+      and(
+        eq(handoffAttachment.status, 'pending'),
+        isNull(handoffAttachment.handoffId),
+        lt(handoffAttachment.createdAt, new Date(now.getTime() - PENDING_UPLOAD_MAX_AGE_MS)),
+      ),
+    )
+    .orderBy(asc(handoffAttachment.createdAt))
+    .limit(ATTACHMENT_BATCH);
+
+  let removed = 0;
+  for (const row of stale) {
+    try {
+      await storage.remove(stagingKeyOf(row.workspaceId, row.id));
+      await storage.remove(row.storageKey);
+    } catch {
+      continue; // the row stays, so the next run tries again
+    }
+    const gone = await orm
+      .delete(handoffAttachment)
+      .where(
+        and(
+          eq(handoffAttachment.id, row.id),
+          eq(handoffAttachment.status, 'pending'),
+          isNull(handoffAttachment.handoffId),
+        ),
+      );
     removed += gone.rowCount ?? 0;
   }
   return removed;
@@ -134,7 +189,7 @@ export function startCleanupSchedule(
     try {
       const counts = await cleanupExpiredRows(orm, now(), opts.storage);
       log(
-        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}`,
+        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}, unfinished handoff files: ${counts.pendingHandoffFiles}`,
       );
     } catch (error) {
       console.error(

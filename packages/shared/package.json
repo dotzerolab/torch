@@ -19,6 +19,7 @@
     "./mutations/workflow": "./src/mutations/workflow.ts",
     "./mutations/comment": "./src/mutations/comment.ts",
     "./mutations/attachment": "./src/mutations/attachment.ts",
+    "./mutations/handoff-file": "./src/mutations/handoff-file.ts",
     "./mutations/document": "./src/mutations/document.ts",
     "./mentions": "./src/mentions.ts",
     "./search": "./src/search.ts",

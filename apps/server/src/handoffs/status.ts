@@ -3,10 +3,16 @@
 // allowed from any step (new straight to working), the same status again is a no-op, a reopen takes done back to working
 // and clears the close, and every other step back is 409 `invalid_transition`. Rows are changed under their own lock, so
 // two calls at once end in a state one of them could have made.
-import { type HandoffStatus, handoff, handoffRecipient } from '@torch/shared/db/schema';
+import {
+  type HandoffAttachmentRow,
+  type HandoffStatus,
+  handoff,
+  handoffRecipient,
+} from '@torch/shared/db/schema';
 import { canManageHandoff, canSetHandoffStatus } from '@torch/shared/permissions';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
+import type { FileStorage } from '../files/storage.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { loadHandoffDtos, type RecipientDto } from './dto.ts';
 import {
@@ -18,6 +24,7 @@ import {
   refuse,
 } from './errors.ts';
 import { recordHandoffEvent } from './events.ts';
+import { finishRemoval, queueHandoffFiles } from './files/removal.ts';
 import { loadHandoffAccess } from './query.ts';
 
 type Clock = { now?: () => Date };
@@ -109,10 +116,11 @@ export async function cancelHandoff(
   orm: Orm,
   actor: ClientActor,
   handoffId: string,
-  opts: Clock = {},
+  opts: Clock & { storage?: FileStorage } = {},
 ): Promise<HandoffResult<{ id: string }>> {
   const now = (opts.now ?? (() => new Date()))();
-  return orm.transaction(async (tx) => {
+  let queued: HandoffAttachmentRow[] = [];
+  const result = await orm.transaction(async (tx) => {
     // Locking the handoff queues this behind a release in flight and keeps the next release from taking it.
     const found = await loadHandoffAccess(tx, actor, handoffId, { lock: true });
     if (!found || !canManageHandoff(actor, found.access)) return refuse('not_found', 404);
@@ -125,9 +133,15 @@ export async function cancelHandoff(
       if (found.row.releasedAt !== null) {
         await recordHandoffEvent(tx, actor, { type: 'handoff.canceled', handoffId });
       }
+      // A canceled handoff keeps no file: they are detached and queued for removal, the objects go after the commit.
+      queued = await queueHandoffFiles(tx, actor.workspaceId, handoffId);
     }
     return { ok: true as const, value: { id: handoffId } };
   });
+  if (opts.storage) {
+    for (const row of queued) await finishRemoval(orm, opts.storage, row);
+  }
+  return result;
 }
 
 /**

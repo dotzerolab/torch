@@ -44,6 +44,7 @@ import { createServiceAccount, createServiceToken } from '../service-accounts/se
 import { openSession } from './admin-helpers.ts';
 import { testBrand } from './auth-app.ts';
 import { CYCLE_ENDPOINTS } from './endpoints-cycles.ts';
+import { HANDOFF_FILE_ENDPOINTS, handoffFileRows } from './endpoints-handoff-files.ts';
 import { PROJECT_ENDPOINTS } from './endpoints-projects.ts';
 import { TRIAGE_ENDPOINTS } from './endpoints-triage.ts';
 import { addMember, createWorkspaceFixture } from './fixtures.ts';
@@ -158,6 +159,17 @@ export type Ids = {
   incomingHandoffId: string;
   strangerHandoffId: string;
   unreleasedHandoffId: string;
+  /**
+   * Files of handoffs (see `endpoints-handoff-files.ts`): a small text file inside each of `handoffId`,
+   * `incomingHandoffId` and `strangerHandoffId`; the caller's own staged file (ready) and staged upload (pending, its
+   * object waiting at the staging key); and a pending upload of somebody else.
+   */
+  handoffFileId: string;
+  incomingHandoffFileId: string;
+  strangerHandoffFileId: string;
+  stagedFileId: string;
+  pendingStagedFileId: string;
+  otherStagedFileId: string;
   /**
    * Cycles, new for the attempt: an active one of the public team and one of the private team, and a completed one of
    * the public team.
@@ -298,6 +310,12 @@ export const PLACEHOLDER_IDS: Ids = {
   incomingHandoffId: ':handoffId',
   strangerHandoffId: ':handoffId',
   unreleasedHandoffId: ':handoffId',
+  handoffFileId: ':fileId',
+  incomingHandoffFileId: ':fileId',
+  strangerHandoffFileId: ':fileId',
+  stagedFileId: ':fileId',
+  pendingStagedFileId: ':fileId',
+  otherStagedFileId: ':fileId',
   cycleId: ':cycleId',
   privateCycleId: ':cycleId',
   completedCycleId: ':cycleId',
@@ -1440,6 +1458,8 @@ export const ENDPOINTS: EndpointCase[] = [
     ),
   ),
 
+  ...HANDOFF_FILE_ENDPOINTS,
+
   // ---- planning: each slice appends its cases to its own module ----
   ...CYCLE_ENDPOINTS,
   ...PROJECT_ENDPOINTS,
@@ -1608,6 +1628,12 @@ export async function newAttempt(
     incomingHandoffId: UNUSED,
     strangerHandoffId: UNUSED,
     unreleasedHandoffId: UNUSED,
+    handoffFileId: UNUSED,
+    incomingHandoffFileId: UNUSED,
+    strangerHandoffFileId: UNUSED,
+    stagedFileId: UNUSED,
+    pendingStagedFileId: UNUSED,
+    otherStagedFileId: UNUSED,
     cycleId: UNUSED,
     privateCycleId: UNUSED,
     completedCycleId: UNUSED,
@@ -1922,7 +1948,16 @@ export async function newAttempt(
     'strangerHandoffId',
     'unreleasedHandoffId',
   ] as const;
-  if (handoffs.some((key) => needs.has(key))) {
+  // A handoff file needs the handoff it sits in.
+  const wants = new Set(needs);
+  for (const [file, parent] of [
+    ['handoffFileId', 'handoffId'],
+    ['incomingHandoffFileId', 'incomingHandoffId'],
+    ['strangerHandoffFileId', 'strangerHandoffId'],
+  ] as const) {
+    if (needs.has(file)) wants.add(parent);
+  }
+  if (handoffs.some((key) => wants.has(key))) {
     const toEngMember = async () =>
       (await addMember(orm, workspaceId, 'member', { teamIds: [ws.teams.eng] })).id;
     const make = async (
@@ -1956,12 +1991,12 @@ export async function newAttempt(
       }
       return sent.value.id;
     };
-    if (needs.has('handoffId')) {
+    if (wants.has('handoffId')) {
       // Sent by the caller to the workspace owner (to the admin of the workspace when the caller is the owner).
       const target = role === 'owner' ? await toEngMember() : ws.ownerId;
       ids.handoffId = await make(actor.id, target, 'sent', true);
     }
-    if (needs.has('incomingHandoffId')) {
+    if (wants.has('incomingHandoffId')) {
       ids.incomingHandoffId = await make(
         ws.ownerId === actor.id ? await toEngMember() : ws.ownerId,
         actor.id,
@@ -1969,7 +2004,7 @@ export async function newAttempt(
         true,
       );
     }
-    if (needs.has('strangerHandoffId')) {
+    if (wants.has('strangerHandoffId')) {
       ids.strangerHandoffId = await make(
         await toEngMember(),
         await toEngMember(),
@@ -1977,11 +2012,15 @@ export async function newAttempt(
         true,
       );
     }
-    if (needs.has('unreleasedHandoffId')) {
+    if (wants.has('unreleasedHandoffId')) {
       const target = role === 'owner' ? await toEngMember() : ws.ownerId;
       ids.unreleasedHandoffId = await make(actor.id, target, 'unreleased', false);
     }
   }
+  await handoffFileRows(
+    { orm, files, workspaceId, teamId: ws.teams.eng, actorId: actor.id, needs },
+    ids,
+  );
   await planningRows(orm, ws, actor.id, uid, needs, ids);
   if (needs.has('inviteId')) ids.inviteId = await pendingInvite('member');
   if (needs.has('adminInviteId')) ids.adminInviteId = await pendingInvite('admin');

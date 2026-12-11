@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import {
   attachment,
+  handoff,
+  handoffAttachment,
   idempotencyKey,
   invite,
   inviteTeam,
@@ -214,6 +216,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 4,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        pendingHandoffFiles: 0,
         events: 0,
       });
       expect(second).toEqual({
@@ -222,6 +225,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 0,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        pendingHandoffFiles: 0,
         events: 0,
       });
     });
@@ -249,6 +253,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         invites: 0,
         idempotencyKeys: 0,
         pendingAttachments: 0,
+        pendingHandoffFiles: 0,
         events: 0,
       });
     });
@@ -381,6 +386,117 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
 
         expect(counts.pendingAttachments).toBe(0);
         expect(await db.orm.select().from(attachment)).toHaveLength(4);
+      });
+    });
+  });
+
+  describe('unfinished handoff files', () => {
+    const HOUR = 60 * MINUTE;
+    async function rowsOf(db: { orm: Orm }, f: WorkspaceFixture) {
+      const make = async (label: string, over: Partial<typeof handoffAttachment.$inferInsert>) => {
+        const [row] = await db.orm
+          .insert(handoffAttachment)
+          .values({
+            workspaceId: f.workspaceId,
+            uploaderId: f.members.member.id,
+            path: `${label}.bin`,
+            pathKey: `${label}.bin`,
+            sizeBytes: 10,
+            storageKey: `workspaces/${f.workspaceId}/handoffs/${crypto.randomUUID()}`,
+            status: 'pending',
+            ...over,
+          })
+          .returning();
+        if (!row) throw new Error('handoff file insert returned no row');
+        return row;
+      };
+      const [h] = await db.orm
+        .insert(handoff)
+        .values({
+          workspaceId: f.workspaceId,
+          number: 1,
+          senderId: f.members.member.id,
+          title: 't',
+          body: '',
+          releaseAt: new Date(),
+        })
+        .returning();
+      return {
+        stale: await make('stale', { createdAt: ago(25 * HOUR) }),
+        fresh: await make('fresh', { createdAt: ago(23 * HOUR) }),
+        ready: await make('ready', {
+          createdAt: ago(5 * DAY),
+          status: 'ready',
+          readyAt: ago(5 * DAY),
+        }),
+        attached: await make('attached', {
+          createdAt: ago(5 * DAY),
+          status: 'ready',
+          readyAt: ago(5 * DAY),
+          handoffId: h?.id ?? '',
+        }),
+        queued: await make('queued', { createdAt: new Date(0) }),
+      };
+    }
+
+    it('removes a pending handoff file after 24 h with its objects and leaves a 23 h one, a ready one and an attached one', async () => {
+      await withTempDatabase(async (db) => {
+        const f = await createWorkspaceFixture(db.orm);
+        const storage = createFakeStorage();
+        const rows = await rowsOf(db, f);
+        for (const row of Object.values(rows)) {
+          storage.put(row.storageKey, new Uint8Array([1]), 'application/octet-stream');
+          storage.put(
+            stagingKeyOf(row.workspaceId, row.id),
+            new Uint8Array([1]),
+            'application/octet-stream',
+          );
+        }
+
+        const first = await cleanupExpiredRows(db.orm, NOW, storage);
+        const second = await cleanupExpiredRows(db.orm, NOW, storage);
+
+        expect(first.pendingHandoffFiles).toBe(2);
+        expect(first.pendingAttachments).toBe(0);
+        expect(second.pendingHandoffFiles).toBe(0);
+        const left = await db.orm.select({ id: handoffAttachment.id }).from(handoffAttachment);
+        expect(left.map((row) => row.id).sort()).toEqual(
+          [rows.fresh.id, rows.ready.id, rows.attached.id].sort(),
+        );
+        // Both keys of the removed rows are gone, and nothing of the kept ones was touched.
+        const kept = [rows.fresh, rows.ready, rows.attached].flatMap((row) => [
+          row.storageKey,
+          stagingKeyOf(row.workspaceId, row.id),
+        ]);
+        expect(storage.keys().sort()).toEqual(kept.sort());
+      });
+    });
+
+    it('keeps the row of an object it could not remove, and tries again on the next run', async () => {
+      await withTempDatabase(async (db) => {
+        const f = await createWorkspaceFixture(db.orm);
+        const storage = createFakeStorage();
+        const rows = await rowsOf(db, f);
+        storage.put(rows.queued.storageKey, new Uint8Array([1]), 'application/octet-stream');
+        storage.faults.remove = true;
+
+        const down = await cleanupExpiredRows(db.orm, NOW, storage);
+        storage.faults.remove = false;
+        const up = await cleanupExpiredRows(db.orm, NOW, storage);
+
+        expect(down.pendingHandoffFiles).toBe(0);
+        expect(up.pendingHandoffFiles).toBe(2);
+        expect(storage.keys()).toEqual([]);
+      });
+    });
+
+    it('leaves handoff file rows alone when no storage is given', async () => {
+      await withTempDatabase(async (db) => {
+        const f = await createWorkspaceFixture(db.orm);
+        await rowsOf(db, f);
+        const counts = await cleanupExpiredRows(db.orm, NOW);
+        expect(counts.pendingHandoffFiles).toBe(0);
+        expect(await db.orm.select().from(handoffAttachment)).toHaveLength(5);
       });
     });
   });

@@ -6,6 +6,7 @@ import { startCleanupSchedule } from './db/cleanup.ts';
 import { createDb } from './db.ts';
 import { readStorageConfig, StorageConfigError } from './files/config.ts';
 import { createS3Storage } from './files/storage.ts';
+import { readHandoffLimits } from './handoffs/files/limits.ts';
 import { startHandoffRelease } from './handoffs/release.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
@@ -58,6 +59,14 @@ try {
   console.error(error.message);
   process.exit(1);
 }
+let handoffLimits: ReturnType<typeof readHandoffLimits>;
+try {
+  handoffLimits = readHandoffLimits(process.env);
+} catch (error) {
+  if (!(error instanceof StorageConfigError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
 const files = storageConfig ? createS3Storage(storageConfig) : undefined;
 if (!files) console.warn('S3_ENDPOINT is not set: attachments are off');
 
@@ -73,7 +82,7 @@ if (db && !mailer)
 const auth =
   db && config ? createSessionActorResolver({ orm: db.orm, appUrl: config.appUrl }) : undefined;
 // The same resolver feeds the sync proxy and the mutation routes: one session decides what a request may see and change.
-const app = createApp({ brand, db, config, mailer, auth, electric, files });
+const app = createApp({ brand, db, config, mailer, auth, electric, files, handoffLimits });
 const server = serve({ fetch: app.fetch, port });
 
 console.info(`server listening on port ${port}`);

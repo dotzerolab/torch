@@ -49,6 +49,7 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   handoff_recipient: {
     system: 'private to sender and recipients; the rules arrive with the handoff permission object',
   },
+  handoff_attachment: { object: 'handoff' },
   handoff_counter: {
     system: 'numbering of handoffs per workspace; written only by the send service',
   },

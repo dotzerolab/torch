@@ -30,7 +30,8 @@ const ORIGIN = 'http://app.example.test';
 describe('handoff routes in the endpoint table', () => {
   const registered = listRoutes(createRouteProbeApp())
     .map((route) => `${route.method} ${route.path}`)
-    .filter((pattern) => pattern.includes('/handoffs'));
+    // The file routes sit under /handoffs/:id too; their cases and counts are in files/routes.test.ts.
+    .filter((pattern) => pattern.includes('/handoffs') && !/\/(files|manifest)$/.test(pattern));
 
   it('every /api/w/:ws/handoffs route has a case, and every case is a route', () => {
     const covered = HANDOFF_CASES.map(patternOf);

@@ -134,6 +134,7 @@ const WITHOUT_OTHER_IDS = [
   'sync: workspace labels',
   'sync: own team memberships',
   'sync: my issues',
+  'handoff files: init',
   'handoffs: inbox',
   'handoffs: sent',
 ];

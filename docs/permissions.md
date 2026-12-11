@@ -208,6 +208,9 @@ team, and it is **private to the person who sent it and the people it was sent t
 - **Who changes it:** a recipient sets only their own status (new, downloaded, working, done) and may reopen it. The
   sender alone nudges (at most once an hour per recipient), cancels, closes it for a recipient and takes a send back
   during the window. A recipient or an administrator never does any of these for somebody else.
+- **Files** are part of their handoff: the same parties, the same 404 for everybody else, whatever the role. Any active
+  person (a guest included) may stage a file; who may receive it is judged when the handoff is sent. A download link or a
+  text read needs a handoff that is released and not canceled, for the sender too.
 - **The linked issue** is shown to a reader only when that reader can see the issue's team; otherwise the link is
   hidden, with no identifier or title.
 - **Team load and the report** list who has what, with titles, for every member who is not a guest.

@@ -1224,6 +1224,67 @@ export const handoffRecipient = pgTable(
   ],
 );
 
+/** The two states of a handoff file: the row exists as soon as the browser may send it, and is ready once verified. */
+export const HANDOFF_FILE_STATUSES = ['pending', 'ready'] as const;
+export type HandoffFileStatus = (typeof HANDOFF_FILE_STATUSES)[number];
+
+/**
+ * A file of a handoff (a folder is a set of files with relative paths). It is staged by its uploader first, with
+ * `handoff_id` null, and joins the handoff when that is sent. The bytes live in object storage under `storage_key`,
+ * which is never shown to a client: reads go through a signed URL minted after the permission check. Any file type is
+ * kept, stored as `application/octet-stream` and only ever downloaded. `path_key` is the folded path: two files of one
+ * handoff cannot share it, so names that differ only in case or Unicode normalisation do not collide on a download.
+ * Limits (per file, per handoff) are checked by the service against its settings; the checks here only bound the data.
+ */
+export const handoffAttachment = pgTable(
+  'handoff_attachment',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    handoffId: uuid('handoff_id'),
+    uploaderId: uuid('uploader_id').notNull(),
+    path: text('path').notNull(),
+    pathKey: text('path_key').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    contentType: text('content_type').notNull().default('application/octet-stream'),
+    storageKey: text('storage_key').notNull().unique(),
+    status: text('status', { enum: HANDOFF_FILE_STATUSES }).notNull().default('pending'),
+    createdAt: createdAt(),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [
+    // A null handoff never collides (a staged file is checked against the others when it is attached).
+    unique('handoff_attachment_path_unique').on(t.handoffId, t.pathKey),
+    index('handoff_attachment_uploader_idx').on(t.uploaderId, t.status, t.createdAt),
+    index('handoff_attachment_handoff_idx').on(t.handoffId),
+    // The cleanup job finds old pending rows here.
+    index('handoff_attachment_status_created_idx').on(t.status, t.createdAt),
+    check('handoff_attachment_size_range', sql`${t.sizeBytes} between 1 and 5368709120`),
+    check('handoff_attachment_path_length', sql`char_length(${t.path}) between 1 and 500`),
+    check('handoff_attachment_content_type', sql`${t.contentType} = 'application/octet-stream'`),
+    check('handoff_attachment_status_known', sql`${t.status} in ('pending', 'ready')`),
+    // A file inside a handoff has been verified: only a ready file can be attached.
+    check(
+      'handoff_attachment_attached_is_ready',
+      sql`${t.handoffId} is null or ${t.status} = 'ready'`,
+    ),
+    check(
+      'handoff_attachment_ready_at_matches_status',
+      sql`(${t.status} = 'ready') = (${t.readyAt} is not null)`,
+    ),
+    foreignKey({
+      name: 'handoff_attachment_handoff_fk',
+      columns: [t.workspaceId, t.handoffId],
+      foreignColumns: [handoff.workspaceId, handoff.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'handoff_attachment_uploader_fk',
+      columns: [t.workspaceId, t.uploaderId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
 /**
  * A cycle of a team: a window of whole wall-clock weeks in the team's zone. Cycles are contiguous (each starts when the
  * one before ends) and store their instants, so history never moves when the team changes its settings. `started_at` and
@@ -1523,6 +1584,7 @@ export type DocumentRow = typeof document.$inferSelect;
 export type DocumentRevisionRow = typeof documentRevision.$inferSelect;
 export type HandoffRow = typeof handoff.$inferSelect;
 export type HandoffRecipientRow = typeof handoffRecipient.$inferSelect;
+export type HandoffAttachmentRow = typeof handoffAttachment.$inferSelect;
 export type LoginTokenRow = typeof loginToken.$inferSelect;
 export type SessionRow = typeof session.$inferSelect;
 export type InviteRow = typeof invite.$inferSelect;

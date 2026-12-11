@@ -165,6 +165,21 @@ signs each download, and never carries the file. Without `S3_ENDPOINT` the serve
 - **Limits:** 25 MiB per file, 50 files per issue, a fixed list of types (images, PDF, text, CSV, Markdown, JSON, zip and
   Office files). SVG and HTML are never accepted.
 
+### Handoff files
+
+Handoffs carry files of any type through the same storage and bucket: they are stored as `application/octet-stream`,
+downloaded only (never shown inside a page) and never served without a signed URL. Nothing to add to the bucket rules:
+the CORS rule above already allows POST and GET from the app origin, and the `uploads/` expiry covers handoff staging
+too. A verified file is copied to `workspaces/<workspace>/handoffs/<id>`.
+
+- **Two new variables:** `HANDOFF_MAX_FILE_BYTES` (default 100 MiB) and `HANDOFF_MAX_TOTAL_BYTES` (default 1 GiB, the
+  most one handoff may carry and the most one person may keep staged). Both are whole numbers of bytes from 1 to
+  5 GiB, the most one presigned upload can carry; the file limit must not exceed the total. A wrong value stops the
+  server at startup and names the variable. Set them in production if the defaults do not suit you.
+- **Download links live 10 minutes.** A link is minted when a recipient asks for a file, is never stored and is not
+  logged.
+- **Unfinished uploads** leave a row the server deletes after 24 hours with their objects, like attachments.
+
 ## 9. An external system calling the API
 
 The integrator API ([api/v1.md](api/v1.md)) is on the same address as the web app, under `/api/v1`. What the operator

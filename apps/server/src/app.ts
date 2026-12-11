@@ -11,6 +11,9 @@ import type { Db } from './db.ts';
 import { createDocumentRoutes } from './documents/routes.ts';
 import { createAttachmentRoutes } from './files/routes.ts';
 import type { FileStorage } from './files/storage.ts';
+import type { HandoffLimits } from './handoffs/files/limits.ts';
+import { readHandoffLimits } from './handoffs/files/limits.ts';
+import { createHandoffFileRoutes } from './handoffs/files/routes.ts';
 import { createHandoffRoutes } from './handoffs/routes.ts';
 import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
@@ -47,6 +50,8 @@ export type AppDeps = {
   auth?: ActorResolver;
   /** Object storage for attachments (S3_ENDPOINT and friends). Absent: the attachment routes answer 503 `storage_unavailable`. */
   files?: FileStorage;
+  /** Size limits of handoff files (HANDOFF_MAX_FILE_BYTES, HANDOFF_MAX_TOTAL_BYTES); the defaults when absent. */
+  handoffLimits?: HandoffLimits;
   /** Replaces `fetch` towards Electric in tests. */
   fetchUpstream?: typeof fetch;
   /** Clock for sessions and tokens; tests move it. */
@@ -186,7 +191,27 @@ export function createApp(deps: AppDeps): App {
   if (deps.db?.orm && deps.auth) {
     app.route('/api', createIssueRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createCommentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
-    app.route('/api', createHandoffRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
+    const handoffLimits = deps.handoffLimits ?? readHandoffLimits({});
+    app.route(
+      '/api',
+      createHandoffRoutes({
+        orm: deps.db.orm,
+        auth: deps.auth,
+        now: deps.now,
+        files: deps.files,
+        limits: handoffLimits,
+      }),
+    );
+    app.route(
+      '/api',
+      createHandoffFileRoutes({
+        orm: deps.db.orm,
+        auth: deps.auth,
+        files: deps.files,
+        limits: handoffLimits,
+        now: deps.now,
+      }),
+    );
     app.route(
       '/api',
       createAttachmentRoutes({ orm: deps.db.orm, auth: deps.auth, files: deps.files }),

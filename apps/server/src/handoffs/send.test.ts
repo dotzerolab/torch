@@ -1,11 +1,20 @@
-import { handoff, handoffCounter, handoffRecipient, member } from '@torch/shared/db/schema';
+import {
+  handoff,
+  handoffAttachment,
+  handoffCounter,
+  handoffRecipient,
+  member,
+} from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createFakeStorage } from '../files/fake-storage.ts';
 import { addMember, createWorkspaceFixture } from '../test/fixtures.ts';
-import { actorOf, freshTeam, makeIssue } from '../test/issue-helpers.ts';
+import { actorOf, freshTeam, makeIssue, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { OCTET, readyFile } from './files/test-helpers.ts';
+import { getHandoff } from './query.ts';
 import { sendHandoff, undoSend } from './send.ts';
-import { at, clock, got, nextKey, send, T0 } from './test-helpers.ts';
+import { at, clock, got, nextKey, releaseRow, send, T0 } from './test-helpers.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -353,21 +362,183 @@ describe.skipIf(!databaseUrl)('send a handoff', () => {
     expect(await ask({ body: '😀'.repeat(100_000) })).toMatchObject({ ok: true });
   });
 
-  it('attachmentIds are accepted as input and answered 422 attachments_unavailable until files arrive', async () => {
-    const w = await world();
-    const actor = await actorOf(w.db, w.f, 'owner');
-    const result = await sendHandoff(
-      w.db.orm,
-      actor,
-      {
-        title: 'With files',
-        body: '',
-        recipientIds: [w.f.members.member.id],
-        attachmentIds: ['99999999-9999-4999-8999-999999999999'],
-      },
-      { idempotencyKey: nextKey(), now: clock(T0) },
-    );
-    expect(result).toMatchObject({ ok: false, status: 422, code: 'attachments_unavailable' });
+  describe('with files', () => {
+    const sendWith = async (
+      w: Awaited<ReturnType<typeof world>>,
+      from: Who,
+      to: Who[],
+      attachmentIds: string[],
+      over: { limits?: { maxFileBytes: number; maxTotalBytes: number }; key?: string } = {},
+    ) =>
+      sendHandoff(
+        w.db.orm,
+        await actorOf(w.db, w.f, from),
+        {
+          title: 'With files',
+          body: '',
+          recipientIds: to.map((who) => w.f.members[who].id),
+          attachmentIds,
+        },
+        {
+          idempotencyKey: over.key ?? nextKey(),
+          now: clock(T0),
+          ...(over.limits ? { limits: over.limits } : {}),
+        },
+      );
+    const rowOf = async (w: Awaited<ReturnType<typeof world>>, id: string) => {
+      const [row] = await w.db.orm
+        .select()
+        .from(handoffAttachment)
+        .where(eq(handoffAttachment.id, id));
+      return row;
+    };
+
+    it('a send with two ready files attaches both and lists them to sender and recipient', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const a = await readyFile(w, storage, 'owner', { path: 'src/b.txt', size: 20 });
+      const b = await readyFile(w, storage, 'owner', { path: 'src/a.txt', size: 10 });
+
+      const sent = got(await sendWith(w, 'owner', ['member'], [a.id, b.id])).value;
+
+      expect(sent.attachments).toEqual([
+        { id: b.id, path: 'src/a.txt', size: 10, contentType: OCTET },
+        { id: a.id, path: 'src/b.txt', size: 20, contentType: OCTET },
+      ]);
+      expect((await rowOf(w, a.id))?.handoffId).toBe(sent.id);
+      // Released, the recipient reads the same list.
+      await releaseRow(w, sent.id);
+      const seen = got(await getHandoff(w.db.orm, await actorOf(w.db, w.f, 'member'), sent.id));
+      expect(seen.value.attachments.map((x) => x.path)).toEqual(['src/a.txt', 'src/b.txt']);
+      expect(JSON.stringify(seen.value)).not.toContain('workspaces/');
+    });
+
+    it('a send with a file of another member, a pending file, an already attached file or a duplicate path is 422 invalid_attachment', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const mine = await readyFile(w, storage, 'owner', { path: 'x.txt' });
+      const theirs = await readyFile(w, storage, 'admin', { path: 'y.txt' });
+      const pendingId = crypto.randomUUID();
+      await w.db.orm.insert(handoffAttachment).values({
+        id: pendingId,
+        workspaceId: w.f.workspaceId,
+        uploaderId: w.f.members.owner.id,
+        path: 'p.txt',
+        pathKey: 'p.txt',
+        sizeBytes: 5,
+        storageKey: `k/${pendingId}`,
+      });
+      const clash = await readyFile(w, storage, 'owner', { path: 'X.TXT' });
+      const first = got(await sendWith(w, 'owner', ['member'], [mine.id])).value;
+      const refused = { ok: false, status: 422, code: 'invalid_attachment' };
+
+      expect(await sendWith(w, 'owner', ['member'], [theirs.id])).toMatchObject(refused);
+      expect(await sendWith(w, 'owner', ['member'], [pendingId])).toMatchObject(refused);
+      expect(await sendWith(w, 'owner', ['admin'], [mine.id])).toMatchObject(refused);
+      // Folded paths collide even though the names differ.
+      const other = await readyFile(w, storage, 'owner', { path: 'x.txt' });
+      expect(await sendWith(w, 'owner', ['member'], [other.id, clash.id])).toMatchObject(refused);
+      // An id that does not exist, and one of someone else's, are the same answer.
+      const unknown = await sendWith(w, 'owner', ['member'], [crypto.randomUUID()]);
+      const foreign = await sendWith(w, 'owner', ['member'], [theirs.id]);
+      expect(unknown).toEqual(foreign);
+      expect(JSON.stringify(unknown)).not.toContain(theirs.id);
+      // Nothing was attached by a refused send, and the file stayed with its first handoff.
+      expect((await rowOf(w, theirs.id))?.handoffId).toBeNull();
+      expect((await rowOf(w, other.id))?.handoffId).toBeNull();
+      expect((await rowOf(w, mine.id))?.handoffId).toBe(first.id);
+    });
+
+    it('the total over the limit is refused at send even if each file was fine', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const a = await readyFile(w, storage, 'owner', { path: 'a', size: 1000 });
+      const b = await readyFile(w, storage, 'owner', { path: 'b', size: 1000 });
+      const limits = { maxFileBytes: 1000, maxTotalBytes: 1500 };
+
+      expect(await sendWith(w, 'owner', ['member'], [a.id], { limits })).toMatchObject({
+        ok: true,
+      });
+      const c = await readyFile(w, storage, 'owner', { path: 'c', size: 1000 });
+      const refused = await sendWith(w, 'owner', ['member'], [b.id, c.id], { limits });
+      expect(refused).toMatchObject({
+        ok: false,
+        status: 422,
+        code: 'invalid_attachment',
+        details: { maxBytes: 1500 },
+      });
+    });
+
+    it('a thousand files are attached by one send, a thousand and one are refused', async () => {
+      const w = await world();
+      const rows = Array.from({ length: 1000 }, (_, i) => ({
+        id: crypto.randomUUID(),
+        workspaceId: w.f.workspaceId,
+        uploaderId: w.f.members.owner.id,
+        path: `d/f${i}`,
+        pathKey: `d/f${i}`,
+        sizeBytes: 1,
+        storageKey: `k/${crypto.randomUUID()}`,
+        status: 'ready' as const,
+        readyAt: new Date(),
+      }));
+      await w.db.orm.insert(handoffAttachment).values(rows);
+      const ids = rows.map((r) => r.id);
+
+      expect(await sendWith(w, 'owner', ['member'], [...ids, crypto.randomUUID()])).toMatchObject({
+        ok: false,
+        status: 400,
+      });
+      const sent = got(await sendWith(w, 'owner', ['member'], ids)).value;
+      expect(sent.attachments).toHaveLength(1000);
+    });
+
+    it('the same file twice in one send is attached once, and a replay attaches nothing more', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const a = await readyFile(w, storage, 'owner');
+      const key = nextKey();
+
+      const first = got(await sendWith(w, 'owner', ['member'], [a.id, a.id], { key }));
+      const again = got(await sendWith(w, 'owner', ['member'], [a.id], { key }));
+
+      expect(first.value.attachments).toHaveLength(1);
+      expect(again.replayed).toBe(true);
+      expect(again.value.id).toBe(first.value.id);
+      // The same key with other files is a different request.
+      const b = await readyFile(w, storage, 'owner', { path: 'b' });
+      expect(await sendWith(w, 'owner', ['member'], [b.id], { key })).toMatchObject({
+        ok: false,
+        status: 422,
+        code: 'idempotency_key_reused',
+      });
+    });
+
+    it('two sends racing for one file attach it once', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const a = await readyFile(w, storage, 'owner');
+      const results = await Promise.all([
+        sendWith(w, 'owner', ['member'], [a.id]),
+        sendWith(w, 'owner', ['admin'], [a.id]),
+      ]);
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(results.filter((r) => !r.ok)).toEqual([
+        expect.objectContaining({ status: 422, code: 'invalid_attachment' }),
+      ]);
+    });
+
+    it('a guest sends files to a person they can see; a refused recipient leaves the files staged', async () => {
+      const w = await world();
+      const storage = createFakeStorage();
+      const a = await readyFile(w, storage, 'guest', { path: 'g' });
+      expect(await sendWith(w, 'guest', ['outsider'], [a.id])).toMatchObject({
+        ok: false,
+        code: 'invalid_recipient',
+      });
+      expect((await rowOf(w, a.id))?.handoffId).toBeNull();
+      expect(await sendWith(w, 'guest', ['member'], [a.id])).toMatchObject({ ok: true });
+    });
   });
 
   it('a refused send leaves no handoff, no number and no key behind', async () => {
