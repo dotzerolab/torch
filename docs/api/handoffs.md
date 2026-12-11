@@ -63,6 +63,6 @@ for a reader who is not a party to it.
 ## Errors
 
 `not_found` 404 · `invalid_input` 400 · `idempotency_key_required` 400 · `idempotency_key_reused` 422 ·
-`invalid_recipient` 422 · `attachments_unavailable` 422 (files are not part of a handoff yet) · `already_released` 409 ·
+`invalid_recipient` 422 · `invalid_attachment` 422 · `already_released` 409 ·
 `not_released` 409 · `invalid_transition` 409 · `nudge_too_soon` 429 (`details.retryAfterSeconds`, `Retry-After`) ·
 `rate_limited` 429.

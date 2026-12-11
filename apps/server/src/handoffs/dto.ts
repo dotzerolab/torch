@@ -7,6 +7,7 @@ import {
   type HandoffRow,
   type HandoffStatus,
   handoff,
+  handoffAttachment,
   handoffRecipient,
   issue,
   member,
@@ -14,8 +15,9 @@ import {
   teamMember,
 } from '@torch/shared/db/schema';
 import { type Actor, canReadHandoff, canSeeMember, canSeeTeam } from '@torch/shared/permissions';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
+import { type HandoffFileDto, toHandoffFileDto } from './files/dto.ts';
 
 export type PersonRef = { id: string; name: string; handle: string };
 
@@ -45,8 +47,8 @@ export type HandoffDto = {
   releasedAt: string | null;
   canceledAt: string | null;
   recipients: RecipientDto[];
-  /** Files arrive with the file task; always empty until then. */
-  attachments: [];
+  /** The files of the handoff, by path: id, path, size and the fixed type. Never a storage key. */
+  attachments: HandoffFileDto[];
 };
 
 const iso = (value: Date | null): string | null => (value ? value.toISOString() : null);
@@ -209,6 +211,25 @@ export async function loadHandoffDtos(
       .map((parent) => parent.id),
   );
 
+  // Only verified files belong to a handoff (a check of the table), in path order.
+  const fileRows = await db
+    .select()
+    .from(handoffAttachment)
+    .where(
+      and(
+        eq(handoffAttachment.workspaceId, viewer.workspaceId),
+        inArray(handoffAttachment.handoffId, handoffIds),
+        eq(handoffAttachment.status, 'ready'),
+      ),
+    )
+    .orderBy(asc(handoffAttachment.pathKey), asc(handoffAttachment.id));
+  const filesOf = new Map<string, HandoffFileDto[]>();
+  for (const file of fileRows) {
+    const list = filesOf.get(file.handoffId ?? '') ?? [];
+    list.push(toHandoffFileDto(file));
+    filesOf.set(file.handoffId ?? '', list);
+  }
+
   const toDto = (row: HandoffRow): HandoffDto => {
     const sender = senderById.get(row.senderId);
     if (!sender) throw new Error('a handoff without its sender');
@@ -259,7 +280,7 @@ export async function loadHandoffDtos(
           (a, b) =>
             a.member.name.localeCompare(b.member.name) || a.member.id.localeCompare(b.member.id),
         ),
-      attachments: [],
+      attachments: filesOf.get(row.id) ?? [],
     };
   };
 

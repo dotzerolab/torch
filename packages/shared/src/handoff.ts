@@ -1,5 +1,6 @@
 // What a handoff is made of, shared by the server and the web: no Node imports, nothing here touches the database.
 import { z } from 'zod';
+import { MAX_FILES_PER_HANDOFF } from './mutations/handoff-file.ts';
 
 export { HANDOFF_STATUSES, type HandoffStatus } from './db/enums.ts';
 
@@ -16,7 +17,7 @@ export const HANDOFF_LIMITS = {
   message: 200,
   project: 64,
   recipients: 50,
-  attachments: 50,
+  attachments: MAX_FILES_PER_HANDOFF,
 } as const;
 
 /** A handoff project tag: letters, digits, dot, underscore and dash. */
@@ -54,8 +55,8 @@ const line = (max: number, min = 0) =>
 
 /**
  * A handoff to send. The title is one line; the message (a line shown in mail and lists) is optional and one line;
- * recipients are 1 to 50 people (a repeated id is merged by the service); `attachmentIds` is accepted and refused until
- * files can be attached.
+ * recipients are 1 to 50 people (a repeated id is merged by the service); `attachmentIds` are staged files of the sender
+ * (up to 1000, a folder is a set of files), attached when the handoff is sent.
  */
 export const sendHandoffInput = z.strictObject({
   title: line(HANDOFF_LIMITS.title, 1),

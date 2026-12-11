@@ -40,6 +40,7 @@ import {
 } from '../errors.ts';
 import { type HandoffFileDto, toHandoffFileDto } from './dto.ts';
 import type { HandoffLimits } from './limits.ts';
+import { finishRemoval, queueRemoval } from './removal.ts';
 
 export type { HandoffFileDto };
 
@@ -47,8 +48,6 @@ export type { HandoffFileDto };
 export const HANDOFF_UPLOAD_LIFETIME_SECONDS = 900;
 /** Uploads one person may have open (pending, not yet verified) at the same time. */
 export const MAX_OPEN_HANDOFF_UPLOADS = 50;
-/** The created-at of a row that queued its own removal: older than any limit, so the next cleanup run takes it. */
-const QUEUED_AT = new Date(0);
 
 type Clock = { now?: () => Date };
 const nowOf = (opts: Clock) => (opts.now ?? (() => new Date()))();
@@ -90,42 +89,6 @@ const lockFile = async (tx: Tx, workspaceId: string, id: string) =>
       .where(and(eq(handoffAttachment.workspaceId, workspaceId), eq(handoffAttachment.id, id)))
       .for('no key update')
   )[0];
-
-/** Turns a row into a queued removal: pending, as old as can be, never counted, never completable. */
-const queueRemoval = (tx: Tx, row: HandoffAttachmentRow) =>
-  tx
-    .update(handoffAttachment)
-    .set({ status: 'pending', readyAt: null, createdAt: QUEUED_AT })
-    .where(
-      and(eq(handoffAttachment.workspaceId, row.workspaceId), eq(handoffAttachment.id, row.id)),
-    );
-
-/**
- * After the commit: removes the staged object (it may have been sent again), then the published one, then the row. A
- * failure leaves the queued row for the cleanup job, which removes both keys again.
- */
-async function finishRemoval(
-  orm: Orm,
-  storage: FileStorage,
-  row: HandoffAttachmentRow,
-): Promise<void> {
-  try {
-    await storage.remove(stagingKeyOf(row.workspaceId, row.id));
-    await storage.remove(row.storageKey);
-    await orm
-      .delete(handoffAttachment)
-      .where(
-        and(
-          eq(handoffAttachment.workspaceId, row.workspaceId),
-          eq(handoffAttachment.id, row.id),
-          eq(handoffAttachment.status, 'pending'),
-          isNull(handoffAttachment.handoffId),
-        ),
-      );
-  } catch {
-    // The queued row stays; the next cleanup run removes the objects and the row.
-  }
-}
 
 const storageUnavailable = () => refuse('storage_unavailable', 503);
 
@@ -305,6 +268,8 @@ export async function completeHandoffFile(
   try {
     verdict = await copyAndVerify(storage, pending, attemptKey);
   } catch {
+    // A copy that succeeded before the check threw is otherwise orphaned.
+    await dropAttempt();
     return storageUnavailable();
   }
   if (verdict === 'missing') {

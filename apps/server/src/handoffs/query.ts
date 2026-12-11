@@ -215,28 +215,33 @@ export async function takeHandoff(
   return orm.transaction(async (tx) => {
     const found = await readableHandoff(tx, actor, id);
     if (!found) return refuse('not_found', 404);
-    const [mine] = await tx
-      .select()
-      .from(handoffRecipient)
-      .where(and(eq(handoffRecipient.handoffId, id), eq(handoffRecipient.memberId, actor.memberId)))
-      .for('update');
-    if (mine && mine.status === 'new') {
-      await tx
-        .update(handoffRecipient)
-        .set({ status: 'downloaded', statusChangedAt: now, downloadedAt: now })
-        .where(
-          and(eq(handoffRecipient.handoffId, id), eq(handoffRecipient.memberId, actor.memberId)),
-        );
-      await recordHandoffEvent(tx, actor, {
-        type: 'handoff.recipient_status_changed',
-        handoffId: id,
-        recipientId: actor.memberId,
-        from: 'new',
-        to: 'downloaded',
-      });
-    }
+    await markDownloaded(tx, actor, id, now);
     const [dto] = await loadHandoffDtos(tx, actor, [id]);
     return dto ? { ok: true as const, value: dto } : refuse('not_found', 404);
+  });
+}
+
+/**
+ * The actor's own recipient row moves from `new` to `downloaded`, once, with its event. It never lowers a later step, and
+ * the sender (who has no recipient row) changes nothing. The caller has checked that the actor may read the handoff.
+ */
+export async function markDownloaded(tx: Tx, actor: ClientActor, id: string, now: Date) {
+  const [mine] = await tx
+    .select()
+    .from(handoffRecipient)
+    .where(and(eq(handoffRecipient.handoffId, id), eq(handoffRecipient.memberId, actor.memberId)))
+    .for('update');
+  if (mine?.status !== 'new') return;
+  await tx
+    .update(handoffRecipient)
+    .set({ status: 'downloaded', statusChangedAt: now, downloadedAt: now })
+    .where(and(eq(handoffRecipient.handoffId, id), eq(handoffRecipient.memberId, actor.memberId)));
+  await recordHandoffEvent(tx, actor, {
+    type: 'handoff.recipient_status_changed',
+    handoffId: id,
+    recipientId: actor.memberId,
+    from: 'new',
+    to: 'downloaded',
   });
 }
 

@@ -40,7 +40,6 @@ export const ISSUE_ERROR_CODES = [
   'idempotency_key_required',
   // Handoffs.
   'invalid_recipient',
-  'attachments_unavailable',
   'already_released',
   'not_released',
   'invalid_transition',
@@ -52,7 +51,6 @@ export const ISSUE_ERROR_CODES = [
 /** The refusals only handoffs answer. Their screens arrive with the Inbox, which adds the texts the web check wants. */
 export const HANDOFF_ERROR_CODES: readonly IssueErrorCode[] = [
   'invalid_recipient',
-  'attachments_unavailable',
   'already_released',
   'not_released',
   'invalid_transition',
@@ -109,7 +107,6 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   idempotency_key_required:
     'Send an Idempotency-Key header (1 to 128 visible characters) with every write.',
   invalid_recipient: 'A recipient does not exist or cannot receive handoffs from you.',
-  attachments_unavailable: 'Files cannot be attached to a handoff yet.',
   already_released: 'The undo window of this handoff has closed.',
   not_released: 'This handoff has not been released yet.',
   invalid_transition: 'A status cannot go back to an earlier step.',

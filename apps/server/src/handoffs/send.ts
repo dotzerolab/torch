@@ -4,6 +4,7 @@
 // committed; a refusal is thrown inside it and rolls everything back, the idempotency claim included. No storage call
 // happens here.
 import {
+  type HandoffAttachmentRow,
   handoff,
   handoffCounter,
   handoffRecipient,
@@ -14,6 +15,10 @@ import {
 } from '@torch/shared/db/schema';
 import { type SendHandoffInput, sendHandoffInput, UNDO_SEND_SECONDS } from '@torch/shared/handoff';
 import {
+  HANDOFF_DEFAULT_MAX_FILE_BYTES,
+  HANDOFF_DEFAULT_MAX_TOTAL_BYTES,
+} from '@torch/shared/mutations/handoff-file';
+import {
   type Actor,
   canReadHandoff,
   canSeeMember,
@@ -22,6 +27,7 @@ import {
 } from '@torch/shared/permissions';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
+import type { FileStorage } from '../files/storage.ts';
 import { claimIdempotency, requestHashOf, storeIdempotent } from '../mutations/idempotency.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
@@ -35,6 +41,9 @@ import {
   refusal,
   refuse,
 } from './errors.ts';
+import { attachFiles, lockAttachableFiles } from './files/attach.ts';
+import type { HandoffLimits } from './files/limits.ts';
+import { finishRemoval, queueHandoffFiles } from './files/removal.ts';
 
 const KEY = /^[\x21-\x7e]{1,128}$/;
 
@@ -145,7 +154,7 @@ export async function sendHandoff(
   orm: Orm,
   requested: ClientActor,
   input: SendHandoffInput,
-  opts: { idempotencyKey: string | undefined } & Clock,
+  opts: { idempotencyKey: string | undefined; limits?: HandoffLimits } & Clock,
 ): Promise<HandoffResult<HandoffDto>> {
   const key = opts.idempotencyKey;
   if (key === undefined) return refuse('idempotency_key_required', 400);
@@ -157,8 +166,12 @@ export async function sendHandoff(
   const parsed = sendHandoffInput.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error);
   const data = parsed.data;
-  if (data.attachmentIds?.length) return refuse('attachments_unavailable', 422);
   const recipientIds = [...new Set(data.recipientIds)].sort();
+  const attachmentIds = [...new Set(data.attachmentIds ?? [])].sort();
+  const limits = opts.limits ?? {
+    maxFileBytes: HANDOFF_DEFAULT_MAX_FILE_BYTES,
+    maxTotalBytes: HANDOFF_DEFAULT_MAX_TOTAL_BYTES,
+  };
   const now = (opts.now ?? (() => new Date()))();
 
   try {
@@ -176,6 +189,8 @@ export async function sendHandoff(
           replyToId: data.replyToId ?? null,
           issueId: data.issueId ?? null,
           recipientIds,
+          // Only when there are files, so the hash of a send without files is the one it always was.
+          ...(attachmentIds.length ? { attachmentIds } : {}),
         }),
       );
       if ('replay' in claim) {
@@ -197,6 +212,14 @@ export async function sendHandoff(
       if (data.issueId && !(await canSeeIssue(tx, requested, data.issueId))) {
         throw refusal('not_found', 404);
       }
+
+      const files = await lockAttachableFiles(
+        tx,
+        requested.workspaceId,
+        requested.memberId,
+        attachmentIds,
+        limits,
+      );
 
       // One statement: the row lock it takes is held to commit, so concurrent sends are numbered one after the other.
       const [counter] = await tx
@@ -234,6 +257,7 @@ export async function sendHandoff(
           statusChangedAt: now,
         })),
       );
+      await attachFiles(tx, requested.workspaceId, created.id, files);
       await storeIdempotent(tx, requested, key, 201, { handoffId: created.id });
 
       const [dto] = await loadHandoffDtos(tx, requested, [created.id]);
@@ -255,12 +279,13 @@ export async function undoSend(
   orm: Orm,
   requested: ClientActor,
   handoffId: string,
-  opts: Clock = {},
+  opts: Clock & { storage?: FileStorage } = {},
 ): Promise<HandoffResult<{ id: string }>> {
   if (!isUuid(handoffId)) return refuse('not_found', 404);
   const now = (opts.now ?? (() => new Date()))();
+  let queued: HandoffAttachmentRow[] = [];
   try {
-    return await orm.transaction(async (tx) => {
+    const result = await orm.transaction(async (tx) => {
       // The row lock queues this behind a release in flight: the release wins and this sees `released_at`.
       const [row] = await tx
         .select({
@@ -275,11 +300,18 @@ export async function undoSend(
       if (row.releasedAt !== null || row.releaseAt.getTime() <= now.getTime()) {
         throw refusal('already_released', 409);
       }
+      // The files are queued for removal first (detached, so the delete does not take their rows with it): the objects
+      // go after the commit, and the cleanup job finishes what a storage outage leaves.
+      queued = await queueHandoffFiles(tx, requested.workspaceId, handoffId);
       await tx
         .delete(handoff)
         .where(and(eq(handoff.workspaceId, requested.workspaceId), eq(handoff.id, handoffId)));
       return { ok: true as const, value: { id: handoffId } };
     });
+    if (opts.storage) {
+      for (const row of queued) await finishRemoval(orm, opts.storage, row);
+    }
+    return result;
   } catch (error) {
     if (error instanceof IssueRefusal) return failureOf(error.error);
     throw error;
