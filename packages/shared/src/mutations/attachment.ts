@@ -95,9 +95,9 @@ export const attachmentInitInput = z.strictObject({
 export type AttachmentInitInput = z.infer<typeof attachmentInitInput>;
 
 // Bidirectional overrides, zero-width and byte-order characters: they let `evil‮gnp.exe` read as `evilexe.png`.
-const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+export const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
-const CONTROL = /[\u0000-\u001F\u007F-\u009F]/g;
+export const CONTROL = /[\u0000-\u001F\u007F-\u009F]/g;
 
 /**
  * A file name that is safe to store and to put in a Content-Disposition header: no directory part (either slash),
