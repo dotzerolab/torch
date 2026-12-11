@@ -2,24 +2,33 @@ import { describe, expect, it } from 'vitest';
 import {
   type Actor,
   canAddSelfToTeam,
+  canAddTeamToProject,
   canAssignTeamToServiceAccount,
   canAttach,
   canBeMentioned,
   canChangeMemberRole,
   canComment,
+  canConfigureTeamSettings,
+  canCreateInitiative,
   canCreateIssue,
+  canCreateProject,
   canCreateView,
   canDeactivateMember,
   canDeleteComment,
+  canDeleteProjectUpdate,
   canDeleteView,
   canEditComment,
   canEditDocuments,
   canEditIssue,
+  canEditProject,
+  canEditProjectUpdate,
   canEditView,
   canGrantRole,
   canInvite,
   canListPrivateTeams,
+  canManageCycle,
   canManageHandoff,
+  canManageInitiative,
   canManageInvite,
   canManageLabels,
   canManageMembers,
@@ -28,17 +37,22 @@ import {
   canManageTeams,
   canManageTemplates,
   canManageWorkflow,
+  canPostProjectUpdate,
   canReadDocuments,
   canReadHandoff,
   canRemoveAttachment,
   canSearchIssues,
+  canSeeCycle,
+  canSeeInitiative,
   canSeeMember,
   canSeeMemberEmail,
+  canSeeProject,
   canSeeTeam,
   canSeeTeamLoad,
   canSeeView,
   canSendHandoff,
   canSetHandoffStatus,
+  canTriage,
   canUseTemplates,
   type HandoffAccess,
   OBJECT_TYPES,
@@ -232,6 +246,13 @@ describe('OBJECT_TYPES', () => {
       'issue_template',
       'service_account',
       'handoff',
+      'cycle',
+      'team_settings',
+      'project',
+      'project_milestone',
+      'project_update',
+      'initiative',
+      'triage',
     ]);
   });
 });
@@ -1009,5 +1030,142 @@ describe('handoffs', () => {
 
   it('shows team load to everybody but a guest', () => {
     expect(ROLES.map((role) => canSeeTeamLoad(actor(role, [])))).toEqual([true, true, true, false]);
+  });
+});
+
+// ---- Planning (P4) ----
+
+describe('planning rules', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'member', 'guest'];
+  const SELF = '20000000-0000-4000-8000-000000000001';
+  const OTHER = '20000000-0000-4000-8000-000000000002';
+  const PUBLIC = team({ id: '10000000-0000-4000-8000-0000000000a1' });
+  const PRIVATE = team({ id: '10000000-0000-4000-8000-0000000000a2', private: true });
+  const ABROAD = team({ id: '10000000-0000-4000-8000-0000000000a3', workspaceId: OTHER_WORKSPACE });
+  const isAdmin = (role: Role) => role === 'owner' || role === 'admin';
+
+  describe.each(ROLES)('as %s', (role) => {
+    const inPublic = actor(role, [PUBLIC.id]);
+    const outside = actor(role, []);
+
+    it('sees a project through any one team they can see', () => {
+      expect(canSeeProject(inPublic, [PUBLIC])).toBe(true);
+      expect(canSeeProject(inPublic, [PRIVATE, PUBLIC])).toBe(true);
+      expect(canSeeProject(inPublic, [PRIVATE])).toBe(false);
+      expect(canSeeProject(inPublic, [])).toBe(false);
+      expect(canSeeProject(inPublic, [ABROAD])).toBe(false);
+      // A public team the person is not in: everybody but a guest.
+      expect(canSeeProject(outside, [PUBLIC])).toBe(role !== 'guest');
+      // Never a private team, an owner or admin included.
+      expect(canSeeProject(outside, [PRIVATE])).toBe(false);
+      expect(canSeeProject(outside, [PRIVATE, PUBLIC])).toBe(role !== 'guest');
+    });
+
+    it('creates a project only as a non-guest who sees every team of it', () => {
+      expect(canCreateProject(inPublic, [PUBLIC])).toBe(role !== 'guest');
+      expect(canCreateProject(inPublic, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canCreateProject(inPublic, [])).toBe(false);
+      expect(canCreateProject(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE])).toBe(
+        role !== 'guest',
+      );
+      expect(canCreateProject(inPublic, [PUBLIC, ABROAD])).toBe(false);
+    });
+
+    it('edits a project (and its milestones, members and archive) only as a non-guest who sees EVERY team of it', () => {
+      expect(canEditProject(inPublic, [PUBLIC])).toBe(role !== 'guest');
+      expect(canEditProject(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE])).toBe(
+        role !== 'guest',
+      );
+      // Read through one team, not edited: the hidden team is not theirs.
+      expect(canEditProject(outside, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canEditProject(inPublic, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canEditProject(outside, [PRIVATE])).toBe(false);
+      expect(canEditProject(inPublic, [ABROAD])).toBe(false);
+      expect(canEditProject(inPublic, [PUBLIC, ABROAD])).toBe(false);
+      expect(canEditProject(inPublic, [])).toBe(false);
+    });
+
+    it('adds a team to a project only when it may edit the project and sees that team', () => {
+      expect(canAddTeamToProject(inPublic, [PUBLIC], PUBLIC)).toBe(role !== 'guest');
+      expect(canAddTeamToProject(inPublic, [PUBLIC], PRIVATE)).toBe(false);
+      expect(canAddTeamToProject(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC], PRIVATE)).toBe(
+        role !== 'guest',
+      );
+      expect(canAddTeamToProject(inPublic, [PUBLIC], ABROAD)).toBe(false);
+      expect(canAddTeamToProject(outside, [PRIVATE], PUBLIC)).toBe(false);
+      // A project with a team the person cannot see is not theirs to extend.
+      expect(canAddTeamToProject(inPublic, [PUBLIC, PRIVATE], PUBLIC)).toBe(false);
+    });
+
+    it('posts a project update as a non-guest who sees every team of the project', () => {
+      expect(canPostProjectUpdate(inPublic, [PUBLIC])).toBe(role !== 'guest');
+      expect(canPostProjectUpdate(outside, [PRIVATE])).toBe(false);
+      expect(canPostProjectUpdate(inPublic, [PUBLIC, PRIVATE])).toBe(false);
+      expect(canPostProjectUpdate(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE])).toBe(
+        role !== 'guest',
+      );
+    });
+
+    it('edits only their own update, and never as a guest', () => {
+      expect(canEditProjectUpdate(inPublic, [PUBLIC], { authorId: SELF })).toBe(role !== 'guest');
+      expect(canEditProjectUpdate(inPublic, [PUBLIC], { authorId: OTHER })).toBe(false);
+      expect(canEditProjectUpdate(outside, [PRIVATE], { authorId: SELF })).toBe(false);
+      expect(canEditProjectUpdate(inPublic, [PUBLIC, PRIVATE], { authorId: SELF })).toBe(false);
+      expect(
+        canEditProjectUpdate(actor(role, [PUBLIC.id, PRIVATE.id]), [PUBLIC, PRIVATE], {
+          authorId: SELF,
+        }),
+      ).toBe(role !== 'guest');
+    });
+
+    it('deletes their own update, or any update as an owner or admin who sees the project', () => {
+      expect(canDeleteProjectUpdate(inPublic, [PUBLIC], { authorId: SELF })).toBe(true);
+      expect(canDeleteProjectUpdate(inPublic, [PUBLIC], { authorId: OTHER })).toBe(isAdmin(role));
+      expect(canDeleteProjectUpdate(outside, [PRIVATE], { authorId: OTHER })).toBe(false);
+      expect(canDeleteProjectUpdate(outside, [PRIVATE], { authorId: SELF })).toBe(false);
+      expect(canDeleteProjectUpdate(inPublic, [ABROAD], { authorId: OTHER })).toBe(false);
+    });
+
+    it('sees initiatives as a non-guest, creates them as an owner or admin', () => {
+      expect(canSeeInitiative(inPublic)).toBe(role !== 'guest');
+      expect(canCreateInitiative(inPublic)).toBe(isAdmin(role));
+    });
+
+    it('manages an initiative as an owner or admin, or as its owner when not a guest', () => {
+      expect(canManageInitiative(inPublic, { ownerId: OTHER })).toBe(isAdmin(role));
+      expect(canManageInitiative(inPublic, { ownerId: null })).toBe(isAdmin(role));
+      expect(canManageInitiative(inPublic, { ownerId: SELF })).toBe(role !== 'guest');
+    });
+
+    it('reads cycles where the team is visible and manages them as a non-guest', () => {
+      for (const t of [PUBLIC, PRIVATE, ABROAD]) {
+        expect(canSeeCycle(inPublic, t)).toBe(canSeeTeam(inPublic, t));
+        expect(canManageCycle(inPublic, t)).toBe(role !== 'guest' && canSeeTeam(inPublic, t));
+        expect(canTriage(inPublic, t)).toBe(role !== 'guest' && canSeeTeam(inPublic, t));
+        expect(canConfigureTeamSettings(inPublic, t)).toBe(
+          isAdmin(role) && canSeeTeam(inPublic, t),
+        );
+      }
+    });
+
+    it('never lets an owner or admin outside a private team configure it', () => {
+      expect(canConfigureTeamSettings(outside, PRIVATE)).toBe(false);
+      expect(canManageCycle(outside, PRIVATE)).toBe(false);
+      expect(canTriage(outside, PRIVATE)).toBe(false);
+    });
+  });
+
+  it('knows the planning objects', () => {
+    for (const object of [
+      'cycle',
+      'team_settings',
+      'project',
+      'project_milestone',
+      'project_update',
+      'initiative',
+      'triage',
+    ]) {
+      expect(OBJECT_TYPES).toContain(object);
+    }
   });
 });

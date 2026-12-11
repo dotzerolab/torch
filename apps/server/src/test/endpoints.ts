@@ -6,8 +6,10 @@
 import {
   attachment,
   comment,
+  cycle,
   document,
   handoff,
+  initiative,
   invite,
   issue,
   issueLink,
@@ -15,6 +17,10 @@ import {
   issueTemplate,
   label,
   member,
+  project,
+  projectMilestone,
+  projectTeam,
+  projectUpdate,
   savedView,
   team,
   teamMember,
@@ -37,6 +43,9 @@ import { loadActor, loadClientActor } from '../permissions/load-actor.ts';
 import { createServiceAccount, createServiceToken } from '../service-accounts/service.ts';
 import { openSession } from './admin-helpers.ts';
 import { testBrand } from './auth-app.ts';
+import { CYCLE_ENDPOINTS } from './endpoints-cycles.ts';
+import { PROJECT_ENDPOINTS } from './endpoints-projects.ts';
+import { TRIAGE_ENDPOINTS } from './endpoints-triage.ts';
 import { addMember, createWorkspaceFixture } from './fixtures.ts';
 
 // ---- the endpoint table ----
@@ -149,6 +158,27 @@ export type Ids = {
   incomingHandoffId: string;
   strangerHandoffId: string;
   unreleasedHandoffId: string;
+  /**
+   * Cycles, new for the attempt: an active one of the public team and one of the private team, and a completed one of
+   * the public team.
+   */
+  cycleId: string;
+  privateCycleId: string;
+  completedCycleId: string;
+  /**
+   * Projects, new for the attempt, created by the workspace owner: one of the public team (every role belongs to it),
+   * one whose only team is the private one, and a mixed one of the owner-only public team and the private team.
+   */
+  projectId: string;
+  privateOnlyProjectId: string;
+  mixedProjectId: string;
+  /** A milestone of `projectId`; a project update of the workspace owner and one of the member who makes the call, both on it. */
+  milestoneId: string;
+  projectUpdateId: string;
+  ownProjectUpdateId: string;
+  /** An initiative of the workspace, and a document of the public team that belongs to `projectId`. */
+  initiativeId: string;
+  projectDocumentId: string;
 };
 
 export type EndpointCase = {
@@ -268,6 +298,17 @@ export const PLACEHOLDER_IDS: Ids = {
   incomingHandoffId: ':handoffId',
   strangerHandoffId: ':handoffId',
   unreleasedHandoffId: ':handoffId',
+  cycleId: ':cycleId',
+  privateCycleId: ':cycleId',
+  completedCycleId: ':cycleId',
+  projectId: ':projectId',
+  privateOnlyProjectId: ':projectId',
+  mixedProjectId: ':projectId',
+  milestoneId: ':milestoneId',
+  projectUpdateId: ':updateId',
+  ownProjectUpdateId: ':updateId',
+  initiativeId: ':initiativeId',
+  projectDocumentId: ':documentId',
 };
 
 /** `METHOD /route/pattern`, the form `listRoutes` entries are compared in. */
@@ -646,6 +687,22 @@ export const ENDPOINTS: EndpointCase[] = [
       name: `teams: remove a member (${label})`,
       method: 'DELETE',
       path: (ids) => `${api(ids)}/teams/${ids[key]}/members/${ids.memberId}`,
+      ...manage,
+    },
+  ]),
+  // The planning settings of a team: everybody who sees the team reads them, an owner or admin who sees it changes them.
+  ...TEAMS.flatMap(({ team: key, label, see, manage }): EndpointCase[] => [
+    {
+      name: `team settings: read (${label})`,
+      method: 'GET',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/settings`,
+      ...see,
+    },
+    {
+      name: `team settings: change (${label})`,
+      method: 'PATCH',
+      path: (ids) => `${api(ids)}/teams/${ids[key]}/settings`,
+      body: { cycleWeeks: 3 },
       ...manage,
     },
   ]),
@@ -1382,6 +1439,11 @@ export const ENDPOINTS: EndpointCase[] = [
       }),
     ),
   ),
+
+  // ---- planning: each slice appends its cases to its own module ----
+  ...CYCLE_ENDPOINTS,
+  ...PROJECT_ENDPOINTS,
+  ...TRIAGE_ENDPOINTS,
 ];
 
 // ---- the world ----
@@ -1546,6 +1608,17 @@ export async function newAttempt(
     incomingHandoffId: UNUSED,
     strangerHandoffId: UNUSED,
     unreleasedHandoffId: UNUSED,
+    cycleId: UNUSED,
+    privateCycleId: UNUSED,
+    completedCycleId: UNUSED,
+    projectId: UNUSED,
+    privateOnlyProjectId: UNUSED,
+    mixedProjectId: UNUSED,
+    milestoneId: UNUSED,
+    projectUpdateId: UNUSED,
+    ownProjectUpdateId: UNUSED,
+    initiativeId: UNUSED,
+    projectDocumentId: UNUSED,
   };
 
   const deactivated = async (memberRole: 'member' | 'admin') => {
@@ -1909,9 +1982,130 @@ export async function newAttempt(
       ids.unreleasedHandoffId = await make(actor.id, target, 'unreleased', false);
     }
   }
+  await planningRows(orm, ws, actor.id, uid, needs, ids);
   if (needs.has('inviteId')) ids.inviteId = await pendingInvite('member');
   if (needs.has('adminInviteId')) ids.adminInviteId = await pendingInvite('admin');
   return { cookie, ids };
+}
+
+const CYCLE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * The planning rows an attempt uses, made with plain inserts (no planning service exists to call): cycles of the public and
+ * the private team, projects of one team, of the private team only and of both a public and the private team, a milestone,
+ * two project updates, an initiative and a project document. Cycle numbers and starts are unique per attempt.
+ */
+async function planningRows(
+  orm: Orm,
+  ws: Workspace,
+  actorId: string,
+  uid: string,
+  needs: ReadonlySet<keyof Ids>,
+  ids: Ids,
+): Promise<void> {
+  const { workspaceId, ownerId } = ws;
+  const n = attemptCounter;
+
+  const makeCycle = async (teamId: string, number: number, startsAt: Date, completed: boolean) => {
+    const [row] = await orm
+      .insert(cycle)
+      .values({
+        workspaceId,
+        teamId,
+        number,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + CYCLE_MS),
+        timezone: 'UTC',
+        startedAt: startsAt,
+        completedAt: completed ? new Date(startsAt.getTime() + CYCLE_MS) : null,
+      })
+      .returning({ id: cycle.id });
+    if (!row) throw new Error('cycle insert returned no row');
+    return row.id;
+  };
+  const upcoming = new Date(Date.UTC(2027, 0, 4) + n * CYCLE_MS);
+  if (needs.has('cycleId')) ids.cycleId = await makeCycle(ws.teams.eng, n, upcoming, false);
+  if (needs.has('privateCycleId')) {
+    ids.privateCycleId = await makeCycle(ws.teams.ops, n, upcoming, false);
+  }
+  if (needs.has('completedCycleId')) {
+    const past = new Date(Date.UTC(2025, 0, 6) + n * CYCLE_MS);
+    ids.completedCycleId = await makeCycle(ws.teams.eng, 1_000_000 + n, past, true);
+  }
+
+  const makeProject = async (name: string, teamIds: string[]) => {
+    const [row] = await orm
+      .insert(project)
+      .values({ workspaceId, name: `${name} ${uid}`, createdBy: ownerId })
+      .returning({ id: project.id });
+    if (!row) throw new Error('project insert returned no row');
+    await orm
+      .insert(projectTeam)
+      .values(teamIds.map((teamId) => ({ workspaceId, projectId: row.id, teamId })));
+    return row.id;
+  };
+  const needsProject =
+    needs.has('projectId') ||
+    needs.has('milestoneId') ||
+    needs.has('projectUpdateId') ||
+    needs.has('ownProjectUpdateId') ||
+    needs.has('projectDocumentId');
+  if (needsProject) ids.projectId = await makeProject('Project', [ws.teams.eng]);
+  if (needs.has('privateOnlyProjectId')) {
+    ids.privateOnlyProjectId = await makeProject('Private project', [ws.teams.ops]);
+  }
+  if (needs.has('mixedProjectId')) {
+    ids.mixedProjectId = await makeProject('Mixed project', [ws.teams.pub, ws.teams.ops]);
+  }
+
+  if (needs.has('milestoneId')) {
+    const [row] = await orm
+      .insert(projectMilestone)
+      .values({ workspaceId, projectId: ids.projectId, name: `Milestone ${uid}` })
+      .returning({ id: projectMilestone.id });
+    if (!row) throw new Error('milestone insert returned no row');
+    ids.milestoneId = row.id;
+  }
+  const makeUpdate = async (authorId: string) => {
+    const [row] = await orm
+      .insert(projectUpdate)
+      .values({
+        workspaceId,
+        projectId: ids.projectId,
+        authorId,
+        health: 'on_track',
+        body: `Update ${uid}`,
+      })
+      .returning({ id: projectUpdate.id });
+    if (!row) throw new Error('project update insert returned no row');
+    return row.id;
+  };
+  if (needs.has('projectUpdateId')) ids.projectUpdateId = await makeUpdate(ownerId);
+  if (needs.has('ownProjectUpdateId')) ids.ownProjectUpdateId = await makeUpdate(actorId);
+
+  if (needs.has('initiativeId')) {
+    const [row] = await orm
+      .insert(initiative)
+      .values({ workspaceId, name: `Initiative ${uid}`, ownerId })
+      .returning({ id: initiative.id });
+    if (!row) throw new Error('initiative insert returned no row');
+    ids.initiativeId = row.id;
+  }
+  if (needs.has('projectDocumentId')) {
+    const [row] = await orm
+      .insert(document)
+      .values({
+        workspaceId,
+        teamId: ws.teams.eng,
+        projectId: ids.projectId,
+        title: `Project document ${uid}`,
+        createdBy: ownerId,
+        updatedBy: ownerId,
+      })
+      .returning({ id: document.id });
+    if (!row) throw new Error('document insert returned no row');
+    ids.projectDocumentId = row.id;
+  }
 }
 
 /** What a call answered: the status and, for a refusal, the `error` code of the body. */

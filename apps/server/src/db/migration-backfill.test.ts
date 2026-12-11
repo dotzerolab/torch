@@ -1,12 +1,19 @@
 // The data steps of the migrations that carry them, run on a database that is already migrated: the statements are read
 // from the migration files and applied to rows made to look like a database from before the step (a team with two
 // states whose names differ only by case; issues already in a started, completed or canceled state).
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { freshTeam, makeIssue } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { runMigrations } from './migrate.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -169,5 +176,144 @@ describe.skipIf(!databaseUrl)('migration data steps', () => {
       { workspace_id: a.workspaceId, last_seq: '3', pruned_through: '0' },
       { workspace_id: b.workspaceId, last_seq: '2', pruned_through: '0' },
     ]);
+  });
+});
+
+// A database really built by the earlier migrations, then moved forward by one: the journal is cut after `tag`, the
+// database is migrated with the cut copy, filled through SQL that only knows the old columns, and the full set is applied.
+describe.skipIf(!databaseUrl)('0012 on a database made by 0011', () => {
+  const migrationsDir = fileURLToPath(new URL('../../migrations', import.meta.url));
+
+  async function migrateUpTo(url: string, lastTag: string): Promise<void> {
+    const copy = mkdtempSync(join(tmpdir(), 'torch-migrations-'));
+    try {
+      cpSync(migrationsDir, copy, { recursive: true });
+      const journalPath = join(copy, 'meta', '_journal.json');
+      const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+        entries: { tag: string }[];
+      };
+      const cut = journal.entries.findIndex((entry) => entry.tag === lastTag);
+      expect(cut).toBeGreaterThanOrEqual(0);
+      journal.entries = journal.entries.slice(0, cut + 1);
+      writeFileSync(journalPath, JSON.stringify(journal));
+      const pool = new pg.Pool({ connectionString: url, max: 1 });
+      try {
+        await migrate(drizzle({ client: pool }), { migrationsFolder: copy });
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }
+
+  it('leaves every issue without a cycle, project or milestone and every team on the defaults', async () => {
+    const base = new URL(process.env.DATABASE_URL as string);
+    const baseName = base.pathname.replace(/^\//, '').replace(/[^a-z0-9_]/gi, '_');
+    const name = `${baseName}_mig_${randomBytes(6).toString('hex')}`;
+    const admin = new pg.Client({ connectionString: base.toString() });
+    admin.on('error', () => {});
+    await admin.connect();
+    await admin.query(`create database ${name}`);
+    const url = new URL(base.toString());
+    url.pathname = `/${name}`;
+    try {
+      await migrateUpTo(url.toString(), '0011_handoffs');
+      const db = new pg.Client({ connectionString: url.toString() });
+      await db.connect();
+      try {
+        const before = await db.query(
+          `select 1 from information_schema.columns where table_name = 'issue' and column_name = 'cycle_id'`,
+        );
+        expect(before.rowCount).toBe(0);
+
+        const ws = await db.query<{ id: string }>(
+          `insert into workspace (name, slug) values ('Old', 'old-workspace') returning id`,
+        );
+        const workspaceId = ws.rows[0]?.id;
+        const owner = await db.query<{ id: string }>(
+          `insert into member (workspace_id, email, name, handle, role)
+           values ($1, 'owner@example.test', 'Owner', 'owner', 'owner') returning id`,
+          [workspaceId],
+        );
+        const ownerId = owner.rows[0]?.id;
+        const sizes: Record<string, number> = { AAA: 8, BBB: 7, CCC: 5 };
+        for (const [key, count] of Object.entries(sizes)) {
+          const t = await db.query<{ id: string }>(
+            `insert into team (workspace_id, key, name) values ($1, $2, $2) returning id`,
+            [workspaceId, key],
+          );
+          const teamId = t.rows[0]?.id;
+          const s = await db.query<{ id: string }>(
+            `insert into workflow_state (workspace_id, team_id, name, type, position)
+             values ($1, $2, 'Backlog', 'backlog', 1) returning id`,
+            [workspaceId, teamId],
+          );
+          const stateId = s.rows[0]?.id;
+          for (let n = 1; n <= count; n++) {
+            await db.query(
+              `insert into issue (workspace_id, team_id, number, title, state_id, creator_id)
+               values ($1, $2, $3, $4, $5, $6)`,
+              [workspaceId, teamId, n, `Issue ${key}-${n}`, stateId, ownerId],
+            );
+          }
+        }
+        const issueColumns = `id, team_id, number, title, state_id, priority, estimate, updated_at, created_at`;
+        const issuesBefore = await db.query(`select ${issueColumns} from issue order by id`);
+        expect(issuesBefore.rowCount).toBe(20);
+        const teamColumns = `id, key, name, private, issue_counter`;
+        const teamsBefore = await db.query(`select ${teamColumns} from team order by id`);
+
+        await runMigrations(url.toString());
+
+        const links = await db.query(
+          `select cycle_id, project_id, project_milestone_id from issue`,
+        );
+        expect(links.rowCount).toBe(20);
+        for (const row of links.rows) {
+          expect(row).toEqual({ cycle_id: null, project_id: null, project_milestone_id: null });
+        }
+        const settings = await db.query(
+          `select timezone, cycles_enabled, cycle_weeks, cycle_start_weekday, cycle_start_minute,
+                  cycle_upcoming, triage_enabled, estimate_scale from team`,
+        );
+        expect(settings.rowCount).toBe(3);
+        for (const row of settings.rows) {
+          expect(row).toEqual({
+            timezone: 'UTC',
+            cycles_enabled: false,
+            cycle_weeks: 2,
+            cycle_start_weekday: 1,
+            cycle_start_minute: 0,
+            cycle_upcoming: 2,
+            triage_enabled: false,
+            estimate_scale: 'fibonacci',
+          });
+        }
+        // Nothing else changed, and the new tables start empty.
+        const issuesAfter = await db.query(`select ${issueColumns} from issue order by id`);
+        expect(issuesAfter.rows).toEqual(issuesBefore.rows);
+        const teamsAfter = await db.query(`select ${teamColumns} from team order by id`);
+        expect(teamsAfter.rows).toEqual(teamsBefore.rows);
+        for (const table of ['cycle', 'cycle_day', 'project', 'project_team', 'initiative']) {
+          const rows = await db.query(`select count(*)::int as n from ${table}`);
+          expect(rows.rows[0]?.n).toBe(0);
+        }
+        // A second run changes nothing.
+        const journalBefore = await db.query(
+          'select id, hash from drizzle.__drizzle_migrations order by id',
+        );
+        await runMigrations(url.toString());
+        const journalAfter = await db.query(
+          'select id, hash from drizzle.__drizzle_migrations order by id',
+        );
+        expect(journalAfter.rows).toEqual(journalBefore.rows);
+      } finally {
+        await db.end();
+      }
+    } finally {
+      await admin.query(`drop database if exists ${name} with (force)`);
+      await admin.end();
+    }
   });
 });

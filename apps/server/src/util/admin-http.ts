@@ -21,9 +21,10 @@ const MESSAGES: Record<AdminErrorCode, string> = {
   handle_taken: 'This handle is already used in the workspace.',
   private_team_needs_member: 'A private team needs at least one member.',
   rate_limited: 'Too many requests. Try again later.',
+  invalid_timezone: 'This is not a known time zone.',
 };
 
-export type FailureStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429;
+export type FailureStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429;
 
 // Every admin answer is personal (the member list carries emails): nothing may be kept by a browser or a proxy. Set
 // per answer here, not by a middleware, because a sub-app's middleware would also wrap the routes mounted after it.

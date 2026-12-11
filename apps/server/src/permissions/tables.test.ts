@@ -52,6 +52,15 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   handoff_counter: {
     system: 'numbering of handoffs per workspace; written only by the send service',
   },
+  cycle: { object: 'cycle' },
+  cycle_day: { object: 'cycle' },
+  project: { object: 'project' },
+  project_team: { object: 'project' },
+  project_member: { object: 'project' },
+  project_milestone: { object: 'project_milestone' },
+  project_update: { object: 'project_update' },
+  initiative: { object: 'initiative' },
+  initiative_project: { object: 'initiative' },
 };
 
 const tables = (Object.values(schema) as unknown[])

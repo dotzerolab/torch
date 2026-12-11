@@ -242,7 +242,7 @@ action and its entry either both happen or neither does. Entries are recorded fo
 - members: role changed, deactivated, reactivated, profile updated;
 - invitations: created, resent, revoked, accepted;
 - teams: created, updated, person added, person removed, owner or admin joined, team emptied (a private team left
-  with nobody in it);
+  with nobody in it), planning settings changed (the names of the settings that changed, never their values);
 - service accounts: created, teams changed, deactivated; service tokens: created, revoked. Entries made by the
   operator command line have no acting member (empty), like a system action. No entry ever holds a token, a name or an
   address.
@@ -252,6 +252,27 @@ id of the thing it was done to, the time, and a small set of details made only o
 for example the old and new role, a team id, the number of teams of an invitation, or the names of the profile fields
 that changed. It never holds an email address, a token, a link or any text a user typed: the code refuses to
 write an entry whose details are anything but short values (text of at most 64 characters, numbers, yes/no flags).
+
+## Cycles, projects, initiatives and triage
+
+A project can span several teams, so it is judged by the list of its teams. Each rule below is one sentence:
+
+- **A project is seen through any one of its teams.** If you can see at least one team of the project, you see it; if you
+  see none, the project does not exist for you (404), and neither do its milestones, updates and documents. A guest sees it
+  only through a team they belong to. A private team you are not in never counts, an owner or admin included.
+- **Creating a project needs every team of it to be visible to you, and not being a guest.**
+- **Editing a project, its milestones, its members and its archive state needs seeing every team of it, and not being a guest.**
+  A mixed project (one team you see, one you do not) is read through the team you have and edited only by someone who
+  sees all of them.
+- **Adding a team to a project needs the right to edit the project and to see the team being added.**
+- **Posting a project update is editing the project.** Only its author edits an update, and only while they can still edit the
+  project (never a guest); its author, or an owner or admin who sees the project, deletes it.
+- **Everybody but a guest sees initiatives; owners and admins create them.** An initiative is managed by an owner or admin,
+  or by the person who owns it (never a guest).
+- **Reading the cycles of a team is seeing the team.** Renaming a cycle or completing it early needs seeing the team and
+  not being a guest.
+- **Changing the cycle, triage and estimate settings of a team is for an owner or admin who sees the team.**
+- **Working the triage queue of a team (accept, decline, snooze) needs seeing the team and not being a guest.**
 
 ## How the server answers
 

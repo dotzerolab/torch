@@ -25,17 +25,22 @@ import {
 
 import {
   ACTIVITY_CLIENTS,
+  ESTIMATE_SCALES,
   HANDOFF_STATUSES,
   ISSUE_RELATION_TYPES,
   MEMBER_KINDS,
   MEMBER_LOCALES,
   MEMBER_ROLES,
+  PROJECT_HEALTHS,
+  PROJECT_STATUSES,
   WORKFLOW_STATE_TYPES,
 } from './enums.ts';
 
 export {
   ACTIVITY_CLIENTS,
   type ActivityClient,
+  ESTIMATE_SCALES,
+  type EstimateScale,
   HANDOFF_STATUSES,
   type HandoffStatus,
   ISSUE_RELATION_TYPES,
@@ -46,6 +51,10 @@ export {
   type MemberKind,
   type MemberLocale,
   type MemberRole,
+  PROJECT_HEALTHS,
+  PROJECT_STATUSES,
+  type ProjectHealth,
+  type ProjectStatus,
   WORKFLOW_STATE_TYPES,
   type WorkflowStateType,
 } from './enums.ts';
@@ -66,6 +75,7 @@ export const AUDIT_ACTIONS = [
   'team.member_removed',
   'team.admin_joined',
   'team.emptied',
+  'team.settings_changed',
   'service_account.created',
   'service_account.teams_changed',
   'service_account.deactivated',
@@ -90,6 +100,8 @@ export const locale = pgEnum('locale', MEMBER_LOCALES);
 export const workflowStateType = pgEnum('workflow_state_type', WORKFLOW_STATE_TYPES);
 export const issueRelationType = pgEnum('issue_relation_type', ISSUE_RELATION_TYPES);
 export const activityClient = pgEnum('activity_client', ACTIVITY_CLIENTS);
+export const projectStatus = pgEnum('project_status', PROJECT_STATUSES);
+export const projectHealth = pgEnum('project_health', PROJECT_HEALTHS);
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -147,12 +159,32 @@ export const team = pgTable(
     name: text('name').notNull(),
     private: boolean('private').notNull().default(false),
     issueCounter: integer('issue_counter').notNull().default(0),
+    // Planning settings. The zone is an IANA name (checked by the service); cycles are off until a team turns them on.
+    timezone: text('timezone').notNull().default('UTC'),
+    cyclesEnabled: boolean('cycles_enabled').notNull().default(false),
+    cycleWeeks: smallint('cycle_weeks').notNull().default(2),
+    cycleStartWeekday: smallint('cycle_start_weekday').notNull().default(1),
+    cycleStartMinute: smallint('cycle_start_minute').notNull().default(0),
+    cycleUpcoming: smallint('cycle_upcoming').notNull().default(2),
+    triageEnabled: boolean('triage_enabled').notNull().default(false),
+    estimateScale: text('estimate_scale')
+      .$type<(typeof ESTIMATE_SCALES)[number]>()
+      .notNull()
+      .default('fibonacci'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('team_workspace_key_unique').on(t.workspaceId, t.key),
     unique('team_workspace_id_unique').on(t.workspaceId, t.id),
     check('team_key_format', sql`${t.key} ~ '^[A-Z][A-Z0-9]{0,6}$'`),
+    check('team_cycle_weeks_range', sql`${t.cycleWeeks} between 1 and 8`),
+    check('team_cycle_start_weekday_range', sql`${t.cycleStartWeekday} between 1 and 7`),
+    check('team_cycle_start_minute_range', sql`${t.cycleStartMinute} between 0 and 1439`),
+    check('team_cycle_upcoming_range', sql`${t.cycleUpcoming} between 1 and 6`),
+    check(
+      'team_estimate_scale_known',
+      sql`${t.estimateScale} in (${sql.raw(ESTIMATE_SCALES.map((v) => `'${v}'`).join(', '))})`,
+    ),
   ],
 );
 
@@ -236,6 +268,9 @@ export const issue = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    cycleId: uuid('cycle_id'),
+    projectId: uuid('project_id'),
+    projectMilestoneId: uuid('project_milestone_id'),
   },
   (t) => [
     unique('issue_team_number_unique').on(t.teamId, t.number),
@@ -249,6 +284,30 @@ export const issue = pgTable(
     check('issue_priority_range', sql`${t.priority} between 0 and 4`),
     check('issue_estimate_range', sql`${t.estimate} between 0 and 64`),
     check('issue_parent_not_self', sql`${t.parentId} <> ${t.id}`),
+    check(
+      'issue_milestone_needs_project',
+      sql`${t.projectMilestoneId} is null or ${t.projectId} is not null`,
+    ),
+    index('issue_cycle_idx').on(t.cycleId).where(sql`${t.cycleId} is not null`),
+    index('issue_project_idx').on(t.projectId).where(sql`${t.projectId} is not null`),
+    // A cycle belongs to one team: the key is (team, cycle), so an issue cannot sit in another team's cycle.
+    foreignKey({
+      name: 'issue_cycle_fk',
+      columns: [t.teamId, t.cycleId],
+      foreignColumns: [cycle.teamId, cycle.id],
+    }),
+    foreignKey({
+      name: 'issue_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }),
+    // Deleting a milestone clears only the milestone column; the migration spells the column list
+    // (ON DELETE SET NULL (project_milestone_id)), which this builder cannot express, so the issue keeps its project.
+    foreignKey({
+      name: 'issue_milestone_fk',
+      columns: [t.projectId, t.projectMilestoneId],
+      foreignColumns: [projectMilestone.projectId, projectMilestone.id],
+    }).onDelete('set null'),
     foreignKey({
       name: 'issue_team_fk',
       columns: [t.workspaceId, t.teamId],
@@ -974,7 +1033,7 @@ export const attachment = pgTable(
 );
 
 /**
- * A document of a team (the link to a project arrives with projects). Edits are last-writer-wins; the previous title
+ * A document of a team, optionally attached to a project. Edits are last-writer-wins; the previous title
  * and body of a changed document go to `document_revision`. Archived documents stay readable.
  */
 export const document = pgTable(
@@ -990,10 +1049,18 @@ export const document = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    // A document of a project keeps its own team (one of the project's teams): its permissions are the team's.
+    projectId: uuid('project_id'),
   },
   (t) => [
     unique('document_workspace_team_id_unique').on(t.workspaceId, t.teamId, t.id),
     index('document_team_updated_idx').on(t.teamId, t.updatedAt),
+    index('document_project_idx').on(t.projectId).where(sql`${t.projectId} is not null`),
+    foreignKey({
+      name: 'document_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }),
     check('document_title_length', sql`char_length(${t.title}) between 1 and 255`),
     check('document_body_length', sql`char_length(${t.body}) <= 100000`),
     foreignKey({
@@ -1157,6 +1224,272 @@ export const handoffRecipient = pgTable(
   ],
 );
 
+/**
+ * A cycle of a team: a window of whole wall-clock weeks in the team's zone. Cycles are contiguous (each starts when the
+ * one before ends) and store their instants, so history never moves when the team changes its settings. `started_at` and
+ * `completed_at` are set by the scheduler.
+ */
+export const cycle = pgTable(
+  'cycle',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    teamId: uuid('team_id').notNull(),
+    number: integer('number').notNull(),
+    name: text('name'),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    // The zone the window was computed in; the team's zone may change later.
+    timezone: text('timezone').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('cycle_team_number_unique').on(t.teamId, t.number),
+    unique('cycle_team_starts_unique').on(t.teamId, t.startsAt),
+    // Targets of the composite foreign keys: the issue's (team, cycle) and the chart rows' (workspace, team, cycle).
+    unique('cycle_team_id_unique').on(t.teamId, t.id),
+    unique('cycle_workspace_team_id_unique').on(t.workspaceId, t.teamId, t.id),
+    index('cycle_team_open_idx').on(t.teamId, t.endsAt).where(sql`${t.completedAt} is null`),
+    check('cycle_window_order', sql`${t.endsAt} > ${t.startsAt}`),
+    check('cycle_name_length', sql`${t.name} is null or char_length(${t.name}) between 1 and 80`),
+    foreignKey({
+      name: 'cycle_team_fk',
+      columns: [t.workspaceId, t.teamId],
+      foreignColumns: [team.workspaceId, team.id],
+    }),
+  ],
+);
+
+/** One row per cycle and day: the scope and the completed work at the end of that day, for the charts. */
+export const cycleDay = pgTable(
+  'cycle_day',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    teamId: uuid('team_id').notNull(),
+    cycleId: uuid('cycle_id').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    scopeCount: integer('scope_count').notNull().default(0),
+    scopePoints: integer('scope_points').notNull().default(0),
+    completedCount: integer('completed_count').notNull().default(0),
+    completedPoints: integer('completed_points').notNull().default(0),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cycleId, t.day] }),
+    foreignKey({
+      name: 'cycle_day_cycle_fk',
+      columns: [t.workspaceId, t.teamId, t.cycleId],
+      foreignColumns: [cycle.workspaceId, cycle.teamId, cycle.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A project spans one or more teams (`project_team`). A person sees it when they see at least one of its teams
+ * (spec section 6); the milestone, updates and documents follow.
+ */
+export const project = pgTable(
+  'project',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id),
+    name: text('name').notNull(),
+    icon: text('icon'),
+    summary: text('summary').notNull().default(''),
+    content: text('content').notNull().default(''),
+    leadId: uuid('lead_id'),
+    status: projectStatus('status').notNull().default('backlog'),
+    startDate: date('start_date', { mode: 'string' }),
+    targetDate: date('target_date', { mode: 'string' }),
+    health: projectHealth('health'),
+    healthAt: timestamp('health_at', { withTimezone: true }),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('project_workspace_id_unique').on(t.workspaceId, t.id),
+    index('project_workspace_updated_idx').on(t.workspaceId, t.updatedAt, t.id),
+    check('project_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('project_icon_length', sql`${t.icon} is null or char_length(${t.icon}) <= 32`),
+    check('project_summary_length', sql`char_length(${t.summary}) <= 255`),
+    check('project_content_length', sql`char_length(${t.content}) <= 100000`),
+    check(
+      'project_dates_order',
+      sql`${t.targetDate} is null or ${t.startDate} is null or ${t.targetDate} >= ${t.startDate}`,
+    ),
+    foreignKey({
+      name: 'project_lead_fk',
+      columns: [t.workspaceId, t.leadId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+    foreignKey({
+      name: 'project_created_by_fk',
+      columns: [t.workspaceId, t.createdBy],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/** The teams a project belongs to. A team that still has issues or documents of the project cannot be removed (service rule). */
+export const projectTeam = pgTable(
+  'project_team',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    teamId: uuid('team_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.teamId] }),
+    index('project_team_team_idx').on(t.teamId),
+    foreignKey({
+      name: 'project_team_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'project_team_team_fk',
+      columns: [t.workspaceId, t.teamId],
+      foreignColumns: [team.workspaceId, team.id],
+    }),
+  ],
+);
+
+/** The people on a project besides its lead. */
+export const projectMember = pgTable(
+  'project_member',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.memberId] }),
+    foreignKey({
+      name: 'project_member_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'project_member_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+export const projectMilestone = pgTable(
+  'project_milestone',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    targetDate: date('target_date', { mode: 'string' }),
+    sortOrder: doublePrecision('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Target of the issue's (project, milestone) key: a milestone belongs to exactly one project.
+    unique('project_milestone_project_id_unique').on(t.projectId, t.id),
+    check('project_milestone_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('project_milestone_description_length', sql`char_length(${t.description}) <= 10000`),
+    foreignKey({
+      name: 'project_milestone_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** A status post on a project, with the health it declares. A deleted post stays as a tombstone (`deleted_at`). */
+export const projectUpdate = pgTable(
+  'project_update',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    authorId: uuid('author_id').notNull(),
+    health: projectHealth('health').notNull(),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('project_update_project_created_idx').on(t.projectId, t.createdAt.desc()),
+    check('project_update_body_length', sql`char_length(${t.body}) <= 20000`),
+    foreignKey({
+      name: 'project_update_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'project_update_author_fk',
+      columns: [t.workspaceId, t.authorId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/** A group of projects (a theme or a quarter goal). Visible to everyone who is not a guest. */
+export const initiative = pgTable(
+  'initiative',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    ownerId: uuid('owner_id'),
+    targetDate: date('target_date', { mode: 'string' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('initiative_workspace_id_unique').on(t.workspaceId, t.id),
+    check('initiative_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('initiative_description_length', sql`char_length(${t.description}) <= 10000`),
+    foreignKey({
+      name: 'initiative_owner_fk',
+      columns: [t.workspaceId, t.ownerId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+export const initiativeProject = pgTable(
+  'initiative_project',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    initiativeId: uuid('initiative_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.initiativeId, t.projectId] }),
+    index('initiative_project_project_idx').on(t.projectId),
+    foreignKey({
+      name: 'initiative_project_initiative_fk',
+      columns: [t.workspaceId, t.initiativeId],
+      foreignColumns: [initiative.workspaceId, initiative.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'initiative_project_project_fk',
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete('cascade'),
+  ],
+);
+
 export type WorkspaceRow = typeof workspace.$inferSelect;
 export type MemberRow = typeof member.$inferSelect;
 export type TeamRow = typeof team.$inferSelect;
@@ -1176,6 +1509,15 @@ export type SavedViewRow = typeof savedView.$inferSelect;
 export type IssueTemplateRow = typeof issueTemplate.$inferSelect;
 export type CommentRow = typeof comment.$inferSelect;
 export type CommentEditRow = typeof commentEdit.$inferSelect;
+export type CycleRow = typeof cycle.$inferSelect;
+export type CycleDayRow = typeof cycleDay.$inferSelect;
+export type ProjectRow = typeof project.$inferSelect;
+export type ProjectTeamRow = typeof projectTeam.$inferSelect;
+export type ProjectMemberRow = typeof projectMember.$inferSelect;
+export type ProjectMilestoneRow = typeof projectMilestone.$inferSelect;
+export type ProjectUpdateRow = typeof projectUpdate.$inferSelect;
+export type InitiativeRow = typeof initiative.$inferSelect;
+export type InitiativeProjectRow = typeof initiativeProject.$inferSelect;
 export type AttachmentRow = typeof attachment.$inferSelect;
 export type DocumentRow = typeof document.$inferSelect;
 export type DocumentRevisionRow = typeof documentRevision.$inferSelect;
