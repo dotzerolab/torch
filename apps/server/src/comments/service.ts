@@ -33,7 +33,7 @@ import { currentTxid } from '../mutations/txid.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import { type CommentDto, type CommentEditDto, toCommentDto } from './dto.ts';
-import { recordCommentCreated } from './events.ts';
+import { recordCommentCreated, recordCommentEdited } from './events.ts';
 
 export type CommentResult<T> = ChangeResult<T>;
 /** A read: the value, or the refusal. There is no transaction id to wait for. */
@@ -305,6 +305,7 @@ export async function editComment(
       .update(comment)
       .set({ body, editedAt: sql`clock_timestamp()` })
       .where(and(eq(comment.workspaceId, row.workspaceId), eq(comment.id, row.id)));
+    await recordCommentEdited(tx, actor, row);
     // Keep the newest versions only: a person who may comment cannot make the history grow without end.
     await tx.delete(commentEdit).where(
       and(

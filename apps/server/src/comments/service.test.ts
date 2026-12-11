@@ -28,6 +28,10 @@ vi.mock('./events.ts', async (importOriginal) => {
       if (fault.failEvents) throw new Error('outbox is down');
       return actual.recordCommentCreated(...args);
     },
+    recordCommentEdited: async (...args: Parameters<typeof actual.recordCommentEdited>) => {
+      if (fault.failEvents) throw new Error('outbox is down');
+      return actual.recordCommentEdited(...args);
+    },
   };
 });
 
@@ -450,6 +454,55 @@ describe.skipIf(!databaseUrl)('comment service', () => {
           .from(commentEdit)
           .where(eq(commentEdit.commentId, created.value.id)),
       ).toHaveLength(0);
+    });
+
+    it('editComment writes comment.edited with ids only and a rolled back edit writes none', async () => {
+      const w = await world('EDE');
+      const created = got(
+        await createComment(w.db.orm, w.member, w.issue.id, { body: 'the first secret' }),
+      );
+      const id = created.value.id;
+      const edited = async () =>
+        w.db.orm
+          .select()
+          .from(event)
+          .where(and(eq(event.workspaceId, w.f.workspaceId), eq(event.type, 'comment.edited')));
+
+      got(await editComment(w.db.orm, w.member, id, { body: 'the second secret' }));
+      const [row, ...rest] = await edited();
+      expect(rest).toHaveLength(0);
+      expect(row).toMatchObject({
+        version: 1,
+        subjectType: 'comment',
+        subjectId: id,
+        teamId: w.t.team.id,
+        actorId: w.member.memberId,
+        client: 'web',
+        data: { issueId: w.issue.id, identifier: `EDE-${w.issue.number}`, commentId: id },
+      });
+      expect(JSON.stringify(row)).not.toContain('secret');
+
+      fault.failEvents = true;
+      try {
+        await expect(editComment(w.db.orm, w.member, id, { body: 'a third text' })).rejects.toThrow(
+          'outbox is down',
+        );
+      } finally {
+        fault.failEvents = false;
+      }
+      expect((await rowOf(w.db, id)).body).toBe('the second secret');
+      expect(await edited()).toHaveLength(1);
+    });
+
+    it('a no-op edit writes no comment.edited event', async () => {
+      const w = await world('EDQ');
+      const created = got(await createComment(w.db.orm, w.member, w.issue.id, { body: 'same' }));
+      got(await editComment(w.db.orm, w.member, created.value.id, { body: 'same' }));
+      const rows = await w.db.orm
+        .select()
+        .from(event)
+        .where(and(eq(event.workspaceId, w.f.workspaceId), eq(event.type, 'comment.edited')));
+      expect(rows).toHaveLength(0);
     });
 
     it('edit by another person 403', async () => {
