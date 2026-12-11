@@ -205,6 +205,14 @@ describe.skipIf(!databaseUrl)('handoff file routes over HTTP', () => {
     const text = await s.t.get(`${s.base}/handoff-files/${file.id}/text`, { cookie: s.member });
     expect(await text.json()).toEqual({ text: 'world', truncated: false });
     expect(text.headers.get('content-type')).toContain('application/json');
+    expect(text.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(text.headers.get('cache-control')).toBe('no-store');
+    // A refusal says it too.
+    const refusedText = await s.t.get(`${s.base}/handoff-files/${crypto.randomUUID()}/text`, {
+      cookie: s.member,
+    });
+    expect(refusedText.status).toBe(404);
+    expect(refusedText.headers.get('x-content-type-options')).toBe('nosniff');
     const manifest = await s.t.get(`${s.base}/handoffs/${second}/manifest`, { cookie: s.member });
     const body = (await manifest.json()) as {
       files: { path: string; url: string }[];

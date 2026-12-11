@@ -39,13 +39,20 @@ const BODY_LIMIT = 16 * 1024;
 export const UPLOAD_CALLS_PER_MINUTE = 1200;
 const WINDOW_MS = 60_000;
 
+// A file read can carry text the sender chose: never let a browser guess another type for an answer.
+const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 const json = (body: unknown, status: 200 | 201 = 200) =>
-  Response.json(body, { status, headers: NO_STORE });
+  Response.json(body, { status, headers: { ...NO_STORE, ...NOSNIFF } });
+const refused = (error: Parameters<typeof errorResponse>[0]) => {
+  const response = errorResponse(error);
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  return response;
+};
 const answer = <T>(
   result: HandoffResult<T>,
   wrap: (value: T) => unknown,
   status: 200 | 201 = 200,
-) => (result.ok ? json(wrap(result.value), status) : errorResponse(result));
+) => (result.ok ? json(wrap(result.value), status) : refused(result));
 
 export function createHandoffFileRoutes(deps: HandoffFileRouteDeps): Hono {
   const routes = new Hono();
@@ -56,7 +63,7 @@ export function createHandoffFileRoutes(deps: HandoffFileRouteDeps): Hono {
     now: deps.now,
     message: 'Too many uploads in a short time. Try again in a moment.',
   });
-  const unavailable = () => errorResponse({ code: 'storage_unavailable', status: 503 });
+  const unavailable = () => refused({ code: 'storage_unavailable', status: 503 });
   const clock = deps.now ? { now: deps.now } : {};
   const fileBase = '/w/:workspaceId/handoff-files';
   const file = `${fileBase}/:fileId`;
@@ -72,10 +79,10 @@ export function createHandoffFileRoutes(deps: HandoffFileRouteDeps): Hono {
     try {
       body = await c.req.json();
     } catch {
-      return errorResponse({ code: 'invalid_input', status: 400 });
+      return refused({ code: 'invalid_input', status: 400 });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return errorResponse({ code: 'invalid_input', status: 400 });
+      return refused({ code: 'invalid_input', status: 400 });
     }
     return answer(
       await initHandoffFile(deps.orm, deps.files, actor, body, deps.limits, clock),
