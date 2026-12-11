@@ -5,8 +5,9 @@
 // declared (the size EXACTLY) and publishes the row.
 //
 // Why a copy: a presigned POST can be used again until it expires, so whatever it names can change after it was
-// verified. The browser can only ever write the staging key; the row's own key is written by the server alone, so what
-// was verified is what is published. The storage is never spoken to inside a transaction: complete checks who may,
+// verified. The browser can only ever write the staging key; each complete attempt copies to a key of its own, written
+// by the server alone, and the row is published by pointing it at the winning attempt's key, so what was verified is
+// what is published and never changes afterwards. The storage is never spoken to inside a transaction: complete checks who may,
 // leaves the transaction, talks to the storage, then opens a second one to lock, re-check and publish.
 //
 // An object is never removed before the database says it should be: a removal turns the row into a "queued removal"
@@ -24,7 +25,7 @@ import { canUploadHandoffFile } from '@torch/shared/permissions';
 import { and, count, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { PENDING_UPLOAD_MAX_AGE_MS } from '../../db/cleanup.ts';
 import type { Orm, Tx } from '../../db.ts';
-import { handoffFinalKeyOf, stagingKeyOf } from '../../files/keys.ts';
+import { handoffAttemptKeyOf, handoffFinalKeyOf, stagingKeyOf } from '../../files/keys.ts';
 import type { FileStorage, UploadRequest } from '../../files/storage.ts';
 import { currentActor } from '../../permissions/current-actor.ts';
 import type { ClientActor } from '../../permissions/load-actor.ts';
@@ -240,11 +241,18 @@ export async function initHandoffFile(
 /** What the check of a copied file found: it holds what was declared, it does not, or there was nothing to check. */
 type Verdict = 'ok' | 'rejected' | 'missing';
 
-/** Has the storage copy the staged object to the row's own key, then checks that copy: size exactly, stored type. */
-async function copyAndVerify(storage: FileStorage, row: HandoffAttachmentRow): Promise<Verdict> {
-  const copied = await storage.copy(stagingKeyOf(row.workspaceId, row.id), row.storageKey);
+/**
+ * Has the storage copy the staged object to this attempt's own key, then checks that copy: size exactly, stored type.
+ * The copy is made for one attempt and nothing else writes its key.
+ */
+async function copyAndVerify(
+  storage: FileStorage,
+  row: HandoffAttachmentRow,
+  attemptKey: string,
+): Promise<Verdict> {
+  const copied = await storage.copy(stagingKeyOf(row.workspaceId, row.id), attemptKey);
   if (!copied) return 'missing';
-  const head = await storage.head(row.storageKey);
+  const head = await storage.head(attemptKey);
   if (!head) return 'missing';
   const storedType = head.contentType?.trim().toLowerCase() ?? null;
   return head.size === row.sizeBytes && storedType === row.contentType ? 'ok' : 'rejected';
@@ -255,6 +263,11 @@ async function copyAndVerify(storage: FileStorage, row: HandoffAttachmentRow): P
  * else gets 404. A file whose size is not exactly the declared one, or whose stored type is not the fixed one, is
  * removed with its row and answers 422 `file_rejected`; a missing object answers the same and leaves the row pending,
  * so the upload can be sent again. Doing it twice changes nothing.
+ *
+ * Each attempt copies to a key of its own and the row is published by pointing it at that key, only while it is still
+ * pending. The presigned request stays valid for a while, so the staging key can be written again at any time; whatever
+ * a later or concurrent attempt copies lands on its own key and is removed unless it won. A published file never
+ * changes, and a ready row is never queued for removal here.
  */
 export async function completeHandoffFile(
   orm: Orm,
@@ -285,62 +298,61 @@ export async function completeHandoffFile(
   if (gate.value.status === 'ready') return { ok: true, value: toHandoffFileDto(gate.value) };
   const pending = gate.value;
 
-  // 2. The storage: copy, then check the copy.
+  // 2. The storage: copy to this attempt's own key, then check the copy.
+  const attemptKey = handoffAttemptKeyOf(pending.workspaceId, pending.id, crypto.randomUUID());
+  const dropAttempt = () => storage.remove(attemptKey).catch(() => {});
   let verdict: Verdict;
   try {
-    verdict = await copyAndVerify(storage, pending);
+    verdict = await copyAndVerify(storage, pending, attemptKey);
   } catch {
     return storageUnavailable();
   }
   if (verdict === 'missing') {
+    await dropAttempt();
     return refuse('file_rejected', 422, { message: 'The file has not been uploaded.' });
   }
 
-  // 3. Lock, check again, publish or discard.
+  // 3. Lock, check again, publish or discard. Only a row that is still pending is changed.
+  let published = false;
   let discarded: HandoffAttachmentRow | undefined;
   const result = await guarded(() =>
     orm.transaction(async (tx) => {
       await requireUploader(tx, requested);
       const row = mayComplete(await lockFile(tx, requested.workspaceId, fileId));
+      // Another attempt won: its object is the published one and stays untouched; this attempt's copy goes.
+      if (row.status === 'ready') return { ok: true as const, value: toHandoffFileDto(row) };
       if (verdict === 'rejected') {
-        // The copy replaced whatever was published with bytes that fail the check: the file goes as a removal would.
         await queueRemoval(tx, row);
         discarded = row;
         // Returned, not thrown: the queued removal must commit.
         return refuse('file_rejected', 422);
       }
-      if (row.status === 'ready') return { ok: true as const, value: toHandoffFileDto(row) };
-      const [published] = await tx
+      const [updated] = await tx
         .update(handoffAttachment)
-        .set({ status: 'ready', readyAt: sql`clock_timestamp()` })
+        .set({ status: 'ready', readyAt: sql`clock_timestamp()`, storageKey: attemptKey })
         .where(
-          and(eq(handoffAttachment.workspaceId, row.workspaceId), eq(handoffAttachment.id, row.id)),
+          and(
+            eq(handoffAttachment.workspaceId, row.workspaceId),
+            eq(handoffAttachment.id, row.id),
+            eq(handoffAttachment.status, 'pending'),
+          ),
         )
         .returning();
-      if (!published) throw new Error('handoff file update returned no row');
-      return { ok: true as const, value: toHandoffFileDto(published) };
+      if (!updated) throw new Error('handoff file update returned no row');
+      published = true;
+      return { ok: true as const, value: toHandoffFileDto(updated) };
     }),
   );
 
-  if (discarded) await finishRemoval(orm, storage, discarded);
-  else if (result.ok) {
+  if (published) {
     // The staged copy has done its job. If this fails, the bucket expires it.
     await storage.remove(stagingKeyOf(pending.workspaceId, pending.id)).catch(() => {});
-  } else if (result.status === 404 && !(await rowExists(orm, pending))) {
-    // The row is gone (a removal won): nothing may keep the copy that landed after it.
-    await storage.remove(pending.storageKey).catch(() => {});
+    return result;
   }
+  // Not published: this attempt's copy is nobody's (the row is ready under another key, queued, or gone).
+  await dropAttempt();
+  if (discarded) await finishRemoval(orm, storage, discarded);
   return result;
-}
-
-async function rowExists(orm: Orm, row: HandoffAttachmentRow): Promise<boolean> {
-  const [found] = await orm
-    .select({ id: handoffAttachment.id })
-    .from(handoffAttachment)
-    .where(
-      and(eq(handoffAttachment.workspaceId, row.workspaceId), eq(handoffAttachment.id, row.id)),
-    );
-  return !!found;
 }
 
 /**

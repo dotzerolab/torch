@@ -17,3 +17,11 @@ export const finalKeyOf = (workspaceId: string, attachmentId: string) =>
 /** The key of a verified handoff file: written by the server alone, like `finalKeyOf`. */
 export const handoffFinalKeyOf = (workspaceId: string, fileId: string) =>
   `workspaces/${workspaceId}/handoffs/${fileId}`;
+
+/**
+ * The key one complete attempt copies a staged handoff file to. Every attempt has its own, so a second attempt (a retry,
+ * a double click, a late request) can never write over a file another attempt already published: the row points at the
+ * key of the attempt that won, and nothing writes that key again.
+ */
+export const handoffAttemptKeyOf = (workspaceId: string, fileId: string, attemptId: string) =>
+  `workspaces/${workspaceId}/handoffs/${fileId}/${attemptId}`;

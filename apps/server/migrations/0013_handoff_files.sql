@@ -17,6 +17,7 @@ CREATE TABLE "handoff_attachment" (
 	CONSTRAINT "handoff_attachment_path_length" CHECK (char_length("handoff_attachment"."path") between 1 and 500),
 	CONSTRAINT "handoff_attachment_content_type" CHECK ("handoff_attachment"."content_type" = 'application/octet-stream'),
 	CONSTRAINT "handoff_attachment_status_known" CHECK ("handoff_attachment"."status" in ('pending', 'ready')),
+	CONSTRAINT "handoff_attachment_attached_is_ready" CHECK ("handoff_attachment"."handoff_id" is null or "handoff_attachment"."status" = 'ready'),
 	CONSTRAINT "handoff_attachment_ready_at_matches_status" CHECK (("handoff_attachment"."status" = 'ready') = ("handoff_attachment"."ready_at" is not null))
 );
 --> statement-breakpoint

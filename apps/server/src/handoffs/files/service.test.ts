@@ -255,31 +255,122 @@ describe.skipIf(!databaseUrl)('handoff files: start and finish an upload', () =>
     const complete = async (w: World, name: Who, id: string, storage: FakeStorage = w.storage) =>
       completeHandoffFile(w.db.orm, storage, await w.who(name), id, { now: w.now });
 
-    it('complete copies the staged object to the final key and the browser can no longer change the published one', async () => {
+    it('complete copies the staged object to its own key and the browser can no longer change the published one', async () => {
       const w = await world();
-      const { id, key, finalKey } = await staged(w, 'member', { size: 100 }, bytes(100, 1));
+      const { id, key } = await staged(w, 'member', { size: 100 }, bytes(100, 1));
 
       const done = got(await complete(w, 'member', id));
 
       expect(done.value).toEqual({ id, path: 'docs/a.txt', size: 100, contentType: OCTET });
       const row = await rowOf(w.db, id);
-      expect(row).toMatchObject({ status: 'ready', storageKey: finalKey });
+      expect(row?.status).toBe('ready');
       expect(row?.readyAt).toBeInstanceOf(Date);
-      expect(await w.storage.readStart(finalKey, 100)).toEqual(bytes(100, 1));
+      const published = row?.storageKey ?? '';
+      expect(published.startsWith(`workspaces/${w.f.workspaceId}/handoffs/${id}/`)).toBe(true);
+      expect(await w.storage.readStart(published, 100)).toEqual(bytes(100, 1));
       // The staged object is gone, and a late write to the staging key (the policy is still valid) changes nothing.
       expect(w.storage.keys()).not.toContain(key);
       w.storage.put(key, bytes(100, 9), OCTET);
-      expect(await w.storage.readStart(finalKey, 100)).toEqual(bytes(100, 1));
+      expect(await w.storage.readStart(published, 100)).toEqual(bytes(100, 1));
+      expect(w.storage.keys().filter((k) => k.includes(`handoffs/${id}`))).toEqual([published]);
     });
 
-    it('a presigned request reused after complete cannot overwrite the final object (the keys differ)', async () => {
+    it("the published key is never the staging key and never another attempt's key", async () => {
       const w = await world();
-      const { id, key, finalKey } = await staged(w);
-      got(await complete(w, 'member', id));
-      expect(key).toBe(stagingKeyOf(w.f.workspaceId, id));
-      expect(finalKey).not.toBe(key);
-      expect(finalKey.startsWith('uploads/')).toBe(false);
-      expect((await rowOf(w.db, id))?.storageKey).toBe(finalKey);
+      const a = await staged(w, 'member', { path: 'a' });
+      const b = await staged(w, 'member', { path: 'b' });
+      got(await complete(w, 'member', a.id));
+      got(await complete(w, 'member', b.id));
+      const [rowA, rowB] = [await rowOf(w.db, a.id), await rowOf(w.db, b.id)];
+      expect(rowA?.storageKey).not.toBe(a.key);
+      expect(rowA?.storageKey.startsWith('uploads/')).toBe(false);
+      expect(rowA?.storageKey).not.toBe(rowB?.storageKey);
+      expect(rowA?.storageKey).not.toBe(handoffFinalKeyOf(w.f.workspaceId, a.id));
+      // Another complete of the same file (a retry) does not move the pointer.
+      got(await complete(w, 'member', a.id));
+      expect((await rowOf(w.db, a.id))?.storageKey).toBe(rowA?.storageKey);
+    });
+
+    /** A storage whose first copy waits until `release` is called, so a second complete can run meanwhile. */
+    function slowFirstCopy(w: World) {
+      const storage = createFakeStorage();
+      const original = storage.copy.bind(storage);
+      let held: (() => void) | undefined;
+      let calls = 0;
+      const heldCopy = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      let entered: (() => void) | undefined;
+      const firstEntered = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      storage.copy = async (from, to) => {
+        calls += 1;
+        if (calls === 1) {
+          entered?.();
+          // The bytes are taken now, the key is written after the second attempt finished: attempt B overtakes A.
+          await heldCopy;
+        }
+        return original(from, to);
+      };
+      return { storage, release: () => held?.(), firstEntered, w };
+    }
+
+    it('two concurrent completes with a re-upload in between: the published object is the one verified first and stays identical', async () => {
+      const w = await world();
+      const slow = slowFirstCopy(w);
+      const started = got(await init(w, 'member'));
+      const id = started.value.file.id;
+      const key = started.value.upload.fields?.key ?? '';
+      slow.storage.put(key, bytes(100, 1), OCTET);
+      const actor = await w.who('member');
+
+      // A is held at its copy; B runs to the end and publishes.
+      const a = completeHandoffFile(w.db.orm, slow.storage, actor, id, { now: w.now });
+      await slow.firstEntered;
+      got(await completeHandoffFile(w.db.orm, slow.storage, actor, id, { now: w.now }));
+      const published = (await rowOf(w.db, id))?.storageKey ?? '';
+      expect(await slow.storage.readStart(published, 100)).toEqual(bytes(100, 1));
+
+      // The browser sends the staging key again (same size, other bytes) and A's held copy then runs.
+      slow.storage.put(key, bytes(100, 9), OCTET);
+      slow.release();
+      const second = got(await a);
+
+      expect(second.value.id).toBe(id);
+      const row = await rowOf(w.db, id);
+      expect(row?.storageKey).toBe(published);
+      expect(await slow.storage.readStart(published, 100)).toEqual(bytes(100, 1));
+      // Only the published object is left for the file: A removed its own copy.
+      expect(slow.storage.keys().filter((k) => k.includes(`handoffs/${id}`))).toEqual([published]);
+    });
+
+    it('a rejected concurrent complete leaves a ready row and its object untouched', async () => {
+      const w = await world();
+      const slow = slowFirstCopy(w);
+      const started = got(await init(w, 'member'));
+      const id = started.value.file.id;
+      const key = started.value.upload.fields?.key ?? '';
+      slow.storage.put(key, bytes(100, 1), OCTET);
+      const actor = await w.who('member');
+
+      const a = completeHandoffFile(w.db.orm, slow.storage, actor, id, { now: w.now });
+      await slow.firstEntered;
+      got(await completeHandoffFile(w.db.orm, slow.storage, actor, id, { now: w.now }));
+      const before = await rowOf(w.db, id);
+      const published = before?.storageKey ?? '';
+
+      // The re-upload has another size: A's copy fails the check, but the row is ready and must stay so.
+      slow.storage.put(key, bytes(40, 9), OCTET);
+      slow.release();
+      const second = await a;
+
+      expect(second.ok).toBe(true);
+      const after = await rowOf(w.db, id);
+      expect(after).toMatchObject({ status: 'ready', storageKey: published });
+      expect(after?.readyAt).toEqual(before?.readyAt);
+      expect(await slow.storage.readStart(published, 100)).toEqual(bytes(100, 1));
+      expect(slow.storage.keys().filter((k) => k.includes(`handoffs/${id}`))).toEqual([published]);
     });
 
     it.each([
@@ -289,14 +380,14 @@ describe.skipIf(!databaseUrl)('handoff files: start and finish an upload', () =>
       'complete with a %s object than declared is file_rejected and removes both objects and the row',
       async (_n, actual) => {
         const w = await world();
-        const { id, key, finalKey } = await staged(w, 'member', { size: 100 }, bytes(actual));
+        const { id, key } = await staged(w, 'member', { size: 100 }, bytes(actual));
 
         const refused = await complete(w, 'member', id);
 
         expect(refused).toMatchObject({ ok: false, status: 422, code: 'file_rejected' });
         expect(await rowOf(w.db, id)).toBeUndefined();
         expect(w.storage.keys()).not.toContain(key);
-        expect(w.storage.keys()).not.toContain(finalKey);
+        expect(w.storage.keys().filter((k) => k.includes(`handoffs/${id}`))).toEqual([]);
       },
     );
 
@@ -425,8 +516,14 @@ describe.skipIf(!databaseUrl)('handoff files: start and finish an upload', () =>
   describe('remove a staged file', () => {
     it('the uploader removes a staged file with its objects; nobody else can', async () => {
       const w = await world();
-      const { id, key, finalKey } = await staged(w);
-      w.storage.put(finalKey, bytes(100), OCTET);
+      const { id, key } = await staged(w);
+      got(
+        await completeHandoffFile(w.db.orm, w.storage, await w.who('member'), id, { now: w.now }),
+      );
+      // A late write to the staging key (the policy is still valid) is a staged object too.
+      w.storage.put(key, bytes(100), OCTET);
+      const published = (await rowOf(w.db, id))?.storageKey ?? '';
+      expect(w.storage.keys()).toContain(published);
       const remove = async (name: Who) =>
         removeStagedFile(w.db.orm, w.storage, await w.who(name), id, { now: w.now });
 
@@ -436,7 +533,7 @@ describe.skipIf(!databaseUrl)('handoff files: start and finish an upload', () =>
       got(await remove('member'));
       expect(await rowOf(w.db, id)).toBeUndefined();
       expect(w.storage.keys()).not.toContain(key);
-      expect(w.storage.keys()).not.toContain(finalKey);
+      expect(w.storage.keys()).not.toContain(published);
       expect(await remove('member')).toMatchObject({ ok: false, status: 404 });
     });
 
@@ -456,7 +553,7 @@ describe.skipIf(!databaseUrl)('handoff files: start and finish an upload', () =>
         .returning();
       await w.db.orm
         .update(handoffAttachment)
-        .set({ handoffId: h?.id ?? '' })
+        .set({ handoffId: h?.id ?? '', status: 'ready', readyAt: new Date() })
         .where(and(eq(handoffAttachment.id, id)));
       expect(
         await removeStagedFile(w.db.orm, w.storage, await w.who('member'), id, { now: w.now }),

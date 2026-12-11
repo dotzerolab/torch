@@ -1263,6 +1263,11 @@ export const handoffAttachment = pgTable(
     check('handoff_attachment_path_length', sql`char_length(${t.path}) between 1 and 500`),
     check('handoff_attachment_content_type', sql`${t.contentType} = 'application/octet-stream'`),
     check('handoff_attachment_status_known', sql`${t.status} in ('pending', 'ready')`),
+    // A file inside a handoff has been verified: only a ready file can be attached.
+    check(
+      'handoff_attachment_attached_is_ready',
+      sql`${t.handoffId} is null or ${t.status} = 'ready'`,
+    ),
     check(
       'handoff_attachment_ready_at_matches_status',
       sql`(${t.status} = 'ready') = (${t.readyAt} is not null)`,

@@ -5,7 +5,7 @@ import { handoffAttachment } from '@torch/shared/db/schema';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { readStorageConfig } from '../../files/config.ts';
-import { handoffFinalKeyOf, stagingKeyOf } from '../../files/keys.ts';
+import { stagingKeyOf } from '../../files/keys.ts';
 import { createS3Storage, ensureBucket, type UploadRequest } from '../../files/storage.ts';
 import { createWorkspaceFixture } from '../../test/fixtures.ts';
 import { actorOf } from '../../test/issue-helpers.ts';
@@ -51,7 +51,14 @@ describe.skipIf(!config || !databaseUrl)('handoff files against the real storage
     const done = got(await completeHandoffFile(w.db.orm, w.storage, w.actor, started.file.id));
 
     expect(done.value.size).toBe(2048);
-    const finalKey = handoffFinalKeyOf(w.f.workspaceId, started.file.id);
+    const [row] = await w.db.orm
+      .select()
+      .from(handoffAttachment)
+      .where(eq(handoffAttachment.id, started.file.id));
+    const finalKey = row?.storageKey ?? '';
+    expect(finalKey.startsWith(`workspaces/${w.f.workspaceId}/handoffs/${started.file.id}/`)).toBe(
+      true,
+    );
     expect(await w.storage.head(finalKey)).toEqual({
       size: 2048,
       contentType: 'application/octet-stream',
@@ -76,7 +83,6 @@ describe.skipIf(!config || !databaseUrl)('handoff files against the real storage
 
     expect(refused).toMatchObject({ ok: false, status: 422, code: 'file_rejected' });
     expect(await w.storage.head(stagingKeyOf(w.f.workspaceId, started.file.id))).toBeNull();
-    expect(await w.storage.head(handoffFinalKeyOf(w.f.workspaceId, started.file.id))).toBeNull();
     expect(
       await w.db.orm
         .select()

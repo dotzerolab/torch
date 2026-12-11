@@ -2696,6 +2696,7 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
       .returning();
     return h?.id ?? '';
   };
+  const ATTACHED = { status: 'ready' as const, readyAt: new Date() };
   const file = (
     f: WorkspaceFixture,
     over: Partial<typeof handoffAttachment.$inferInsert> = {},
@@ -2720,15 +2721,15 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
     const { orm } = getDb();
     const f = await createWorkspaceFixture(orm);
     const id = await handoffOf(orm, f);
-    await orm.insert(handoffAttachment).values(file(f, { handoffId: id }));
+    await orm.insert(handoffAttachment).values(file(f, { handoffId: id, ...ATTACHED }));
     await expect(
-      outcome(orm.insert(handoffAttachment).values(file(f, { handoffId: id }))),
+      outcome(orm.insert(handoffAttachment).values(file(f, { handoffId: id, ...ATTACHED }))),
     ).resolves.toBe('23505');
     await expect(
       outcome(
         orm
           .insert(handoffAttachment)
-          .values(file(f, { handoffId: id, path: 'a/c.txt', pathKey: 'a/c.txt' })),
+          .values(file(f, { handoffId: id, path: 'a/c.txt', pathKey: 'a/c.txt', ...ATTACHED })),
       ),
     ).resolves.toBe('inserted');
   });
@@ -2758,6 +2759,18 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
     await expect(put({ status: 'ready', readyAt: new Date() })).resolves.toBe('inserted');
   });
 
+  it('only a ready file can be attached to a handoff', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const id = await handoffOf(orm, f);
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(f, { handoffId: id }))),
+    ).resolves.toBe('23514');
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(f, { handoffId: id, ...ATTACHED }))),
+    ).resolves.toBe('inserted');
+  });
+
   it('storage keys are unique and an uploader or handoff of another workspace is refused', async () => {
     const { orm } = getDb();
     const a = await createWorkspaceFixture(orm);
@@ -2772,7 +2785,7 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
     ).resolves.toBe('23503');
     const foreign = await handoffOf(orm, b);
     await expect(
-      outcome(orm.insert(handoffAttachment).values(file(a, { handoffId: foreign }))),
+      outcome(orm.insert(handoffAttachment).values(file(a, { handoffId: foreign, ...ATTACHED }))),
     ).resolves.toBe('23503');
   });
 
@@ -2780,7 +2793,7 @@ describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
     const { orm } = getDb();
     const f = await createWorkspaceFixture(orm);
     const id = await handoffOf(orm, f);
-    await orm.insert(handoffAttachment).values(file(f, { handoffId: id }));
+    await orm.insert(handoffAttachment).values(file(f, { handoffId: id, ...ATTACHED }));
     await orm.delete(handoff).where(eq(handoff.id, id));
     expect(
       await orm.select().from(handoffAttachment).where(eq(handoffAttachment.handoffId, id)),

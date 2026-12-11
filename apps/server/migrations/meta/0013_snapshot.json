@@ -1,5 +1,5 @@
 {
-  "id": "5691b406-63f4-4012-8634-bb4632d778c8",
+  "id": "26ed72d7-cbce-4cbd-a1fb-0da84417482d",
   "prevId": "c55d4476-1adf-48e4-ab42-6a4cb900db01",
   "version": "7",
   "dialect": "postgresql",
@@ -2045,6 +2045,10 @@
         "handoff_attachment_status_known": {
           "name": "handoff_attachment_status_known",
           "value": "\"handoff_attachment\".\"status\" in ('pending', 'ready')"
+        },
+        "handoff_attachment_attached_is_ready": {
+          "name": "handoff_attachment_attached_is_ready",
+          "value": "\"handoff_attachment\".\"handoff_id\" is null or \"handoff_attachment\".\"status\" = 'ready'"
         },
         "handoff_attachment_ready_at_matches_status": {
           "name": "handoff_attachment_ready_at_matches_status",
