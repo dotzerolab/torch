@@ -13,3 +13,7 @@ export const stagingKeyOf = (workspaceId: string, attachmentId: string) =>
 /** The key of a verified file: what the row stores and what reads are signed for. */
 export const finalKeyOf = (workspaceId: string, attachmentId: string) =>
   `workspaces/${workspaceId}/attachments/${attachmentId}`;
+
+/** The key of a verified handoff file: written by the server alone, like `finalKeyOf`. */
+export const handoffFinalKeyOf = (workspaceId: string, fileId: string) =>
+  `workspaces/${workspaceId}/handoffs/${fileId}`;

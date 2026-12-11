@@ -11,6 +11,7 @@ import {
   event,
   externalRef,
   handoff,
+  handoffAttachment,
   handoffCounter,
   handoffRecipient,
   idempotencyKey,
@@ -76,6 +77,7 @@ const TABLES = [
   'event_sequence',
   'external_ref',
   'handoff',
+  'handoff_attachment',
   'handoff_counter',
   'handoff_recipient',
   'idempotency_key',
@@ -2670,5 +2672,118 @@ describe.skipIf(!databaseUrl)('planning model (Postgres)', () => {
       ],
     );
     expect(rows).toEqual([]);
+  });
+});
+
+describe.skipIf(!databaseUrl)('handoff file table (Postgres)', () => {
+  const getDb = useSharedDatabase();
+  const outcome = (p: PromiseLike<unknown>) =>
+    Promise.resolve(p).then(
+      () => 'inserted',
+      (error) => pgErrorCode(error),
+    );
+  const handoffOf = async (orm: Db['orm'], f: WorkspaceFixture) => {
+    const [h] = await orm
+      .insert(handoff)
+      .values({
+        workspaceId: f.workspaceId,
+        number: 1,
+        senderId: f.members.owner.id,
+        title: 'Files',
+        body: '',
+        releaseAt: new Date(Date.now() + 60_000),
+      })
+      .returning();
+    return h?.id ?? '';
+  };
+  const file = (
+    f: WorkspaceFixture,
+    over: Partial<typeof handoffAttachment.$inferInsert> = {},
+  ) => ({
+    workspaceId: f.workspaceId,
+    uploaderId: f.members.owner.id,
+    path: 'a/b.txt',
+    pathKey: 'a/b.txt',
+    sizeBytes: 10,
+    storageKey: `w/${crypto.randomUUID()}`,
+    ...over,
+  });
+
+  it('a null handoff_id row is allowed while pending, and two staged files may share a path', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    await expect(outcome(orm.insert(handoffAttachment).values(file(f)))).resolves.toBe('inserted');
+    await expect(outcome(orm.insert(handoffAttachment).values(file(f)))).resolves.toBe('inserted');
+  });
+
+  it('a folded path is unique per handoff and free across handoffs', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const id = await handoffOf(orm, f);
+    await orm.insert(handoffAttachment).values(file(f, { handoffId: id }));
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(f, { handoffId: id }))),
+    ).resolves.toBe('23505');
+    await expect(
+      outcome(
+        orm
+          .insert(handoffAttachment)
+          .values(file(f, { handoffId: id, path: 'a/c.txt', pathKey: 'a/c.txt' })),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('size stays within 1 byte and 5 GiB, the path within 1..500 characters', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const put = (over: Partial<typeof handoffAttachment.$inferInsert>) =>
+      outcome(orm.insert(handoffAttachment).values(file(f, over)));
+    await expect(put({ sizeBytes: 5_368_709_120 })).resolves.toBe('inserted');
+    await expect(put({ sizeBytes: 5_368_709_121 })).resolves.toBe('23514');
+    await expect(put({ sizeBytes: 0 })).resolves.toBe('23514');
+    await expect(put({ path: 'p'.repeat(500) })).resolves.toBe('inserted');
+    await expect(put({ path: 'p'.repeat(501) })).resolves.toBe('23514');
+    await expect(put({ path: '' })).resolves.toBe('23514');
+  });
+
+  it('the type is octet-stream, the status is known and ready_at follows it', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const put = (over: Partial<typeof handoffAttachment.$inferInsert>) =>
+      outcome(orm.insert(handoffAttachment).values(file(f, over)));
+    await expect(put({ contentType: 'text/html' })).resolves.toBe('23514');
+    await expect(put({ status: 'uploaded' as 'ready' })).resolves.toBe('23514');
+    await expect(put({ status: 'ready' })).resolves.toBe('23514');
+    await expect(put({ readyAt: new Date() })).resolves.toBe('23514');
+    await expect(put({ status: 'ready', readyAt: new Date() })).resolves.toBe('inserted');
+  });
+
+  it('storage keys are unique and an uploader or handoff of another workspace is refused', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    const first = file(a);
+    await orm.insert(handoffAttachment).values(first);
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(a, { storageKey: first.storageKey }))),
+    ).resolves.toBe('23505');
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(a, { uploaderId: b.members.owner.id }))),
+    ).resolves.toBe('23503');
+    const foreign = await handoffOf(orm, b);
+    await expect(
+      outcome(orm.insert(handoffAttachment).values(file(a, { handoffId: foreign }))),
+    ).resolves.toBe('23503');
+  });
+
+  it('deleting a handoff deletes its file rows', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const id = await handoffOf(orm, f);
+    await orm.insert(handoffAttachment).values(file(f, { handoffId: id }));
+    await orm.delete(handoff).where(eq(handoff.id, id));
+    expect(
+      await orm.select().from(handoffAttachment).where(eq(handoffAttachment.handoffId, id)),
+    ).toEqual([]);
   });
 });
