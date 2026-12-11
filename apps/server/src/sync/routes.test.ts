@@ -761,7 +761,13 @@ describe.skipIf(!databaseUrl)('GET /api/sync (shape proxy, fake Electric)', () =
         hooks.inLoadTeamAccess = () => bus.accessChanged(f.workspaceId, [f.members.member.id]);
         const query = '?offset=5_1&handle=h-1&cursor=77&live=true';
 
-        for (const path of ['labels', 'issue-labels', 'issue-subscribers', 'issue-links']) {
+        for (const path of [
+          'labels',
+          'issue-labels',
+          'issue-subscribers',
+          'issue-links',
+          'cycles',
+        ]) {
           const res = await get(
             app,
             `/api/sync/w/${f.workspaceId}/teams/${f.teams.eng.id}/${path}${query}`,
@@ -2019,6 +2025,11 @@ const TEAM_DATA_ROUTES = [
     'issue-relations',
     'issue_relation',
     'id,workspace_id,issue_id,related_issue_id,type,created_by,created_at',
+  ],
+  [
+    'cycles',
+    'cycle',
+    'id,workspace_id,team_id,number,name,starts_at,ends_at,started_at,completed_at',
   ],
 ] as const;
 
