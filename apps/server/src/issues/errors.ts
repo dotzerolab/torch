@@ -45,6 +45,9 @@ export const ISSUE_ERROR_CODES = [
   'not_released',
   'invalid_transition',
   'nudge_too_soon',
+  'invalid_attachment',
+  'file_too_large_to_read',
+  'not_text',
 ] as const;
 /** The refusals only handoffs answer. Their screens arrive with the Inbox, which adds the texts the web check wants. */
 export const HANDOFF_ERROR_CODES: readonly IssueErrorCode[] = [
@@ -54,6 +57,9 @@ export const HANDOFF_ERROR_CODES: readonly IssueErrorCode[] = [
   'not_released',
   'invalid_transition',
   'nudge_too_soon',
+  'invalid_attachment',
+  'file_too_large_to_read',
+  'not_text',
 ];
 /** Codes only the integrator API answers: no screen of the web app shows them. */
 export const INTEGRATOR_ONLY_ERROR_CODES: readonly IssueErrorCode[] = [
@@ -108,6 +114,9 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   not_released: 'This handoff has not been released yet.',
   invalid_transition: 'A status cannot go back to an earlier step.',
   nudge_too_soon: 'This person was nudged less than an hour ago.',
+  invalid_attachment: 'A file cannot be attached to this handoff.',
+  file_too_large_to_read: 'This file is too large to read as text. Download it instead.',
+  not_text: 'This file is not text. Download it instead.',
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.

@@ -63,6 +63,7 @@ import {
   canSendHandoff,
   canSetHandoffStatus,
   canTriage,
+  canUploadHandoffFile,
   canUseTemplates,
   type HandoffAccess,
   OBJECT_TYPES,
@@ -461,6 +462,19 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     NOBODY('cancel', 'other workspace'),
     // Team load and the report show who has what to every non-guest member.
     row('see team load', true, true, true, false),
+    // A file is part of its handoff: the same parties, the same stages. Uploading (staging) one is for any active
+    // person whatever their role, a guest included; who may receive it is judged when the handoff is sent.
+    row('read a file', true, true, true, true, 'sender'),
+    row('read a file', true, true, true, true, 'sender of an unreleased handoff'),
+    row('read a file', true, true, true, true, 'sender of a canceled handoff'),
+    row('read a file', true, true, true, true, 'recipient'),
+    NOBODY('read a file', 'recipient of an unreleased handoff'),
+    NOBODY('read a file', 'recipient of a canceled handoff'),
+    NOBODY('read a file', 'not a party'),
+    NOBODY('read a file', 'other workspace'),
+    row('upload a file', true, true, true, true),
+    NOBODY('upload a file as a service account'),
+    NOBODY('upload a file as a deactivated person'),
   ],
 
   cycle: [
@@ -896,6 +910,12 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
     nudge: (s) => canManageHandoff(s.actor, s.handoff),
     cancel: (s) => canManageHandoff(s.actor, s.handoff),
     'see team load': (s) => canSeeTeamLoad(s.actor),
+    'read a file': (s) => canReadHandoff(s.actor, s.handoff),
+    'upload a file': (s) => canUploadHandoffFile(s.actor, { kind: 'person', deactivated: false }),
+    'upload a file as a service account': (s) =>
+      canUploadHandoffFile(s.actor, { kind: 'service', deactivated: false }),
+    'upload a file as a deactivated person': (s) =>
+      canUploadHandoffFile(s.actor, { kind: 'person', deactivated: true }),
   },
 
   cycle: {
@@ -957,6 +977,9 @@ const ROLE_ONLY = new Set([
   'label: manage workspace label',
   'service_account: manage',
   'handoff: see team load',
+  'handoff: upload a file',
+  'handoff: upload a file as a service account',
+  'handoff: upload a file as a deactivated person',
   // Initiatives are workspace-wide and the service reads them by workspace: no team or project to be in another one.
   'initiative: view',
   'initiative: create',

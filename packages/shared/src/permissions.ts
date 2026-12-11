@@ -433,6 +433,17 @@ export function canManageHandoff(actor: Actor, handoff: HandoffAccess): boolean 
   return actor.workspaceId === handoff.workspaceId && actor.memberId === handoff.senderId;
 }
 
+/**
+ * Stage a file for a handoff: any active person of the workspace, a guest included (who may receive it is judged when the
+ * handoff is sent, by `canSendHandoff`). A service account never uploads: it has no sign-in and no handoffs.
+ */
+export function canUploadHandoffFile(
+  _actor: Actor,
+  uploader: { kind: 'person' | 'service'; deactivated: boolean },
+): boolean {
+  return uploader.kind === 'person' && !uploader.deactivated;
+}
+
 /** Team load, the full team list and the period report: every member who is not a guest. */
 export function canSeeTeamLoad(actor: Actor): boolean {
   return actor.role !== 'guest';

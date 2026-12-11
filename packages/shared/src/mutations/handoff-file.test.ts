@@ -76,7 +76,7 @@ describe('foldPathKey', () => {
 });
 
 describe('limits and init input', () => {
-  it('has the plan constants', () => {
+  it('has the documented limits', () => {
     expect(MAX_FILES_PER_HANDOFF).toBe(1000);
     expect(HANDOFF_DEFAULT_MAX_FILE_BYTES).toBe(104_857_600);
     expect(HANDOFF_DEFAULT_MAX_TOTAL_BYTES).toBe(1_073_741_824);
