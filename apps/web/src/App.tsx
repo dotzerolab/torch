@@ -1,16 +1,75 @@
 import type { Brand } from '@torch/shared/brand';
 import { detectLocale, type Locale, t } from '@torch/shared/i18n';
 import { readableForeground } from '@torch/shared/theme/contrast';
-import { useEffect, useState } from 'react';
+import {
+  type LazyExoticComponent,
+  lazy,
+  type ReactElement,
+  Suspense,
+  useEffect,
+  useState,
+} from 'react';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { useSession } from './auth/useSession.ts';
 import { VerifyPage } from './auth/VerifyPage.tsx';
 import { AcceptInvitePage } from './invite/AcceptInvitePage.tsx';
 import { IssuesScreen } from './issues/IssuesScreen.tsx';
 import { navigate, usePathname } from './navigation.ts';
-import { parseRoute } from './routes.ts';
+import { parseRoute, type Route } from './routes.ts';
 import { SettingsScreen } from './settings/SettingsScreen.tsx';
 import { AppShell } from './shell/AppShell.tsx';
+
+// The planning screens load when first opened: a person who never plans never downloads them.
+const CyclesScreen = lazy(() =>
+  import('./cycles/CyclesScreen.tsx').then((m) => ({ default: m.CyclesScreen })),
+);
+const CycleScreen = lazy(() =>
+  import('./cycles/CycleScreen.tsx').then((m) => ({ default: m.CycleScreen })),
+);
+const TriageScreen = lazy(() =>
+  import('./triage/TriageScreen.tsx').then((m) => ({ default: m.TriageScreen })),
+);
+const ProjectsScreen = lazy(() =>
+  import('./projects/ProjectsScreen.tsx').then((m) => ({ default: m.ProjectsScreen })),
+);
+const ProjectScreen = lazy(() =>
+  import('./projects/ProjectScreen.tsx').then((m) => ({ default: m.ProjectScreen })),
+);
+const RoadmapScreen = lazy(() =>
+  import('./roadmap/RoadmapScreen.tsx').then((m) => ({ default: m.RoadmapScreen })),
+);
+const InitiativesScreen = lazy(() =>
+  import('./initiatives/InitiativesScreen.tsx').then((m) => ({ default: m.InitiativesScreen })),
+);
+const InitiativeScreen = lazy(() =>
+  import('./initiatives/InitiativeScreen.tsx').then((m) => ({ default: m.InitiativeScreen })),
+);
+
+const PLANNING_SCREENS: Partial<Record<Route['name'], LazyExoticComponent<() => ReactElement>>> = {
+  cycles: CyclesScreen,
+  cycle: CycleScreen,
+  triage: TriageScreen,
+  projects: ProjectsScreen,
+  project: ProjectScreen,
+  roadmap: RoadmapScreen,
+  initiatives: InitiativesScreen,
+  initiative: InitiativeScreen,
+};
+
+/** The screen of an address, inside the shell. What the app does not know is the issue screens (they pick a team). */
+export function RouteScreen({ locale }: { locale: Locale }) {
+  const route = parseRoute(usePathname());
+  if (route.name === 'settings') return <SettingsScreen />;
+  const Planning = PLANNING_SCREENS[route.name];
+  if (Planning) {
+    return (
+      <Suspense fallback={<p className="issues__note" aria-busy="true" />}>
+        <Planning />
+      </Suspense>
+    );
+  }
+  return <IssuesScreen locale={locale} />;
+}
 
 type State = { status: 'loading' } | { status: 'ready'; brand: Brand } | { status: 'error' };
 
@@ -42,7 +101,6 @@ function applyBrand(brand: Brand) {
 // `/` is the signed-in page: without a session it sends the visitor to /login.
 function Home({ brand, locale }: { brand: Brand; locale: Locale }) {
   const session = useSession();
-  const pathname = usePathname();
   useEffect(() => {
     if (session.status === 'signed-out') navigate('/login', { replace: true });
   }, [session.status]);
@@ -54,11 +112,7 @@ function Home({ brand, locale }: { brand: Brand; locale: Locale }) {
   }
   return (
     <AppShell brand={brand} workspaces={session.workspaces} locale={locale}>
-      {parseRoute(pathname).name === 'settings' ? (
-        <SettingsScreen />
-      ) : (
-        <IssuesScreen locale={locale} />
-      )}
+      <RouteScreen locale={locale} />
     </AppShell>
   );
 }

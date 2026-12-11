@@ -100,6 +100,21 @@ a.sidebar__item:hover {
   opacity: 0.55;
   cursor: default;
 }
+.sidebar__sub {
+  margin: 0;
+  padding: 0 0 0 var(--space-5);
+  list-style: none;
+}
+.sidebar__item--sub {
+  height: calc(var(--control-height) - 4px);
+  font-size: var(--text-sm);
+}
+.sidebar__count {
+  margin-left: auto;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
 .sidebar__team-badge {
   display: grid;
   place-items: center;

@@ -97,6 +97,63 @@ describe('buildCommands', () => {
     expect(ids(buildCommands(context({ team: null })))).not.toContain('create-issue');
   });
 
+  it('goes to the roadmap, the projects and the initiatives', () => {
+    const commands = buildCommands(context());
+    const navigate = vi.fn();
+    const owner = buildCommands(context({ navigate }));
+
+    expect(labels(commands)).toEqual(
+      expect.arrayContaining(['Go to roadmap', 'Go to projects', 'Go to initiatives']),
+    );
+    expect(labels(commands, 'it')).toEqual(
+      expect.arrayContaining(['Vai alla roadmap', 'Vai ai progetti', 'Vai alle iniziative']),
+    );
+    owner.find((command) => command.id === 'roadmap')?.run();
+    owner.find((command) => command.id === 'projects')?.run();
+    owner.find((command) => command.id === 'initiatives')?.run();
+    expect(navigate.mock.calls).toEqual([['/roadmap'], ['/projects'], ['/initiatives']]);
+    expect(matchCommands(commands, 'roadmap', tIn('en')).map((c) => c.id)).toContain('roadmap');
+  });
+
+  it('gives a guest the projects and the roadmap, and no initiatives', () => {
+    const guest = buildCommands(context({ workspace: workspace('w1', 'guest') }));
+
+    expect(ids(guest)).toEqual(expect.arrayContaining(['projects', 'roadmap']));
+    expect(ids(guest)).not.toContain('initiatives');
+  });
+
+  it('goes to the cycles and the triage queue of a team only when the team uses them', () => {
+    const cycling = { ...team('ENG'), cycles_enabled: true };
+    const triaging = { ...team('OPS'), triage_enabled: true };
+    const plain = team('SUP');
+    const navigate = vi.fn();
+    const commands = buildCommands(
+      context({ teams: [cycling, triaging, plain], team: cycling, navigate }),
+    );
+
+    expect(ids(commands)).toEqual(expect.arrayContaining(['cycles:ENG', 'triage:OPS']));
+    expect(ids(commands)).not.toContain('cycles:OPS');
+    expect(ids(commands)).not.toContain('triage:ENG');
+    expect(
+      ids(commands).filter((id) => id.endsWith(':SUP') && /^(cycles|triage)/.test(id)),
+    ).toEqual([]);
+    expect(labels(commands)).toEqual(
+      expect.arrayContaining(['Go to cycles of Team ENG', 'Go to triage of Team OPS']),
+    );
+    commands.find((command) => command.id === 'cycles:ENG')?.run();
+    commands.find((command) => command.id === 'triage:OPS')?.run();
+    expect(navigate.mock.calls).toEqual([['/teams/ENG/cycles'], ['/teams/OPS/triage']]);
+  });
+
+  it('gives a guest no triage command: only others take issues out of the queue', () => {
+    const triaging = { ...team('ENG'), triage_enabled: true };
+    const guest = buildCommands(
+      context({ workspace: workspace('w1', 'guest'), teams: [triaging], team: triaging }),
+    );
+
+    expect(ids(guest)).not.toContain('triage:ENG');
+  });
+
   it('lists the other workspaces to switch to, and not the one in use', () => {
     const commands = buildCommands(context());
     const switches = commands.filter((command) => command.group === 'workspace');

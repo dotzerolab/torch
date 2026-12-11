@@ -79,6 +79,58 @@ export function buildCommands(context: PaletteContext): PaletteCommand[] {
     group: 'navigate',
     run: () => context.navigate('/my-issues'),
   });
+  commands.push(
+    {
+      id: 'projects',
+      labelKey: 'palette.cmd.projects',
+      keywords: ['milestones', 'planning'],
+      shortcut: 'g p',
+      group: 'navigate',
+      run: () => context.navigate('/projects'),
+    },
+    {
+      id: 'roadmap',
+      labelKey: 'palette.cmd.roadmap',
+      keywords: ['schedule', 'planning'],
+      shortcut: 'g r',
+      group: 'navigate',
+      run: () => context.navigate('/roadmap'),
+    },
+  );
+  // An initiative is not for a guest; a project is (they see it through a team of theirs).
+  if (workspace.role !== 'guest') {
+    commands.push({
+      id: 'initiatives',
+      labelKey: 'palette.cmd.initiatives',
+      keywords: ['programs', 'planning'],
+      group: 'navigate',
+      run: () => context.navigate('/initiatives'),
+    });
+  }
+  for (const target of teams) {
+    const base = `/teams/${encodeURIComponent(target.key)}`;
+    if (target.cycles_enabled) {
+      commands.push({
+        id: `cycles:${target.key}`,
+        labelKey: 'palette.cmd.cycles',
+        labelVars: { team: target.name },
+        keywords: [target.key, target.name, 'sprint', 'iteration'],
+        group: 'navigate',
+        run: () => context.navigate(`${base}/cycles`),
+      });
+    }
+    // Only people who can take an issue out of the queue are offered it.
+    if (target.triage_enabled && workspace.role !== 'guest') {
+      commands.push({
+        id: `triage:${target.key}`,
+        labelKey: 'palette.cmd.triage',
+        labelVars: { team: target.name },
+        keywords: [target.key, target.name, 'inbox', 'queue'],
+        group: 'navigate',
+        run: () => context.navigate(`${base}/triage`),
+      });
+    }
+  }
   for (const section of settingsSections(workspace)) {
     commands.push({
       id: `settings:${section}`,

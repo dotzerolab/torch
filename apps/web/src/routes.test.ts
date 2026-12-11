@@ -4,6 +4,48 @@ import { parseRoute, routeTeamKey, splitIdentifier } from './routes.ts';
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 describe('parseRoute', () => {
+  it('knows the planning screens', () => {
+    expect(parseRoute('/teams/ENG/cycles')).toEqual({ name: 'cycles', key: 'ENG' });
+    expect(parseRoute('/teams/ENG/cycles/3')).toEqual({ name: 'cycle', key: 'ENG', number: 3 });
+    expect(parseRoute('/teams/ENG/triage')).toEqual({ name: 'triage', key: 'ENG' });
+    expect(parseRoute('/projects')).toEqual({ name: 'projects' });
+    expect(parseRoute(`/projects/${GUID}`)).toEqual({ name: 'project', id: GUID });
+    expect(parseRoute('/roadmap')).toEqual({ name: 'roadmap' });
+    expect(parseRoute('/initiatives')).toEqual({ name: 'initiatives' });
+    expect(parseRoute(`/initiatives/${GUID}`)).toEqual({ name: 'initiative', id: GUID });
+  });
+
+  it('takes a trailing slash and an upper-case id on the planning screens', () => {
+    expect(parseRoute('/teams/ENG/cycles/')).toEqual({ name: 'cycles', key: 'ENG' });
+    expect(parseRoute('/roadmap/')).toEqual({ name: 'roadmap' });
+    expect(parseRoute(`/projects/${GUID.toUpperCase()}`)).toEqual({ name: 'project', id: GUID });
+    expect(parseRoute('/teams/E%2DNG/cycles/12')).toEqual({
+      name: 'cycle',
+      key: 'E-NG',
+      number: 12,
+    });
+  });
+
+  it('sends a malformed planning address home', () => {
+    for (const path of [
+      '/teams/ENG/cycles/0',
+      '/teams/ENG/cycles/-1',
+      '/teams/ENG/cycles/x',
+      '/teams/ENG/cycles/1.5',
+      '/teams/ENG/cycles/99999999999999999999',
+      '/teams/ENG/cycles/3/extra',
+      '/teams/ENG/triage/1',
+      '/teams/%E0%A4%A/cycles',
+      '/projects/not-a-guid',
+      `/projects/${GUID}/extra`,
+      '/roadmap/x',
+      '/initiatives/not-a-guid',
+      `/initiatives/${GUID}/extra`,
+    ]) {
+      expect(parseRoute(path), path).toEqual({ name: 'home' });
+    }
+  });
+
   it('knows each screen', () => {
     expect(parseRoute('/')).toEqual({ name: 'home' });
     expect(parseRoute('/teams/ENG')).toEqual({ name: 'team', key: 'ENG' });
@@ -61,6 +103,18 @@ describe('routeTeamKey', () => {
     expect(routeTeamKey(parseRoute('/issues/ENG-12'))).toBe('ENG');
     // A key may hold a dash itself; the number is what follows the last one.
     expect(routeTeamKey(parseRoute('/issues/A-B-7'))).toBe('A-B');
+  });
+
+  it('names the team of its cycles and its triage queue', () => {
+    expect(routeTeamKey(parseRoute('/teams/ENG/cycles'))).toBe('ENG');
+    expect(routeTeamKey(parseRoute('/teams/OPS/cycles/4'))).toBe('OPS');
+    expect(routeTeamKey(parseRoute('/teams/ENG/triage'))).toBe('ENG');
+  });
+
+  it('names no team for the workspace-wide planning screens', () => {
+    for (const path of ['/projects', `/projects/${GUID}`, '/roadmap', '/initiatives']) {
+      expect(routeTeamKey(parseRoute(path)), path).toBeNull();
+    }
   });
 
   it('names no team for the rest', () => {

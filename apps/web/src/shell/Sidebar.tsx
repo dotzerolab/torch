@@ -1,5 +1,15 @@
 import type { Brand } from '@torch/shared/brand';
-import { Inbox, LogOut, Settings, UserRound } from 'lucide-react';
+import {
+  FolderKanban,
+  Inbox,
+  ListTodo,
+  LogOut,
+  Map as MapIcon,
+  RefreshCcw,
+  Settings,
+  Target,
+  UserRound,
+} from 'lucide-react';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Button } from '../design/components/Button.tsx';
@@ -11,6 +21,7 @@ import { navigate, usePathname } from '../navigation.ts';
 import { parseRoute } from '../routes.ts';
 import type { SyncedTeam } from '../sync/collections.ts';
 import { signOutWorkspaces } from '../sync/sign-out.ts';
+import { useTriageCounts } from '../triage/useTriageCounts.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
 /** An entry whose screen does not exist yet: shown, announced as disabled, not focusable. */
@@ -27,6 +38,43 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
 
 function isPlainClick(event: MouseEvent) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/** A link of the sidebar: a plain click moves inside the app, any other click is the browser's own. */
+function NavLink({
+  href,
+  icon,
+  current,
+  testId,
+  className = 'sidebar__item',
+  onNavigate,
+  children,
+}: {
+  href: string;
+  icon?: ReactNode;
+  current: boolean;
+  testId?: string;
+  className?: string;
+  onNavigate?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      className={className}
+      href={href}
+      data-testid={testId}
+      aria-current={current ? 'page' : undefined}
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        navigate(href);
+        onNavigate?.();
+      }}
+    >
+      {icon}
+      {children}
+    </a>
+  );
 }
 
 /** The sidebar body, shared by the fixed sidebar (desktop) and the drawer (phone). */
@@ -56,6 +104,8 @@ export function Sidebar({
   const route = parseRoute(pathname);
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
+  const { counts: triageCounts } = useTriageCounts();
+  const guest = workspace.role === 'guest';
   // Set while the person is asked whether to sign out with changes that never reached the server.
   const [asking, setAsking] = useState<{ pending: number; answer: (go: boolean) => void } | null>(
     null,
@@ -104,6 +154,7 @@ export function Sidebar({
       <ul className="sidebar__list" aria-labelledby="sidebar-teams">
         {teams.map((team) => {
           const href = `/teams/${encodeURIComponent(team.key)}`;
+          const waiting = triageCounts.find((count) => count.teamId === team.id)?.count;
           return (
             <li key={team.id}>
               <a
@@ -123,6 +174,40 @@ export function Sidebar({
                 </span>
                 {team.name}
               </a>
+              {team.cycles_enabled || (team.triage_enabled && !guest) ? (
+                <ul className="sidebar__sub" aria-label={t('nav.planning')}>
+                  {team.cycles_enabled ? (
+                    <li>
+                      <NavLink
+                        className="sidebar__item sidebar__item--sub"
+                        href={`${href}/cycles`}
+                        icon={<RefreshCcw size={14} aria-hidden="true" />}
+                        current={
+                          (route.name === 'cycles' || route.name === 'cycle') &&
+                          route.key === team.key
+                        }
+                        onNavigate={onNavigate}
+                      >
+                        {t('nav.cycles')}
+                      </NavLink>
+                    </li>
+                  ) : null}
+                  {team.triage_enabled && !guest ? (
+                    <li>
+                      <NavLink
+                        className="sidebar__item sidebar__item--sub"
+                        href={`${href}/triage`}
+                        icon={<ListTodo size={14} aria-hidden="true" />}
+                        current={route.name === 'triage' && route.key === team.key}
+                        onNavigate={onNavigate}
+                      >
+                        {t('nav.triage')}
+                        {waiting ? <span className="sidebar__count">{waiting}</span> : null}
+                      </NavLink>
+                    </li>
+                  ) : null}
+                </ul>
+              ) : null}
               {team.key === activeTeamKey ? (
                 <SavedViews
                   workspaceId={workspace.id}
@@ -134,6 +219,46 @@ export function Sidebar({
             </li>
           );
         })}
+      </ul>
+      <p className="sidebar__group" id="sidebar-planning">
+        {t('nav.planning')}
+      </p>
+      <ul className="sidebar__list" aria-labelledby="sidebar-planning">
+        <li>
+          <NavLink
+            href="/projects"
+            icon={<FolderKanban size={16} aria-hidden="true" />}
+            current={route.name === 'projects' || route.name === 'project'}
+            testId="nav-projects"
+            onNavigate={onNavigate}
+          >
+            {t('nav.projects')}
+          </NavLink>
+        </li>
+        <li>
+          <NavLink
+            href="/roadmap"
+            icon={<MapIcon size={16} aria-hidden="true" />}
+            current={route.name === 'roadmap'}
+            testId="nav-roadmap"
+            onNavigate={onNavigate}
+          >
+            {t('nav.roadmap')}
+          </NavLink>
+        </li>
+        {guest ? null : (
+          <li>
+            <NavLink
+              href="/initiatives"
+              icon={<Target size={16} aria-hidden="true" />}
+              current={route.name === 'initiatives' || route.name === 'initiative'}
+              testId="nav-initiatives"
+              onNavigate={onNavigate}
+            >
+              {t('nav.initiatives')}
+            </NavLink>
+          </li>
+        )}
       </ul>
       <div className="sidebar__footer">
         <ul className="sidebar__list">

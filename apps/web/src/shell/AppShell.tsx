@@ -12,7 +12,7 @@ import { ShortcutHelp } from '../keys/ShortcutHelp.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { navigate, useLocation } from '../navigation.ts';
 import { PaletteHost } from '../palette/PaletteHost.tsx';
-import { parseRoute, routeTeamKey } from '../routes.ts';
+import { parseRoute, type Route, routeTeamKey } from '../routes.ts';
 import { Header } from './Header.tsx';
 import { OfflineBanner } from './OfflineBanner.tsx';
 import { ShellContext, type ShellState } from './ShellContext.ts';
@@ -27,6 +27,15 @@ import { useTeams } from './useTeams.ts';
 
 /** Below this width the sidebar is a drawer opened from the header. */
 const PHONE_QUERY = '(max-width: 767px)';
+
+/** The screens of the whole workspace that plan work, and the label the header gives each. */
+const PLANNING_SECTIONS: Partial<Record<Route['name'], string>> = {
+  projects: 'nav.projects',
+  project: 'nav.projects',
+  roadmap: 'nav.roadmap',
+  initiatives: 'nav.initiatives',
+  initiative: 'nav.initiatives',
+};
 
 function ShellFrame({
   brand,
@@ -54,6 +63,8 @@ function ShellFrame({
 
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
+  // The planning screens of the whole workspace: no team is on screen, and the header names the screen.
+  const planningSection = PLANNING_SECTIONS[route.name];
   const requestedKey = routeTeamKey(route);
   // An address that names no visible team (a private team of someone else, a typo) shows the first team instead.
   const team = teams.find((candidate) => candidate.key === requestedKey) ?? teams[0] ?? null;
@@ -66,6 +77,13 @@ function ShellFrame({
       navigate(`/teams/${encodeURIComponent(firstTeamKey)}`, { replace: true });
     }
   }, [route.name, ready, firstTeamKey]);
+
+  useShortcut({ id: 'shell.goProjects', keys: 'g p', labelKey: 'shortcuts.goProjects' }, () =>
+    navigate('/projects'),
+  );
+  useShortcut({ id: 'shell.goRoadmap', keys: 'g r', labelKey: 'shortcuts.goRoadmap' }, () =>
+    navigate('/roadmap'),
+  );
 
   const toggleSidebar = () => (phone ? setDrawerOpen((open) => !open) : setCollapsed((c) => !c));
   useShortcut(
@@ -81,7 +99,7 @@ function ShellFrame({
       workspace={workspace}
       onSelectWorkspace={onSelectWorkspace}
       teams={teams}
-      activeTeamKey={onSettings || onMyIssues ? null : (team?.key ?? null)}
+      activeTeamKey={onSettings || onMyIssues || planningSection ? null : (team?.key ?? null)}
       onNavigate={onNavigate}
     />
   );
@@ -99,7 +117,13 @@ function ShellFrame({
             workspace={workspace}
             team={team}
             section={
-              onSettings ? t('shell.settings') : onMyIssues ? t('shell.myIssues') : undefined
+              onSettings
+                ? t('shell.settings')
+                : onMyIssues
+                  ? t('shell.myIssues')
+                  : planningSection
+                    ? t(planningSection)
+                    : undefined
             }
             showSidebarButton={phone || collapsed}
             onOpenSidebar={toggleSidebar}
