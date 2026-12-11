@@ -21,6 +21,7 @@ import { createLabelRoutes } from './labels/routes.ts';
 import type { Mailer } from './mail/mailer.ts';
 import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
+import { createNotificationRoutes } from './notifications/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createPlanningRoutes } from './planning/routes.ts';
 import { createSearchRoutes } from './search/routes.ts';
@@ -211,6 +212,10 @@ export function createApp(deps: AppDeps): App {
         limits: handoffLimits,
         now: deps.now,
       }),
+    );
+    app.route(
+      '/api',
+      createNotificationRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }),
     );
     app.route(
       '/api',

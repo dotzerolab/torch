@@ -498,7 +498,7 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('see the subject', true, true, true, false, 'not in team, public'),
     NOBODY('see the subject', 'not in team, private'),
     NOBODY('see the subject', 'other workspace'),
-    // A subject with no team (a handoff, a mention in nothing) hides nothing.
+    // A subject with no team hides nothing. A handoff is not that case: it is judged by who may read it (`canReadHandoff`).
     row('see a subject without a team', true, true, true, true),
   ],
 
@@ -1436,6 +1436,12 @@ const HTTP_ROWS: HttpRow[] = [
 
   // Handoffs: private to the sender and the recipients whatever the role. A guest sends and receives like anybody; a
   // call by the wrong party, or by a stranger, is 404 for every role (the owner and the admin included).
+  http('notifications: list', 200, 200, 200, 200),
+  http('notifications: count', 200, 200, 200, 200),
+  http('notifications: mark read', 200, 200, 200, 200),
+  http('notifications: archive', 200, 200, 200, 200),
+  http('notifications: preferences', 200, 200, 200, 200),
+  http('notifications: save preferences', 200, 200, 200, 200),
   http('handoffs: send', 201, 201, 201, 201),
   http('handoffs: inbox', 200, 200, 200, 200),
   http('handoffs: sent', 200, 200, 200, 200),

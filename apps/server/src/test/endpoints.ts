@@ -1460,6 +1460,48 @@ export const ENDPOINTS: EndpointCase[] = [
 
   ...HANDOFF_FILE_ENDPOINTS,
 
+  // Notifications (P2): a person's own, whatever the role. Foreign ids are ignored, never refused, so no case has a
+  // 404 for a stranger: what a caller may not see is simply not in their answer.
+  {
+    name: 'notifications: list',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/notifications`,
+    minRole: 'guest',
+  },
+  {
+    name: 'notifications: count',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/notifications/count`,
+    minRole: 'guest',
+  },
+  {
+    name: 'notifications: mark read',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/notifications/read`,
+    body: { all: true },
+    minRole: 'guest',
+  },
+  {
+    name: 'notifications: archive',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/notifications/archive`,
+    body: { ids: ['00000000-0000-4000-8000-00000000f0f0'] },
+    minRole: 'guest',
+  },
+  {
+    name: 'notifications: preferences',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/notification-preferences`,
+    minRole: 'guest',
+  },
+  {
+    name: 'notifications: save preferences',
+    method: 'PUT',
+    path: (ids) => `${api(ids)}/notification-preferences`,
+    body: { preferences: [{ kind: 'mention', inApp: true, email: false }] },
+    minRole: 'guest',
+  },
+
   // ---- planning: each slice appends its cases to its own module ----
   ...CYCLE_ENDPOINTS,
   ...PROJECT_ENDPOINTS,

@@ -137,6 +137,13 @@ const WITHOUT_OTHER_IDS = [
   'handoff files: init',
   'handoffs: inbox',
   'handoffs: sent',
+  // A person's own notifications: there is no id of another workspace in the path to swap.
+  'notifications: list',
+  'notifications: count',
+  'notifications: mark read',
+  'notifications: archive',
+  'notifications: preferences',
+  'notifications: save preferences',
 ];
 
 describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {
