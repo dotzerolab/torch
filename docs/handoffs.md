@@ -56,7 +56,22 @@ Moving forward is allowed from any step; going back is not, except that a recipi
 ## Limits
 
 Title 200 characters on one line; text 100,000 characters; message 200 characters on one line; project tag of letters,
-digits, `.`, `_` and `-` up to 64; 1 to 50 recipients. Files and folders are not part of a handoff yet.
+digits, `.`, `_` and `-` up to 64; 1 to 50 recipients; up to 1,000 files, 100 MB each and 1 GB together by default (see Files).
+
+## Files
+
+A handoff can carry files and whole folders (a folder is a set of files with relative paths). Any type is accepted. A file
+is never shown inside a page: it is stored as `application/octet-stream` and only downloaded, from a link that lives 10
+minutes. A text file up to 200 KB can also be read as plain text. "Download all" gets one link per file and builds the
+archive in the browser, so the bytes never pass the server.
+
+- A file is as private as its handoff. Nobody who is not the sender or a recipient can read it, list it or get a link to it,
+  an owner or an admin included, and nothing about a file is in any event or notification of other people.
+- Files are staged first, sent with the handoff, and fixed from then on: what was checked at upload is what the recipient
+  downloads. A staged file never sent is removed after 24 hours, with its objects.
+- Canceling a handoff or taking a send back removes its files from the storage.
+- Paths are labels: `..`, absolute paths, backslashes, drive prefixes and control or bidirectional characters are refused,
+  and two files cannot differ only in case.
 
 ## Events
 

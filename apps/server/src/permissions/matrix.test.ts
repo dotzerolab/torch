@@ -76,6 +76,7 @@ import { createWorld, ENDPOINTS, type World } from '../test/endpoints.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { type HttpRow, http } from './http-row.ts';
 import { CYCLE_HTTP_ROWS } from './http-rows-cycles.ts';
+import { HANDOFF_FILE_HTTP_ROWS } from './http-rows-handoff-files.ts';
 import { PROJECT_HTTP_ROWS } from './http-rows-projects.ts';
 import { TRIAGE_HTTP_ROWS } from './http-rows-triage.ts';
 
@@ -1411,6 +1412,7 @@ const HTTP_ROWS: HttpRow[] = [
   http('handoffs: undo send (as sender)', 200, 200, 200, 200),
   http('handoffs: undo send (as recipient, not allowed)', 404, 404, 404, 404),
   http('handoffs: undo send (not a party)', 404, 404, 404, 404),
+  ...HANDOFF_FILE_HTTP_ROWS,
   ...CYCLE_HTTP_ROWS,
   ...PROJECT_HTTP_ROWS,
   ...TRIAGE_HTTP_ROWS,

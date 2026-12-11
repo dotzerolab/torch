@@ -33,7 +33,7 @@ in [permissions](../permissions.md#handoffs); the model is in [handoffs](../hand
 
 | Call                                | What it does                                                                                           |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `POST /handoffs`                    | Send. Body: `title`, `body`, `message?`, `recipientIds`, `project?`, `replyToId?`, `issueId?`. 201 `{ handoff }`. |
+| `POST /handoffs`                    | Send. Body: `title`, `body`, `message?`, `recipientIds`, `project?`, `replyToId?`, `issueId?`, `attachmentIds?` (staged files, see Files). 201 `{ handoff }`. |
 | `GET /handoffs/inbox`               | What was sent to me: released, not canceled, open only unless `includeClosed=true`. `{ handoffs, nextCursor }`. |
 | `GET /handoffs/sent`                | What I sent, unreleased ones included (with `releaseAt`). Open only unless `includeClosed=true`.        |
 | `GET /handoffs/:id`                 | One handoff. No side effect.                                                                           |
@@ -43,9 +43,43 @@ in [permissions](../permissions.md#handoffs); the model is in [handoffs](../hand
 | `POST /handoffs/:id/nudge`          | `{ recipientId? }`. Sender only. `{ nudged, skipped }`; one named person too soon is 429 `nudge_too_soon`. |
 | `POST /handoffs/:id/cancel`         | Sender only. The handoff leaves every inbox.                                                           |
 | `POST /handoffs/:id/close`          | `{ recipientIds? }`. Sender only, quiet; the recipient may reopen. `{ closed }`.                        |
-| `POST /handoffs/:id/undo`           | Sender only, inside the window. `{ id }`.                                                              |
+| `POST /handoffs/:id/undo`           | Sender only, inside the window. `{ id }`. Its files go with it.                                         |
 
 Lists take `limit` (1 to 100, default 50) and an opaque `cursor`; a page never repeats or skips a handoff.
+
+## Files
+
+A handoff carries up to 1,000 files (a folder is a set of files with relative paths). Files may be of any type; they are
+stored and served as `application/octet-stream`, only ever downloaded, never shown inside a page. Limits: 100 MB per
+file and 1 GB per handoff by default (set by the operator, never above 5 GiB), 50 uploads open at a time per person.
+They are as private as the handoff: a file of a handoff you are not a party to is 404, whatever your role.
+
+A file is **staged** first, then **sent** with a handoff. The bytes go from the browser to the storage with a presigned
+request; they never pass this server.
+
+1. `POST /handoff-files` `{ path, size }` (`contentTypeHint?` is ignored). `path` is relative, `/`-separated, at most
+   500 characters, 20 deep, no `.`, `..`, empty segment, backslash, drive prefix or control character (400
+   `invalid_input`, `details.reason`); two files of one handoff cannot differ only in case. 201 `{ file, upload }`:
+   send the file to `upload.url` as a form POST of `upload.fields` followed by the file, within 15 minutes. A size over the
+   per-file limit is 413 `file_too_large`; so is a total of staged files over the per-handoff limit.
+2. `POST /handoff-files/:id/complete` checks what arrived: exactly the declared size, else 422 `file_rejected` and the
+   file is removed. Only the uploader; doing it twice changes nothing. `{ file }`.
+3. `POST /handoffs` with `attachmentIds` attaches ready staged files of the sender. Anything else (a file of somebody
+   else, one not ready, one already sent, a repeated path, a total over the limit) is 422 `invalid_attachment`, the same
+   answer whichever id was the cause.
+4. `DELETE /handoff-files/:id` drops a staged file that was never sent (404 otherwise).
+
+| Call                                | What it does                                                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /handoffs/:id/files`           | The files of a handoff I may read: `{ files: [{ id, path, size, contentType }] }`. Database only.       |
+| `GET /handoff-files/:id/url`        | A signed download link, valid 10 minutes: `{ url, expiresAt }`.                                         |
+| `GET /handoffs/:id/manifest`        | One link per file, valid 10 minutes, and `totalBytes`; a recipient's row moves from `new` to `downloaded`. |
+| `GET /handoff-files/:id/text`       | A text file up to 200 KB as data: `{ text, truncated }`. 413 `file_too_large_to_read`, 415 `not_text`.   |
+
+File links and the manifest are for the parties of a handoff that is released and not canceled (the sender included);
+before release or after a cancel they are 404. Without file storage configured, every file call but the list is 503
+`storage_unavailable`. File calls have a limit of their own, 1,200 a minute per person, so a folder can be sent.
+Canceling or taking back a handoff removes its files from the storage.
 
 ## Status
 
@@ -63,6 +97,7 @@ for a reader who is not a party to it.
 ## Errors
 
 `not_found` 404 · `invalid_input` 400 · `idempotency_key_required` 400 · `idempotency_key_reused` 422 ·
-`invalid_recipient` 422 · `invalid_attachment` 422 · `already_released` 409 ·
+`invalid_recipient` 422 · `invalid_attachment` 422 · `file_too_large` 413 · `file_rejected` 422 ·
+`file_too_large_to_read` 413 · `not_text` 415 · `too_many_attachments` 409 · `storage_unavailable` 503 · `already_released` 409 ·
 `not_released` 409 · `invalid_transition` 409 · `nudge_too_soon` 429 (`details.retryAfterSeconds`, `Retry-After`) ·
 `rate_limited` 429.

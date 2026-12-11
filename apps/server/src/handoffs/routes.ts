@@ -19,6 +19,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { Orm } from '../db.ts';
+import type { FileStorage } from '../files/storage.ts';
 import { errorResponse, type IssueApiError } from '../issues/errors.ts';
 import {
   actorOf,
@@ -30,6 +31,7 @@ import {
   WRITES_PER_MINUTE,
 } from '../issues/http.ts';
 import type { ActorResolver } from '../permissions/load-actor.ts';
+import type { HandoffLimits } from './files/limits.ts';
 import { nudgeHandoff } from './nudge.ts';
 import {
   getHandoff,
@@ -42,7 +44,15 @@ import {
 import { sendHandoff, undoSend } from './send.ts';
 import { cancelHandoff, closeFor, setRecipientStatus } from './status.ts';
 
-export type HandoffRouteDeps = { orm: Orm; auth: ActorResolver; now?: () => Date };
+export type HandoffRouteDeps = {
+  orm: Orm;
+  auth: ActorResolver;
+  now?: () => Date;
+  /** Object storage: a cancel or an undo removes the files of the handoff from it. */
+  files?: FileStorage;
+  /** Size limits of the files a send attaches. */
+  limits?: HandoffLimits;
+};
 
 /**
  * The largest body a send takes: 100,000 characters of up to four bytes each, with room for the escapes and the other
@@ -124,6 +134,7 @@ export function createHandoffRoutes(deps: HandoffRouteDeps): Hono {
     if (body instanceof Response) return body;
     const result = await sendHandoff(deps.orm, actor, body.data, {
       idempotencyKey: c.req.header('idempotency-key'),
+      ...(deps.limits ? { limits: deps.limits } : {}),
       ...(deps.now ? { now: deps.now } : {}),
     });
     return result.ok
@@ -211,6 +222,7 @@ export function createHandoffRoutes(deps: HandoffRouteDeps): Hono {
     const slowDown = limited(actor);
     if (slowDown) return slowDown;
     const result = await cancelHandoff(deps.orm, actor, c.req.param('handoffId'), {
+      ...(deps.files ? { storage: deps.files } : {}),
       ...(deps.now ? { now: deps.now } : {}),
     });
     return result.ok ? ok(result.value) : refusalResponse(result);
@@ -239,6 +251,7 @@ export function createHandoffRoutes(deps: HandoffRouteDeps): Hono {
     const slowDown = limited(actor);
     if (slowDown) return slowDown;
     const result = await undoSend(deps.orm, actor, c.req.param('handoffId'), {
+      ...(deps.files ? { storage: deps.files } : {}),
       ...(deps.now ? { now: deps.now } : {}),
     });
     return result.ok ? ok(result.value) : refusalResponse(result);
