@@ -134,7 +134,7 @@ export async function dispatchDue(
     try {
       const prepared = await prepare(orm, deps, row);
       if (!prepared.ok) {
-        await markFailed(orm, row.id, prepared.code);
+        await markFailed(orm, row, prepared.code);
         result.failed += 1;
         continue;
       }
@@ -146,7 +146,7 @@ export async function dispatchDue(
         continue;
       }
       result.sent += 1;
-      await markSent(orm, row.id, now());
+      await markSent(orm, row, now());
     } catch (error) {
       // The row keeps its lease and comes back after it; say which one and what kind of error, nothing else.
       log(

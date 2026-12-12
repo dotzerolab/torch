@@ -24,7 +24,14 @@ import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, freshTeam, makeIssue, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { dispatchDue } from './dispatch.ts';
-import { claimDue, LEASE_MINUTES, MAX_ATTEMPTS } from './outbox.ts';
+import {
+  claimDue,
+  LEASE_MINUTES,
+  MAX_ATTEMPTS,
+  markFailed,
+  markRetry,
+  markSent,
+} from './outbox.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -457,6 +464,32 @@ describe.skipIf(!databaseUrl)('the email dispatcher', () => {
         lastErrorCode: 'attempts_exhausted',
       });
     });
+  });
+
+  it('a late mark after a re-claim changes nothing', async () => {
+    const w = await world('DS19');
+    await handoffTo(w, ['member']);
+    const scope = { batch: 10, workspaceId: w.f.workspaceId };
+    // The first dispatcher claims, hangs, and its lease runs out; a second one claims the row again and is still working.
+    const [first] = (await claimDue(w.db.orm, { now: at(70), ...scope })).claimed;
+    const [second] = (
+      await claimDue(w.db.orm, { now: at(70 + (LEASE_MINUTES + 1) * 60), ...scope })
+    ).claimed;
+    expect(first?.attempts).toBe(1);
+    expect(second?.attempts).toBe(2);
+    const before = await queue(w);
+
+    // The first one wakes up: its retry, failure and sent marks all find a newer claim and write nothing.
+    if (!first) throw new Error('no claim');
+    expect(await markRetry(w.db.orm, first, 'ETIMEDOUT', at(9000))).toBe('retried');
+    await markFailed(w.db.orm, first, 'no_recipient');
+    await markSent(w.db.orm, first, at(9000));
+    expect(await queue(w)).toEqual(before);
+
+    // The current claim still marks it.
+    if (!second) throw new Error('no claim');
+    await markSent(w.db.orm, second, at(9001));
+    expect((await queue(w))[0]).toMatchObject({ status: 'sent', attempts: 2 });
   });
 
   it('two dispatchers at once send each mail once', async () => {

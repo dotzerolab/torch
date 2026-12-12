@@ -1,6 +1,12 @@
 import nodemailer from 'nodemailer';
-import { describe, expect, it } from 'vitest';
-import { createMemoryMailer, createSmtpMailer, createTransportMailer } from './mailer.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { LEASE_MINUTES } from '../email/outbox.ts';
+import {
+  createMemoryMailer,
+  createSmtpMailer,
+  createTransportMailer,
+  SMTP_TIMEOUTS,
+} from './mailer.ts';
 
 describe('memory mailer', () => {
   it('records messages', async () => {
@@ -48,6 +54,26 @@ describe('mailer headers', () => {
     expect(out.subject).toBe('Hello Bcc: y@example.test');
     expect(out.bcc).toBeUndefined();
     expect(out.cc).toBeUndefined();
+  });
+});
+
+describe('SMTP timeouts', () => {
+  it('the connection, greeting and socket timeouts reach the transport, with the URL', () => {
+    const spy = vi.spyOn(nodemailer, 'createTransport');
+    createSmtpMailer('smtp://mail.example.test:25', { name: 'Acme', address: 'a@acme.example' });
+    expect(spy).toHaveBeenCalledWith({
+      url: 'smtp://mail.example.test:25',
+      connectionTimeout: SMTP_TIMEOUTS.connectionTimeout,
+      greetingTimeout: SMTP_TIMEOUTS.greetingTimeout,
+      socketTimeout: SMTP_TIMEOUTS.socketTimeout,
+    });
+    spy.mockRestore();
+  });
+
+  it('every timeout is well under the lease the dispatcher holds while it sends', () => {
+    const leaseMs = LEASE_MINUTES * 60_000;
+    for (const value of Object.values(SMTP_TIMEOUTS))
+      expect(value).toBeLessThanOrEqual(leaseMs / 4);
   });
 });
 

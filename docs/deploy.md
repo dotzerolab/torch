@@ -205,3 +205,32 @@ sets up for it:
 - **Tokens are made through the administrative routes by an owner or admin, or from a shell with the `service-token`
   command** (see [service-tokens.md](service-tokens.md)); there is no settings screen for them yet.
   Nothing here needs a new environment variable.
+
+## 10. Notification email
+
+Handoffs, nudges, mentions, assignments and followed changes can also arrive by email. Each person chooses which kinds
+they get (the notification preferences, `GET`/`PUT /api/w/<workspace>/notification-preferences`; the settings page
+comes with the web Inbox); handoff received, nudge, mention and assignment are on until they say otherwise,
+followed changes and "handoff finished" are off.
+
+- **Nothing new to set.** The mail goes out through the server's own SMTP connection and brand sender: `SMTP_URL` decides
+  where it goes, `APP_URL` is the address every link starts with (it is never read from a request), and the sender name
+  and address are the brand's (`emailSenderName`, `emailSenderAddress` of the brand file). Without `SMTP_URL` the server
+  says `notification email is off` at startup and the queued mail waits; it goes out once `SMTP_URL` is set. Note that
+  without `SMTP_URL` sign-in is off too.
+- **Turning it on in production:** set `SMTP_URL` (with credentials, `smtps://` or `smtp://user:pass@host:587` as your
+  provider asks), set `APP_URL` to the public address, and send from a domain you control with SPF and DKIM set up for
+  the brand's sender address. Restart the server.
+- **What a mail says.** The sender, the title, the sender's one-line message (handoffs) and a link; for an issue its
+  identifier, title and the person who acted. Never a handoff body, a file name or a comment text. The mail is written
+  when it is sent, in the language and to the address the person has at that moment, and only if they can still see the
+  thing it is about; a deactivated person, a withdrawn or canceled handoff or a lost team gets nothing.
+- **A handoff sends nothing before its 60 second window closes**, and nothing at all when the sender takes it back.
+- **A failed send is retried** after 1, 5, 30 and 120 minutes, then given up (five attempts); a handoff never fails
+  because of its mail. The server logs counts only (`email: 3 sent, 1 failed, 2 retried`), never an address or a title.
+  The queue is the `email_outbox` table (one row per notification, no address or text in it); rows stay for the record.
+- **Several server processes** may run: each takes its own rows, so a mail is sent once. If a process dies in the middle
+  of a send, that one mail can be sent a second time after five minutes (delivery is at least once).
+- **Rolling back** is safe: the earlier version ignores the table. Mail already queued is sent when the version that has
+  the dispatcher runs again; to stop mail without rolling back, switch the kinds off in the preferences of the people
+  concerned, or remove `SMTP_URL` (which also turns sign-in off).

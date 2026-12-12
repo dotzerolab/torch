@@ -138,20 +138,34 @@ export async function claimDue(
   });
 }
 
-/** The row went out. Only a row still waiting is marked: a second dispatcher that raced us leaves it alone. */
-export async function markSent(orm: Orm, id: string, now: Date): Promise<void> {
+// The three marks below name the claim they belong to (`attempts` is counted at claim): a dispatcher whose lease ran out
+// finds the row claimed again, with one more attempt, and its late mark matches nothing instead of overwriting the newer one.
+const ownClaim = (row: Pick<Claimed, 'id' | 'attempts'>) =>
+  and(
+    eq(emailOutbox.id, row.id),
+    eq(emailOutbox.status, 'pending'),
+    eq(emailOutbox.attempts, row.attempts),
+  );
+
+/** The row went out. */
+export async function markSent(
+  orm: Orm,
+  row: Pick<Claimed, 'id' | 'attempts'>,
+  now: Date,
+): Promise<void> {
   await orm
     .update(emailOutbox)
     .set({ status: 'sent', sentAt: now, lastErrorCode: null })
-    .where(and(eq(emailOutbox.id, id), eq(emailOutbox.status, 'pending')));
+    .where(ownClaim(row));
 }
 
 /** The row will not be sent (nobody to send to, nothing the person may see): final, with a short code. */
-export async function markFailed(orm: Orm, id: string, code: string): Promise<void> {
-  await orm
-    .update(emailOutbox)
-    .set({ status: 'failed', lastErrorCode: code })
-    .where(and(eq(emailOutbox.id, id), eq(emailOutbox.status, 'pending')));
+export async function markFailed(
+  orm: Orm,
+  row: Pick<Claimed, 'id' | 'attempts'>,
+  code: string,
+): Promise<void> {
+  await orm.update(emailOutbox).set({ status: 'failed', lastErrorCode: code }).where(ownClaim(row));
 }
 
 /**
@@ -165,13 +179,13 @@ export async function markRetry(
   now: Date,
 ): Promise<'retried' | 'failed'> {
   if (row.attempts >= MAX_ATTEMPTS) {
-    await markFailed(orm, row.id, code);
+    await markFailed(orm, row, code);
     return 'failed';
   }
   const wait = BACKOFF_MINUTES[Math.min(row.attempts, BACKOFF_MINUTES.length) - 1] ?? 1;
   await orm
     .update(emailOutbox)
     .set({ nextAttemptAt: minutesAfter(now, wait), lastErrorCode: code })
-    .where(and(eq(emailOutbox.id, row.id), eq(emailOutbox.status, 'pending')));
+    .where(ownClaim(row));
   return 'retried';
 }

@@ -37,9 +37,24 @@ export function createTransportMailer(
   };
 }
 
+/**
+ * How long the SMTP connection may stay silent, in milliseconds. These stay well under the 5 minute lease the email
+ * dispatcher takes on a row before it sends (`LEASE_MINUTES` in `email/outbox.ts`): nodemailer's own default of ten
+ * minutes for a silent socket would let a hung session outlive the lease, and a second dispatcher would then send the
+ * same mail while the first send is still open.
+ */
+export const SMTP_TIMEOUTS = {
+  connectionTimeout: 30_000,
+  greetingTimeout: 30_000,
+  socketTimeout: 60_000,
+} as const;
+
 /** SMTP through nodemailer; `smtpUrl` is `smtp://host:port` (credentials and `smtps://` work too). */
 export function createSmtpMailer(smtpUrl: string, from: { name: string; address: string }): Mailer {
-  return createTransportMailer(nodemailer.createTransport(smtpUrl), from);
+  return createTransportMailer(
+    nodemailer.createTransport({ url: smtpUrl, ...SMTP_TIMEOUTS }),
+    from,
+  );
 }
 
 /** Test double: keeps every message it was asked to send. */
