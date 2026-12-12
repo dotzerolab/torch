@@ -19,6 +19,10 @@ export const ISSUE_ERROR_CODES = [
   'workflow_state_name_taken',
   'workflow_state_required',
   'move_target_required',
+  // Cycle, project and milestone of an issue.
+  'cycle_closed',
+  'project_not_available',
+  'milestone_mismatch',
   // Comments, attachments and documents.
   'comment_deleted',
   'document_archived',
@@ -91,6 +95,9 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   workflow_state_required:
     'A team keeps at least one backlog or unstarted state and one completed state.',
   move_target_required: 'This state has issues: say where they move with moveIssuesTo.',
+  cycle_closed: 'This cycle is completed. Choose another cycle, or none.',
+  project_not_available: 'This project cannot take issues of this team.',
+  milestone_mismatch: 'The milestone must belong to the issue’s project.',
   comment_deleted: 'This comment was deleted.',
   document_archived: 'An archived document cannot be changed. Unarchive it first.',
   file_too_large: 'The file is larger than the size limit.',

@@ -16,6 +16,9 @@ const MUTATION_CODES: ReadonlySet<string> = new Set<MutationErrorCode | string>(
   'external_ref_exists',
   'idempotency_key_reused',
   'view_limit',
+  'cycle_closed',
+  'project_not_available',
+  'milestone_mismatch',
 ]);
 
 /**

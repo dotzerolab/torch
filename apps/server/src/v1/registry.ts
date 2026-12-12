@@ -4,7 +4,6 @@
 // holds the permission row of each, and `coverage.test.ts` fails when one is missing.
 import { member, serviceToken, team } from '@torch/shared/db/schema';
 import type { IssueCreateInput, IssueUpdateInput } from '@torch/shared/mutations/issue';
-import { issueCreateInput, issueUpdateInput } from '@torch/shared/mutations/issue';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import { readEvents } from '../events/read.ts';
@@ -18,6 +17,7 @@ import { listVisibleTeams } from '../teams/visible.ts';
 import { listWorkflowStates } from '../workflow/service.ts';
 import { v1Error } from './envelope.ts';
 import { scrubEventData, V1_EVENT_TYPES } from './feed.ts';
+import { toV1Issue, v1IssueCreateInput, v1IssueUpdateInput } from './issue-view.ts';
 import { failure, honoPath, type Operation, respond } from './operation.ts';
 import {
   eventPageSchema,
@@ -82,7 +82,7 @@ const createIssueOperation: Operation = {
   method: 'post',
   path: '/issues',
   summary: 'Create an issue with all its fields in one call',
-  request: { body: issueCreateInput, idempotent: true },
+  request: { body: v1IssueCreateInput, idempotent: true },
   success: { status: 201, body: issueEnvelope },
   errors: [
     'forbidden',
@@ -96,7 +96,7 @@ const createIssueOperation: Operation = {
       idempotencyKey,
     });
     if (!result.ok) return failure(result.error);
-    return respond(201, { issue: result.body.issue }, result.replayed);
+    return respond(201, { issue: toV1Issue(result.body.issue) }, result.replayed);
   },
 };
 
@@ -119,7 +119,12 @@ const listIssuesOperation: Operation = {
       limit: q.limit,
       cursor: q.cursor,
     });
-    return result.ok ? respond(200, result.value) : failure(result);
+    return result.ok
+      ? respond(200, {
+          issues: result.value.issues.map(toV1Issue),
+          nextCursor: result.value.nextCursor,
+        })
+      : failure(result);
   },
 };
 
@@ -133,7 +138,7 @@ const getIssueOperation: Operation = {
   errors: ['not_found'],
   handler: async ({ orm, caller, params }) => {
     const found = await getIssue(orm, caller.actor, params.issue ?? '');
-    return found.ok ? respond(200, { issue: found.value }) : failure(found);
+    return found.ok ? respond(200, { issue: toV1Issue(found.value) }) : failure(found);
   },
 };
 
@@ -143,7 +148,7 @@ const updateIssueOperation: Operation = {
   path: '/issues/{issue}',
   summary: 'Change fields of an issue the account created',
   params: { issue: ISSUE_PARAM },
-  request: { body: issueUpdateInput, idempotent: true },
+  request: { body: v1IssueUpdateInput, idempotent: true },
   success: { status: 200, body: issueEnvelope },
   errors: [
     'forbidden',
@@ -166,7 +171,7 @@ const updateIssueOperation: Operation = {
     // The answer is the issue as it is after the commit, also for a replay.
     const after = await getIssue(orm, caller.actor, target.value.id);
     if (!after.ok) return failure(after);
-    return respond(200, { issue: after.value }, result.replayed === true);
+    return respond(200, { issue: toV1Issue(after.value) }, result.replayed === true);
   },
 };
 

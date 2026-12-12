@@ -22,6 +22,7 @@ import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { IssueApiError } from './errors.ts';
 import { type IdempotencyOptions, idempotentChange } from './idempotency.ts';
+import { resolvePlanning } from './planning-refs.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -170,6 +171,11 @@ export async function updateIssue(
         }
       }
 
+      // The cycle and the project are read after the issue row is locked (issue row first, then cycle and project rows
+      // `FOR SHARE`), and only a change is checked: an unrelated edit of an issue in a completed cycle goes through.
+      const planning = await resolvePlanning(tx, actor, before, changes);
+      if (!planning.ok) return planning;
+
       const adding = await usableLabels(
         tx,
         actor.workspaceId,
@@ -190,6 +196,7 @@ export async function updateIssue(
       if (changes.dueDate !== undefined) set.dueDate = changes.dueDate;
       if (changes.parentId !== undefined) set.parentId = changes.parentId;
       if (changes.sortOrder !== undefined) set.sortOrder = changes.sortOrder;
+      Object.assign(set, planning.set);
       if (changes.stateId !== undefined && stateType && changes.stateId !== before.stateId) {
         set.stateId = changes.stateId;
         Object.assign(set, applyStateTimestamps(stateType, before, new Date()));

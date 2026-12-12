@@ -15,6 +15,9 @@ import { type Failure, refuse } from './update-issue.ts';
 
 export type ListIssuesOptions = {
   teamId?: string;
+  /** Only the issues of this cycle / project. */
+  cycleId?: string;
+  projectId?: string;
   updatedAfter?: string;
   /** `<source>:<id>`: at most one issue. */
   externalRef?: string;
@@ -79,6 +82,11 @@ async function run(
     ref = { source: options.externalRef.slice(0, at), id: options.externalRef.slice(at + 1) };
   }
   if (options.teamId !== undefined && !isUuid(options.teamId)) return refuse('not_found', 404);
+  if (options.cycleId !== undefined && !isUuid(options.cycleId))
+    return invalid('cycleId must be an id.');
+  if (options.projectId !== undefined && !isUuid(options.projectId)) {
+    return invalid('projectId must be an id.');
+  }
 
   const actor = await currentActor(orm, requested);
   if (!actor) return refuse('unauthenticated', 401);
@@ -99,6 +107,8 @@ async function run(
     eq(issue.workspaceId, actor.workspaceId),
     inArray(issue.teamId, [...keyOf.keys()]),
     options.includeArchived ? undefined : isNull(issue.archivedAt),
+    options.cycleId ? eq(issue.cycleId, options.cycleId) : undefined,
+    options.projectId ? eq(issue.projectId, options.projectId) : undefined,
     // The settle window: a row stamped inside a transaction that is still open is not listed yet, so a client that
     // follows `updatedAt` never moves past it. Not for the exact external reference lookup, which is no change feed.
     ref
