@@ -187,3 +187,49 @@ describe('issueCreateInput', () => {
     );
   });
 });
+
+describe('planning fields (cycle, project, milestone)', () => {
+  const CREATE = { teamId: ID, title: 'Plan it' };
+
+  it('an update with only cycleId is valid', () => {
+    expect(issueUpdateInput.parse({ cycleId: ID })).toEqual({ cycleId: ID });
+    // null leaves the cycle.
+    expect(issueUpdateInput.parse({ cycleId: null })).toEqual({ cycleId: null });
+    expect(issueUpdateInput.parse({ projectId: ID })).toEqual({ projectId: ID });
+    expect(issueUpdateInput.parse({ projectId: null })).toEqual({ projectId: null });
+    expect(issueUpdateInput.parse({ projectMilestoneId: ID })).toEqual({ projectMilestoneId: ID });
+    expect(issueUpdateInput.parse({ projectMilestoneId: null })).toEqual({
+      projectMilestoneId: null,
+    });
+  });
+
+  it('ids of the planning fields must be uuids, and stay lower case', () => {
+    for (const field of ['cycleId', 'projectId', 'projectMilestoneId']) {
+      expect(issueUpdateInput.safeParse({ [field]: 'nope' }).success, field).toBe(false);
+      expect(issueCreateInput.safeParse({ ...CREATE, [field]: 'nope' }).success, field).toBe(false);
+    }
+    expect(issueUpdateInput.parse({ cycleId: ID.toUpperCase() })).toEqual({ cycleId: ID });
+  });
+
+  it('a create may start in a cycle and a project, with or without a milestone', () => {
+    expect(issueCreateInput.safeParse({ ...CREATE, cycleId: ID }).success).toBe(true);
+    expect(issueCreateInput.safeParse({ ...CREATE, cycleId: null, projectId: null }).success).toBe(
+      true,
+    );
+    expect(issueCreateInput.safeParse({ ...CREATE, projectId: ID }).success).toBe(true);
+    expect(
+      issueCreateInput.safeParse({ ...CREATE, projectId: ID, projectMilestoneId: ID }).success,
+    ).toBe(true);
+  });
+
+  it('milestone without project in one create is rejected by the schema', () => {
+    expect(issueCreateInput.safeParse({ ...CREATE, projectMilestoneId: ID }).success).toBe(false);
+    expect(
+      issueCreateInput.safeParse({ ...CREATE, projectId: null, projectMilestoneId: ID }).success,
+    ).toBe(false);
+    // Clearing both, or the milestone alone, is fine.
+    expect(
+      issueCreateInput.safeParse({ ...CREATE, projectId: null, projectMilestoneId: null }).success,
+    ).toBe(true);
+  });
+});

@@ -58,6 +58,11 @@ export const issueUpdateInput = z
     estimate: z.number().int().min(0).max(64).nullable().optional(),
     dueDate: calendarDay.nullable().optional(),
     parentId: id.nullable().optional(),
+    /** `null` leaves the cycle. Only the team's own, not completed cycles are accepted (the server checks). */
+    cycleId: id.nullable().optional(),
+    /** `null` leaves the project, and clears the milestone with it. */
+    projectId: id.nullable().optional(),
+    projectMilestoneId: id.nullable().optional(),
     sortOrder: z.number().finite().optional(),
     addLabelIds: z.array(id).max(50).optional(),
     removeLabelIds: z.array(id).max(50).optional(),
@@ -73,25 +78,33 @@ export type IssueUpdateInput = z.infer<typeof issueUpdateInput>;
  * and an unknown key is an error, not silently ignored. `stateId` defaults to the team's first backlog state; a new
  * issue goes to the top of its state unless `sortOrder` says otherwise.
  */
-export const issueCreateInput = z.strictObject({
-  teamId: id,
-  title: z.string().trim().min(1).max(255),
-  description: z.string().max(MAX_DESCRIPTION_LENGTH).optional(),
-  stateId: id.optional(),
-  priority: z.number().int().min(0).max(4).optional(),
-  estimate: z.number().int().min(0).max(64).nullable().optional(),
-  assigneeId: id.nullable().optional(),
-  labelIds: z.array(id).max(50).optional(),
-  dueDate: calendarDay.nullable().optional(),
-  parentId: id.nullable().optional(),
-  subscriberIds: z.array(id).max(100).optional(),
-  links: z
-    .array(z.strictObject({ url: httpUrl, title: z.string().trim().min(1).max(255).optional() }))
-    .max(20)
-    .optional(),
-  sortOrder: z.number().finite().optional(),
-  externalRef: externalRefInput.optional(),
-});
+export const issueCreateInput = z
+  .strictObject({
+    teamId: id,
+    title: z.string().trim().min(1).max(255),
+    description: z.string().max(MAX_DESCRIPTION_LENGTH).optional(),
+    stateId: id.optional(),
+    priority: z.number().int().min(0).max(4).optional(),
+    estimate: z.number().int().min(0).max(64).nullable().optional(),
+    assigneeId: id.nullable().optional(),
+    labelIds: z.array(id).max(50).optional(),
+    dueDate: calendarDay.nullable().optional(),
+    parentId: id.nullable().optional(),
+    cycleId: id.nullable().optional(),
+    projectId: id.nullable().optional(),
+    projectMilestoneId: id.nullable().optional(),
+    subscriberIds: z.array(id).max(100).optional(),
+    links: z
+      .array(z.strictObject({ url: httpUrl, title: z.string().trim().min(1).max(255).optional() }))
+      .max(20)
+      .optional(),
+    sortOrder: z.number().finite().optional(),
+    externalRef: externalRefInput.optional(),
+  })
+  .refine((input) => input.projectMilestoneId == null || input.projectId != null, {
+    message: 'a milestone needs its project',
+    path: ['projectMilestoneId'],
+  });
 export type IssueCreateInput = z.infer<typeof issueCreateInput>;
 
 /** A relation as a client sends it: `blocked_by` is `blocks` read from the other end. */

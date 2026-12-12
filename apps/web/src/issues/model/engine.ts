@@ -239,6 +239,14 @@ export function buildSections(
     case 'team':
       sections = grouped('team', shown, (row) => row.issue.team_id, [], byName, false);
       break;
+    // Keeps the grouping type exhaustive; the cycle order (active before upcoming) comes with the cycle UI.
+    case 'cycle':
+    case 'project': {
+      const column = display.group === 'cycle' ? 'cycle_id' : 'project_id';
+      sections = grouped(display.group, shown, (row) => row.issue[column], [], byName, false);
+      sections.sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : 0));
+      break;
+    }
     case 'none':
       sections = shown.length > 0 || showEmpty ? [section('none', null, shown)] : [];
       break;

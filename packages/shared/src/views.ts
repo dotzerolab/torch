@@ -12,6 +12,9 @@ const id = z.guid().toLowerCase();
 
 const people = (shortcuts: readonly [string, ...string[]]) => z.union([z.enum(shortcuts), id]);
 
+/** A cycle, project or milestone filter value: an id, or `none` for an issue without one. */
+const planningRef = people(['none']);
+
 export const DUE_FILTERS = ['overdue', 'week', 'none'] as const;
 export type DueFilter = (typeof DUE_FILTERS)[number];
 
@@ -36,6 +39,9 @@ export const viewFilterSchema = z.strictObject({
   priority: z.array(z.number().int().min(0).max(4)).max(5).optional(),
   label: z.array(id).max(100).optional(),
   due: z.array(z.enum(DUE_FILTERS)).max(3).optional(),
+  cycle: z.array(planningRef).max(100).optional(),
+  project: z.array(planningRef).max(100).optional(),
+  milestone: z.array(planningRef).max(100).optional(),
   text: z.string().trim().max(MAX_FILTER_TEXT_LENGTH).optional(),
 });
 
@@ -47,6 +53,9 @@ export type ViewFilter = {
   priority?: number[];
   label?: string[];
   due?: DueFilter[];
+  cycle?: (string | 'none')[];
+  project?: (string | 'none')[];
+  milestone?: (string | 'none')[];
   text?: string;
 };
 
@@ -58,6 +67,8 @@ export const PROPERTY_IDS = [
   'labels',
   'due',
   'estimate',
+  'cycle',
+  'project',
   'assignee',
   'updated',
 ] as const;
@@ -65,7 +76,16 @@ export type PropertyId = (typeof PROPERTY_IDS)[number];
 
 export const LAYOUTS = ['list', 'board'] as const;
 /** Group by label is not offered: an issue with two labels would appear twice. */
-export const GROUPS = ['state', 'stateType', 'assignee', 'priority', 'team', 'none'] as const;
+export const GROUPS = [
+  'state',
+  'stateType',
+  'assignee',
+  'priority',
+  'team',
+  'cycle',
+  'project',
+  'none',
+] as const;
 export const ORDERS = [
   'manual',
   'priority',
