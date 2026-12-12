@@ -25,6 +25,7 @@ import {
 
 import {
   ACTIVITY_CLIENTS,
+  EMAIL_STATUSES,
   ESTIMATE_SCALES,
   HANDOFF_STATUSES,
   ISSUE_RELATION_TYPES,
@@ -39,6 +40,8 @@ import {
 export {
   ACTIVITY_CLIENTS,
   type ActivityClient,
+  EMAIL_STATUSES,
+  type EmailStatus,
   ESTIMATE_SCALES,
   type EstimateScale,
   HANDOFF_STATUSES,
@@ -1365,6 +1368,46 @@ export const notificationCursor = pgTable('notification_cursor', {
     .references(() => workspace.id),
   lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
 });
+
+export const emailStatus = pgEnum('email_status', EMAIL_STATUSES);
+
+/**
+ * The queue of notification email, written by the notification consumer in the same transaction as the notification, so
+ * there is no mail without a notification and none before a handoff is released. A row is a POINTER: it holds no address,
+ * no subject and no text. The dispatcher reads the member and renders when it sends, so a changed address or language
+ * applies, a deactivated member's mail is dropped and a lost permission sends nothing. While a row is being sent its
+ * `next_attempt_at` is a lease a few minutes ahead, so a crash after the send retries once after the lease. The only text
+ * column is `last_error_code`: a short code, never a message (a mail error message can echo an address).
+ */
+export const emailOutbox = pgTable(
+  'email_outbox',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    notificationId: uuid('notification_id')
+      .notNull()
+      .references(() => notification.id, { onDelete: 'cascade' }),
+    recipientId: uuid('recipient_id').notNull(),
+    status: emailStatus('status').notNull().default('pending'),
+    attempts: smallint('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    lastErrorCode: text('last_error_code'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('email_outbox_notification_unique').on(t.notificationId),
+    // The dispatcher reads the due rows of the whole queue here.
+    index('email_outbox_due_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    check('email_outbox_attempts_range', sql`${t.attempts} >= 0`),
+    check('email_outbox_error_code_length', sql`char_length(${t.lastErrorCode}) <= 64`),
+    foreignKey({
+      name: 'email_outbox_recipient_fk',
+      columns: [t.workspaceId, t.recipientId],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
 
 /**
  * A cycle of a team: a window of whole wall-clock weeks in the team's zone. Cycles are contiguous (each starts when the
