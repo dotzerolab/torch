@@ -27,6 +27,7 @@ function local<T extends object>(rows: T[], key: (row: T) => string) {
 
 const store: Record<string, ReturnType<typeof local<never>>> = {};
 let pending: OutboxWrite[] = [];
+let askedFor: string[] = [];
 const listeners = new Set<() => void>();
 
 vi.mock('../sync/shapes.ts', () => ({
@@ -34,6 +35,11 @@ vi.mock('../sync/shapes.ts', () => ({
 }));
 vi.mock('../sync/snapshot-hooks.ts', () => ({
   useSnapshot: (key: { kind: string }) => store[key.kind],
+  useSnapshots: (keys: { kind: string }[]) =>
+    keys.map((key) => {
+      askedFor.push(key.kind);
+      return store[key.kind];
+    }),
   useIssuesFeed: () => {},
 }));
 vi.mock('../sync/outbox.ts', () => ({
@@ -181,6 +187,7 @@ const queuedCreate = (key: string, title: string): OutboxWrite => ({
 
 beforeEach(() => {
   pending = [];
+  askedFor = [];
   listeners.clear();
   store.workflowStates = local([state('s2', 2), state('s1', 1)], (r) => r.id) as never;
   store.labels = local(
@@ -238,6 +245,7 @@ describe('useTeamData and the planning of a team', () => {
     await act(async () => {});
     expect(read('data').cycles).toEqual(['cy1', 'cy2']);
     expect(read('data').scale).toBe('exponential');
+    expect(askedFor).toContain('cycles');
   });
 
   it('a team with cycles off gets no cycles at all, so no screen offers a cycle', async () => {
@@ -245,6 +253,8 @@ describe('useTeamData and the planning of a team', () => {
     render(<Probe />);
     await act(async () => {});
     expect(read('data').cycles).toBeNull();
+    // Nothing is asked of the server for them: no request, no connection.
+    expect(askedFor).not.toContain('cycles');
   });
 });
 

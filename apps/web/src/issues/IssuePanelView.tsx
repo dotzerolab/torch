@@ -182,7 +182,9 @@ export function IssuePanelView({
         return issue.estimate === null ? t('picker.estimate.none') : String(issue.estimate);
       case 'cycle': {
         const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
-        return cycle ? cycleName(cycle, t) : t('picker.cycle.none');
+        // A cycle that is not loaded yet shows as dots, not as "No cycle".
+        if (cycle) return cycleName(cycle, t);
+        return issue.cycle_id ? t('filter.loading') : t('picker.cycle.none');
       }
     }
   };

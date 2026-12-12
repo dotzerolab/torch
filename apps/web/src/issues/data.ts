@@ -16,7 +16,7 @@ import type {
 import { isPerson } from '../sync/members.ts';
 import { type OutboxWrite, outbox } from '../sync/outbox.ts';
 import { useShape } from '../sync/shapes.ts';
-import { useIssuesFeed, useSnapshot } from '../sync/snapshot-hooks.ts';
+import { useIssuesFeed, useSnapshot, useSnapshots } from '../sync/snapshot-hooks.ts';
 import type { IssueRow } from './model/engine.ts';
 import {
   applyLabelEdits,
@@ -117,7 +117,6 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
   const workspaceLabelsCollection = useSnapshot({ kind: 'workspaceLabels', workspaceId });
   const membersCollection = useShape({ kind: 'members', workspaceId });
   const teamsCollection = useShape({ kind: 'teams', workspaceId });
-  const cyclesCollection = useSnapshot({ kind: 'cycles', workspaceId, teamId });
 
   const states = useLiveQuery({ query: (q) => q.from({ row: statesCollection }) });
   const labels = useLiveQuery({ query: (q) => q.from({ row: labelsCollection }) });
@@ -126,16 +125,21 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
   });
   const members = useLiveQuery({ query: (q) => q.from({ row: membersCollection }) });
   const teams = useLiveQuery({ query: (q) => q.from({ row: teamsCollection }) });
-  const cycles = useLiveQuery({ query: (q) => q.from({ row: cyclesCollection }) });
+  const team = teams.data.find((row) => row.id === teamId);
+  // The cycles are read only for a team that has them on: a team without cycles asks the server for nothing.
+  const [cyclesCollection] = useSnapshots(
+    team?.cycles_enabled ? [{ kind: 'cycles' as const, workspaceId, teamId }] : [],
+  );
+  const cycles = useLiveQuery({
+    query: (q) => (cyclesCollection ? q.from({ row: cyclesCollection }) : undefined),
+  });
 
   const ready = states.isReady && labels.isReady && workspaceLabels.isReady && members.isReady;
   const { data: stateRows } = states;
   const { data: labelRows } = labels;
   const { data: workspaceLabelRows } = workspaceLabels;
   const { data: memberRows } = members;
-  const { data: teamRows } = teams;
   const { data: cycleRows } = cycles;
-  const team = teamRows.find((row) => row.id === teamId);
 
   return useMemo(
     () =>
@@ -147,10 +151,20 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
         ready,
         statesReady: states.isReady,
         // Cycles are offered only to a team that has them on.
-        cycles: team?.cycles_enabled ? cycleRows : undefined,
+        cycles: team?.cycles_enabled && cyclesCollection ? (cycleRows ?? []) : undefined,
         teams: team ? [team] : undefined,
       }),
-    [stateRows, labelRows, workspaceLabelRows, memberRows, ready, states.isReady, team, cycleRows],
+    [
+      stateRows,
+      labelRows,
+      workspaceLabelRows,
+      memberRows,
+      ready,
+      states.isReady,
+      team,
+      cycleRows,
+      cyclesCollection,
+    ],
   );
 }
 

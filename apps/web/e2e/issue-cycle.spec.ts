@@ -39,8 +39,13 @@ test('an issue put in a cycle from its page keeps it after a reload, and the lis
   await expect(cycle).toContainText('No cycle');
 
   await cycle.click();
+  // The reload must not outrun the write: wait for the server's answer to it.
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === 'PATCH' && response.url().includes('/issues/'),
+  );
   await page.getByRole('option', { name: /^Cycle 1/ }).click();
   await expect(cycle).toContainText('Cycle 1');
+  expect((await answered).status()).toBe(200);
 
   await page.reload();
   await expect(cycle).toContainText('Cycle 1');
