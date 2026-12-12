@@ -103,13 +103,20 @@ export async function usableProject(
 /** A milestone of exactly this project; any other id (another project's, a missing one) is 422 `milestone_mismatch`. */
 export async function usableMilestone(
   tx: Tx,
+  actor: Pick<ClientActor, 'workspaceId'>,
   projectId: string,
   milestoneId: string,
 ): Promise<Usable<ProjectMilestoneRow>> {
   const [row] = await tx
     .select()
     .from(projectMilestone)
-    .where(and(eq(projectMilestone.projectId, projectId), eq(projectMilestone.id, milestoneId)));
+    .where(
+      and(
+        eq(projectMilestone.workspaceId, actor.workspaceId),
+        eq(projectMilestone.projectId, projectId),
+        eq(projectMilestone.id, milestoneId),
+      ),
+    );
   if (!row) return fail('milestone_mismatch', 422, { details: { field: 'projectMilestoneId' } });
   return { ok: true, row };
 }
@@ -168,7 +175,7 @@ export async function resolvePlanning(
       if (projectAfter === null) {
         return fail('milestone_mismatch', 422, { details: { field: 'projectMilestoneId' } });
       }
-      const usable = await usableMilestone(tx, projectAfter, input.projectMilestoneId);
+      const usable = await usableMilestone(tx, actor, projectAfter, input.projectMilestoneId);
       if (!usable.ok) return usable;
       set.projectMilestoneId = input.projectMilestoneId;
     }
