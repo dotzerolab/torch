@@ -189,7 +189,7 @@ describe('issueCreateInput', () => {
 });
 
 describe('planning fields (cycle, project, milestone)', () => {
-  const CREATE = { teamId: ID, title: 'Plan it' };
+  const CREATE = { teamId: ID, title: 'Put in a cycle' };
 
   it('an update with only cycleId is valid', () => {
     expect(issueUpdateInput.parse({ cycleId: ID })).toEqual({ cycleId: ID });

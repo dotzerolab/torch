@@ -480,7 +480,7 @@ describe.skipIf(!databaseUrl)('the cycle, project and milestone of an issue', ()
       const target = await makeIssue(db, f, f.teams.eng.id, 'Replayed');
       const open = await makeCycle(db, f, f.teams.eng.id);
       const other = await makeCycle(db, f, f.teams.eng.id);
-      const opts = { idempotencyKey: `plan-key-${++counter}` };
+      const opts = { idempotencyKey: `cycle-key-${++counter}` };
 
       const first = await update(db, f, 'member', target.id, { cycleId: open.id }, opts);
       expect(first.ok && !first.replayed).toBe(true);
@@ -523,14 +523,14 @@ describe.skipIf(!databaseUrl)('the cycle, project and milestone of an issue', ()
       }
       const made = await s.call('POST', '/api/v1/issues', {
         body: { teamId: s.f.teams.eng.id, title: 'Over HTTP' },
-        key: `v1-plan-${++counter}`,
+        key: `v1-cycle-${++counter}`,
       });
       expect(Object.keys(made.json.issue).every((key) => schemaKeys.includes(key))).toBe(true);
       // The writes do not take the three fields either.
       for (const field of ['cycleId', 'projectId', 'projectMilestoneId']) {
         const refused = await s.call('PATCH', `/api/v1/issues/${target.id}`, {
           body: { [field]: null },
-          key: `v1-plan-${++counter}`,
+          key: `v1-cycle-${++counter}`,
         });
         expect(refused.status, field).toBe(400);
       }
