@@ -16,7 +16,7 @@ import { templateErrorMessage } from '../templates/errors.ts';
 import { TemplatePicker } from '../templates/TemplatePicker.tsx';
 import { fieldsOfDraft, templateToDraft } from '../templates/template-draft.ts';
 import type { CreateDefaults } from './create-store.ts';
-import type { TeamData } from './data.ts';
+import { estimateScaleOf, type TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
 import { cycleName } from './model/cycles.ts';
@@ -120,7 +120,11 @@ export function CreateIssueDialog({
   );
 
   // A team without cycles has no cycle property.
-  const properties = PROPERTIES.filter(({ kind }) => kind !== 'cycle' || data.cycles !== undefined);
+  const estimates = estimateScaleOf(data, team.id) !== 'off';
+  const properties = PROPERTIES.filter(
+    ({ kind }) =>
+      (kind !== 'cycle' || data.cycles !== undefined) && (kind !== 'estimate' || estimates),
+  );
 
   // Focus lands on the title once the dialog is there (and again after "Create more").
   useEffect(() => {

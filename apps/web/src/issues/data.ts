@@ -100,8 +100,16 @@ export function composeTeamData(input: {
 }
 
 /** The estimate scale of a team's issues: the team's own, or Fibonacci (what the picker always offered) when unknown. */
-export const estimateScaleOf = (data: Pick<TeamData, 'estimateScales'>, teamId: string) =>
-  data.estimateScales?.get(teamId) ?? 'fibonacci';
+export const estimateScaleOf = (
+  data: Pick<TeamData, 'estimateScales'>,
+  teamId: string,
+): TeamSettings['estimateScale'] => data.estimateScales?.get(teamId) ?? 'fibonacci';
+
+/** Every team the screen shows has turned estimates off: no column, no ordering and no property of it is offered. */
+export const estimatesOff = (data: Pick<TeamData, 'estimateScales'>): boolean =>
+  data.estimateScales !== undefined &&
+  data.estimateScales.size > 0 &&
+  [...data.estimateScales.values()].every((scale) => scale === 'off');
 
 export function useTeamData(workspaceId: string, teamId: string): TeamData {
   const statesCollection = useSnapshot({ kind: 'workflowStates', workspaceId, teamId });

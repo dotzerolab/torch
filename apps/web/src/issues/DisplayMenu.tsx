@@ -20,20 +20,25 @@ export const TEAM_GROUPS = GROUPS.filter((group) => group !== 'team');
 /** Grouping and properties of the planning fields: the cycle only for a team that has cycles, the project not offered yet. */
 export const planningGroups = (groups: readonly ViewDisplay['group'][], cycles: boolean) =>
   groups.filter((group) => group !== 'project' && (group !== 'cycle' || cycles));
-export const planningProperties = (cycles: boolean) =>
-  PROPERTY_IDS.filter((id) => id !== 'project' && (id !== 'cycle' || cycles));
+export const planningProperties = (cycles: boolean, estimates = true) =>
+  PROPERTY_IDS.filter(
+    (id) => id !== 'project' && (id !== 'cycle' || cycles) && (id !== 'estimate' || estimates),
+  );
 
 export function DisplayMenu({
   display,
   onChange,
   groups = TEAM_GROUPS,
   properties = PROPERTY_IDS,
+  orders = ORDERS,
 }: {
   display: ViewDisplay;
   onChange: (next: ViewDisplay) => void;
   groups?: readonly ViewDisplay['group'][];
   /** The properties the menu lists; a screen leaves out the ones that mean nothing there (cycles of a team without any). */
   properties?: readonly PropertyId[];
+  /** The orderings the menu lists; ordering by estimate means nothing for a team that turned estimates off. */
+  orders?: readonly ViewDisplay['order'][];
 }) {
   const t = useT();
   const set = <K extends keyof ViewDisplay>(key: K, value: ViewDisplay[K]) =>
@@ -104,7 +109,7 @@ export function DisplayMenu({
             value={display.order}
             onChange={(event) => set('order', event.target.value as ViewDisplay['order'])}
           >
-            {ORDERS.map((order) => (
+            {orders.map((order) => (
               <option key={order} value={order}>
                 {t(`display.order.${order}`)}
               </option>

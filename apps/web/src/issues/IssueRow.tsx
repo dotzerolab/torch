@@ -8,7 +8,7 @@ import { type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } fr
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { useRowDnd } from './DragLayer.tsx';
-import type { TeamData } from './data.ts';
+import { estimateScaleOf, type TeamData } from './data.ts';
 import { PriorityIcon, StateDot } from './icons.tsx';
 import { cycleName } from './model/cycles.ts';
 import type { IssueRow as Row } from './model/engine.ts';
@@ -223,6 +223,7 @@ export function PickerBody({
       return (
         <EstimatePicker
           value={issue.estimate}
+          scale={estimateScaleOf(data, issue.team_id)}
           onChange={(estimate) => onUpdate({ estimate })}
           onClose={onClose}
         />
@@ -419,7 +420,7 @@ export const IssueRow = memo(function IssueRow({
                 onPick={() => handlers.onPicker(row, 'labels')}
               />
             ) : null}
-            {has('estimate') ? (
+            {has('estimate') && estimateScaleOf(data, issue.team_id) !== 'off' ? (
               <Cell
                 editable={editable}
                 label={t('picker.estimate')}

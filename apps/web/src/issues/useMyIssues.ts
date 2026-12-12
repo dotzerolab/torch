@@ -133,6 +133,7 @@ export function useMyIssues(
         members: members.data,
         ready: ready && states.ready && labels.ready && links.ready,
         statesReady: states.ready,
+        teams,
       }),
       teamKeys,
     }),
@@ -146,6 +147,7 @@ export function useMyIssues(
       workspaceLabels.data,
       members.data,
       ready,
+      teams,
     ],
   );
   const names = useMemo(

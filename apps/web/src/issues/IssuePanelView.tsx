@@ -15,7 +15,7 @@ import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { mutationErrorMessage } from '../errors.ts';
 import { navigate } from '../navigation.ts';
-import type { TeamData } from './data.ts';
+import { estimateScaleOf, type TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
 import { cycleName } from './model/cycles.ts';
@@ -135,7 +135,11 @@ export function IssuePanelView({
 
   // ---- properties ----
   // A team without cycles has no cycle property.
-  const properties = PROPERTIES.filter(({ kind }) => kind !== 'cycle' || data.cycles !== undefined);
+  const estimates = estimateScaleOf(data, issue.team_id) !== 'off';
+  const properties = PROPERTIES.filter(
+    ({ kind }) =>
+      (kind !== 'cycle' || data.cycles !== undefined) && (kind !== 'estimate' || estimates),
+  );
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const state = data.statesById.get(issue.state_id);
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;

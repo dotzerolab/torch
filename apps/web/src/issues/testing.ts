@@ -128,3 +128,8 @@ export function makeCycleData(extra: Partial<TeamData> = {}): TeamData {
     ...extra,
   });
 }
+
+/** `makeData` for a team (id `t`, as the rows are) whose estimate scale is `scale`. */
+export function makeScaleData(scale: 'off' | 'linear' | 'fibonacci' | 'exponential'): TeamData {
+  return makeData({ estimateScales: new Map([['t', scale]]) });
+}

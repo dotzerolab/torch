@@ -36,9 +36,10 @@ const mocks = vi.hoisted(() => ({
   removeLink: vi.fn(),
 }));
 
-vi.mock('./data.ts', async () => {
+vi.mock('./data.ts', async (importOriginal) => {
   const testing = await import('./testing.ts');
   return {
+    ...(await importOriginal<typeof import('./data.ts')>()),
     useTeamData: () => testing.makeData(),
     useIssueRows: () => ({ rows: hub.rows, ready: hub.ready }),
   };
