@@ -3,19 +3,8 @@
 import type { Brand } from '@torch/shared/brand';
 import { type Locale, t } from '@torch/shared/i18n';
 import type { Role } from '@torch/shared/permissions';
+import { escapeHtml, singleLine } from '../mail/escape.ts';
 import type { MailMessage } from '../mail/mailer.ts';
-
-const HTML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] as string);
-
-/** Names are typed by people: line breaks would end a mail header early, so every run of whitespace is one space. */
-const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
 export function renderInviteEmail(input: {
   brand: Brand;
