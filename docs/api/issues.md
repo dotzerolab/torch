@@ -217,7 +217,9 @@ cannot see is refused like one that does not exist, and a read never returns the
 
 Every change of an issue writes one history row per changed field, label, relation, subscriber or link, and an event, in
 the same transaction as the change. Each row says who acted and how (`web` for the app, `api` for an integrator). Text is never copied into history or
-events: a description change records that it changed, not what it said.
+events: a description change records that it changed, not what it said. A change of the cycle, the project or the
+milestone is a field change like the others and records the ids, never a name. A change nobody made by hand (a cycle
+that ends and moves its unfinished issues) has no actor and the client `system`.
 
 ## What is planned
 

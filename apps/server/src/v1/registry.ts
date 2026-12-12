@@ -16,7 +16,7 @@ import { lookupMemberByEmail } from '../members/lookup.ts';
 import { listVisibleTeams } from '../teams/visible.ts';
 import { listWorkflowStates } from '../workflow/service.ts';
 import { v1Error } from './envelope.ts';
-import { scrubEventData, V1_EVENT_TYPES } from './feed.ts';
+import { shapeFeed, V1_EVENT_TYPES } from './feed.ts';
 import { toV1Issue, v1IssueCreateInput, v1IssueUpdateInput } from './issue-view.ts';
 import { failure, honoPath, type Operation, respond } from './operation.ts';
 import {
@@ -255,7 +255,7 @@ const listEventsOperation: Operation = {
       // Only the types of v1, also when the caller names none.
       types: [...new Set(q.types ?? V1_EVENT_TYPES)],
       teamId: q.teamId,
-      shape: scrubEventData,
+      shape: shapeFeed,
     });
     return result.ok ? respond(200, result.value) : failure(result);
   },

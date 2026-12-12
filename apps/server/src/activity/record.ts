@@ -21,6 +21,12 @@ import type { PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 
+/**
+ * Who a change is attributed to when no person made it (the cycle scheduler, an import step): no member, and the client
+ * `system`. Its rows have a null `actor_id` in the history and in the outbox.
+ */
+export type SystemActor = { workspaceId: string; memberId: null; client: 'system' };
+
 export type IssueChange =
   | {
       kind: 'created';
@@ -52,6 +58,9 @@ const TRACKED_FIELDS = [
   'assigneeId',
   'dueDate',
   'parentId',
+  'cycleId',
+  'projectId',
+  'projectMilestoneId',
 ] as const;
 type TrackedField = (typeof TRACKED_FIELDS)[number];
 
@@ -82,10 +91,13 @@ const issueIdOf = (change: IssueChange): string => {
   }
 };
 
-/** Records the history and the events of one issue change. Call it inside the transaction that made the change. */
+/**
+ * Records the history and the events of one issue change. Call it inside the transaction that made the change. A person
+ * or a service account is a `ClientActor`; a change nobody made by hand is a `SystemActor`.
+ */
 export async function recordIssueChange(
   tx: Tx,
-  actor: ClientActor,
+  actor: ClientActor | SystemActor,
   change: IssueChange,
 ): Promise<void> {
   const issueId = issueIdOf(change);
@@ -222,6 +234,9 @@ function snapshot(row: IssueRow): Record<string, unknown> {
     assigneeId: row.assigneeId,
     dueDate: row.dueDate,
     parentId: row.parentId,
+    cycleId: row.cycleId,
+    projectId: row.projectId,
+    projectMilestoneId: row.projectMilestoneId,
   };
 }
 
