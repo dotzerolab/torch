@@ -49,6 +49,13 @@ function applyScalars(draft: SyncedIssue, patch: IssueUpdateInput) {
   if (patch.dueDate !== undefined) draft.due_date = patch.dueDate;
   if (patch.parentId !== undefined) draft.parent_id = patch.parentId;
   if (patch.sortOrder !== undefined) draft.sort_order = patch.sortOrder;
+  if (patch.cycleId !== undefined) draft.cycle_id = patch.cycleId;
+  if (patch.projectId !== undefined) {
+    draft.project_id = patch.projectId;
+    // The server clears the milestone when the project changes, unless the change names one of the new project.
+    if (patch.projectMilestoneId === undefined) draft.project_milestone_id = null;
+  }
+  if (patch.projectMilestoneId !== undefined) draft.project_milestone_id = patch.projectMilestoneId;
 }
 
 export async function updateIssue(

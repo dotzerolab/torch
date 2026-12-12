@@ -18,6 +18,7 @@ import { navigate } from '../navigation.ts';
 import type { TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
+import { cycleName } from './model/cycles.ts';
 import type { IssueRow } from './model/engine.ts';
 import type { PickerKind } from './useListKeys.ts';
 
@@ -55,6 +56,7 @@ const PROPERTIES: { kind: PickerKind; label: string }[] = [
   { kind: 'labels', label: 'picker.labels' },
   { kind: 'due', label: 'picker.dueDate' },
   { kind: 'estimate', label: 'picker.estimate' },
+  { kind: 'cycle', label: 'picker.cycle' },
 ];
 
 export function IssuePanelView({
@@ -132,6 +134,8 @@ export function IssuePanelView({
   };
 
   // ---- properties ----
+  // A team without cycles has no cycle property.
+  const properties = PROPERTIES.filter(({ kind }) => kind !== 'cycle' || data.cycles !== undefined);
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const state = data.statesById.get(issue.state_id);
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
@@ -172,6 +176,10 @@ export function IssuePanelView({
         return issue.due_date ? shortDay(locale, issue.due_date) : t('picker.date.clear');
       case 'estimate':
         return issue.estimate === null ? t('picker.estimate.none') : String(issue.estimate);
+      case 'cycle': {
+        const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
+        return cycle ? cycleName(cycle, t) : t('picker.cycle.none');
+      }
     }
   };
 
@@ -302,7 +310,7 @@ export function IssuePanelView({
 
       <fieldset className="issue-panel__properties">
         <legend>{t('issue.properties')}</legend>
-        {PROPERTIES.map(({ kind, label }) =>
+        {properties.map(({ kind, label }) =>
           editable ? (
             <Popover
               key={kind}

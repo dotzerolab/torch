@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../design/locale.tsx';
 import type { SyncedLabel, SyncedMember, SyncedWorkflowState } from '../../sync/collections.ts';
+import { CYCLES } from '../testing.ts';
 import { AssigneePicker } from './AssigneePicker.tsx';
+import { CyclePicker } from './CyclePicker.tsx';
 import { DatePicker } from './DatePicker.tsx';
 import { ESTIMATE_SCALE, EstimatePicker } from './EstimatePicker.tsx';
 import { LabelPicker, labelDiff } from './LabelPicker.tsx';
@@ -282,5 +284,38 @@ describe('EstimatePicker', () => {
       'aria-selected',
       'true',
     );
+  });
+});
+
+describe('CyclePicker', () => {
+  it('lists No cycle, the active and the upcoming cycles, never a completed one', () => {
+    inEnglish(<CyclePicker cycles={CYCLES} value={null} onChange={() => {}} onClose={() => {}} />);
+    expect(names()).toEqual(['No cycle', 'Cycle 2Active', 'Cycle 3Upcoming']);
+    expect(screen.getByRole('option', { name: 'No cycle' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('keeps the completed cycle an issue is already in, so the current value is not blank', () => {
+    inEnglish(
+      <CyclePicker cycles={CYCLES} value="cy-done" onChange={() => {}} onClose={() => {}} />,
+    );
+    expect(names()).toContain('Cycle 1Completed');
+    expect(screen.getByRole('option', { name: /Cycle 1/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('picks a cycle by its id and "No cycle" as null', async () => {
+    const onChange = vi.fn();
+    inEnglish(
+      <CyclePicker cycles={CYCLES} value="cy-now" onChange={onChange} onClose={() => {}} />,
+    );
+    await userEvent.click(screen.getByRole('option', { name: /Cycle 3/ }));
+    expect(onChange).toHaveBeenLastCalledWith('cy-next');
+    await userEvent.click(screen.getByRole('option', { name: 'No cycle' }));
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 });

@@ -1,12 +1,12 @@
 // One list of issues with its toolbar: the filter, the display options, the count, and what to say when nothing shows.
 // The rows and the reference data come from the screen (a team, My Issues); the view state is the address and the device.
 import type { IssueUpdateInput } from '@torch/shared/mutations/issue';
-import { GROUPS, type ViewDisplay } from '@torch/shared/views';
+import type { ViewDisplay } from '@torch/shared/views';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '../design/components/Button.tsx';
 import { useT } from '../design/locale.tsx';
 import { BulkBar, type BulkHandlers } from './BulkBar.tsx';
-import { DisplayMenu } from './DisplayMenu.tsx';
+import { DisplayMenu, planningGroups, planningProperties, TEAM_GROUPS } from './DisplayMenu.tsx';
 import type { TeamData } from './data.ts';
 import { FilterBar } from './FilterBar.tsx';
 import { IssueBoard } from './IssueBoard.tsx';
@@ -88,14 +88,25 @@ export function IssuesView({
   const t = useT();
   const { filter, display: chosen } = view;
   const board = chosen.layout === 'board';
-  const display = useMemo<ViewDisplay>(
-    () => (board && !onBoard(chosen.group) ? { ...chosen, group: 'state' } : chosen),
-    [board, chosen],
-  );
-  const menuGroups = useMemo(
-    () => (board ? (groups ?? GROUPS).filter(onBoard) : groups),
-    [board, groups],
-  );
+  const hasCycles = data.cycles !== undefined;
+  // A link or a saved view may ask for what this team does not have (cycles) or this release does not show yet (projects):
+  // it falls back to the state grouping and leaves the property out, instead of drawing a column nobody can read.
+  const display = useMemo<ViewDisplay>(() => {
+    const offered = chosen.group === 'project' || (chosen.group === 'cycle' && !hasCycles);
+    const properties = chosen.properties.filter(
+      (property) => property !== 'project' && (property !== 'cycle' || hasCycles),
+    );
+    const base =
+      offered || properties.length !== chosen.properties.length
+        ? { ...chosen, group: offered ? ('state' as const) : chosen.group, properties }
+        : chosen;
+    return board && !onBoard(base.group) ? { ...base, group: 'state' } : base;
+  }, [board, chosen, hasCycles]);
+  const menuGroups = useMemo(() => {
+    const offered = planningGroups(groups ?? TEAM_GROUPS, hasCycles);
+    return board ? offered.filter(onBoard) : offered;
+  }, [board, groups, hasCycles]);
+  const menuProperties = useMemo(() => planningProperties(hasCycles), [hasCycles]);
   const groupNames = useMemo(
     () => names ?? new Map([...data.membersById].map(([id, member]) => [id, member.name])),
     [names, data.membersById],
@@ -107,8 +118,9 @@ export function IssuesView({
         today,
         states: data.statesById,
         names: groupNames,
+        cycles: data.cyclesById,
       }),
-    [rows, filter, display, meId, today, data.statesById, groupNames],
+    [rows, filter, display, meId, today, data.statesById, groupNames, data.cyclesById],
   );
   const shown = useMemo(
     () => sections.reduce((sum, section) => sum + section.rows.length, 0),
@@ -150,7 +162,12 @@ export function IssuesView({
         {header}
         <div className="issues__toolbar">
           <FilterBar filter={filter} onChange={view.setFilter} data={data} meId={meId} />
-          <DisplayMenu display={chosen} onChange={view.setDisplay} groups={menuGroups} />
+          <DisplayMenu
+            display={chosen}
+            onChange={view.setDisplay}
+            groups={menuGroups}
+            properties={menuProperties}
+          />
           {toolbarExtra}
         </div>
         {filtering ? (

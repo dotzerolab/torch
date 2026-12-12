@@ -2,7 +2,14 @@
 // key never fires while a text field has focus.
 import { useShortcut } from '../keys/useShortcut.ts';
 
-export type PickerKind = 'state' | 'priority' | 'assignee' | 'labels' | 'due' | 'estimate';
+export type PickerKind =
+  | 'state'
+  | 'priority'
+  | 'assignee'
+  | 'labels'
+  | 'due'
+  | 'estimate'
+  | 'cycle';
 
 export type ListActions = {
   next: () => void;

@@ -15,6 +15,7 @@ import {
   TitleCell,
 } from './IssueRow.tsx';
 import { PriorityIcon } from './icons.tsx';
+import { cycleName } from './model/cycles.ts';
 import type { IssueRow as Row } from './model/engine.ts';
 import type { PickerKind } from './useListKeys.ts';
 
@@ -62,6 +63,7 @@ export const IssueCard = memo(function IssueCard({
   const has = (id: PropertyId) => properties.includes(id);
   const testKey = String(issue.number > 0 ? issue.number : issue.id);
   const state = data.statesById.get(issue.state_id);
+  const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
   const chips = row.labelIds.flatMap((id) => {
     const label = data.labelsById.get(id);
@@ -137,6 +139,16 @@ export const IssueCard = memo(function IssueCard({
                 more={chips.length > MAX_CHIPS ? chips.length - MAX_CHIPS : 0}
                 onPick={() => handlers.onPicker(row, 'labels')}
               />
+            ) : null}
+            {has('cycle') && cycle ? (
+              <Cell
+                editable={editable}
+                label={`${t('picker.cycle')}: ${cycleName(cycle, t)}`}
+                className="issue-cell--cycle"
+                onPick={() => handlers.onPicker(row, 'cycle')}
+              >
+                {cycleName(cycle, t)}
+              </Cell>
             ) : null}
             {has('due') ? (
               <Cell

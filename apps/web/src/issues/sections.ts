@@ -2,11 +2,12 @@
 // column headers.
 
 import type { TeamData } from './data.ts';
+import { cycleName } from './model/cycles.ts';
 import type { Section } from './model/engine.ts';
 
 export function sectionTitle(
   section: Section,
-  data: Pick<TeamData, 'statesById' | 'membersById'>,
+  data: Pick<TeamData, 'statesById' | 'membersById'> & Partial<Pick<TeamData, 'cyclesById'>>,
   names: ReadonlyMap<string, string> | undefined,
   t: (key: string, vars?: Record<string, string>) => string,
 ): { text: string; color?: string } {
@@ -27,6 +28,12 @@ export function sectionTitle(
       };
     case 'priority':
       return { text: t(`issue.priority.${section.id}`) };
+    case 'cycle': {
+      const cycle = section.id ? data.cyclesById?.get(section.id) : undefined;
+      return { text: cycle ? cycleName(cycle, t) : t('picker.cycle.none') };
+    }
+    case 'project':
+      return { text: section.id ? (names?.get(section.id) ?? '') : t('filter.project.none') };
     case 'team':
       return { text: (section.id && names?.get(section.id)) || '' };
     default:

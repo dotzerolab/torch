@@ -17,14 +17,23 @@ import { useT } from '../design/locale.tsx';
 /** Grouping offered on a team screen: the team is the same for every row, so grouping by it says nothing. */
 export const TEAM_GROUPS = GROUPS.filter((group) => group !== 'team');
 
+/** Grouping and properties of the planning fields: the cycle only for a team that has cycles, the project not offered yet. */
+export const planningGroups = (groups: readonly ViewDisplay['group'][], cycles: boolean) =>
+  groups.filter((group) => group !== 'project' && (group !== 'cycle' || cycles));
+export const planningProperties = (cycles: boolean) =>
+  PROPERTY_IDS.filter((id) => id !== 'project' && (id !== 'cycle' || cycles));
+
 export function DisplayMenu({
   display,
   onChange,
   groups = TEAM_GROUPS,
+  properties = PROPERTY_IDS,
 }: {
   display: ViewDisplay;
   onChange: (next: ViewDisplay) => void;
   groups?: readonly ViewDisplay['group'][];
+  /** The properties the menu lists; a screen leaves out the ones that mean nothing there (cycles of a team without any). */
+  properties?: readonly PropertyId[];
 }) {
   const t = useT();
   const set = <K extends keyof ViewDisplay>(key: K, value: ViewDisplay[K]) =>
@@ -142,7 +151,7 @@ export function DisplayMenu({
         </label>
         <fieldset className="display-menu__properties">
           <legend>{t('display.properties')}</legend>
-          {PROPERTY_IDS.map((id) => (
+          {properties.map((id) => (
             <label key={id} className="display-menu__check">
               <input
                 type="checkbox"

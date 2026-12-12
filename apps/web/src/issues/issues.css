@@ -320,10 +320,21 @@
 }
 @media (max-width: 767px) {
   .issue-row__meta .issue-cell--estimate,
+  .issue-row__meta .issue-cell--cycle,
   .issue-row__meta .issue-cell--due,
   .issue-row__updated {
     display: none;
   }
+}
+
+/* The cycle of an issue: a short chip in the quiet text colour, cut off before it pushes the title. */
+.issue-cell--cycle {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: var(--text-xs, 0.75rem);
 }
 
 /* Toolbar: filter chips and the display menu. */

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiError } from '../api.ts';
+import { mutationErrorMessage } from '../errors.ts';
 import type { SyncedIssue } from '../sync/collections.ts';
 import { WriteDropped } from '../sync/outbox.ts';
 
@@ -246,5 +247,33 @@ describe('createIssue', () => {
 
     const sent = d.enqueue.mock.calls[0]?.[0] as unknown as { body: Record<string, unknown> };
     expect(sent.body.externalRef).toBeUndefined();
+  });
+
+  it('choosing a cycle changes the row at once, as a column change', async () => {
+    const issues = collection();
+    await updateIssue(issues, issue, { cycleId: STATE }, deps());
+    expect(issues.drafts).toEqual([{ cycle_id: STATE }]);
+    await updateIssue(issues, issue, { cycleId: null }, deps());
+    expect(issues.drafts.at(-1)).toEqual({ cycle_id: null });
+  });
+
+  it('changing the project clears the milestone on the row, unless the change names one', async () => {
+    const issues = collection();
+    await updateIssue(issues, issue, { projectId: STATE }, deps());
+    expect(issues.drafts.at(-1)).toEqual({ project_id: STATE, project_milestone_id: null });
+    await updateIssue(issues, issue, { projectId: STATE, projectMilestoneId: L1 }, deps());
+    expect(issues.drafts.at(-1)).toEqual({ project_id: STATE, project_milestone_id: L1 });
+  });
+
+  it('a 409 cycle_closed rolls the row back, keeps the code, and says it in words once', async () => {
+    const refused = new WriteDropped('rejected', 409, 'cycle_closed', 'This cycle is completed.');
+    const issues = collection(refused);
+    const error = await updateIssue(issues, issue, { cycleId: STATE }, deps()).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBe(refused);
+    expect((error as ApiError).code).toBe('cycle_closed');
+    expect(mutationErrorMessage('en', error, 'issue')).toMatch(/closed/i);
+    expect(issues.update).toHaveBeenCalledTimes(1);
   });
 });

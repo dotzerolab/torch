@@ -3,6 +3,7 @@
 // runs the same for a list, a board and My Issues. 10,000 rows build in well under 150 ms.
 import { VIEW_STATE_TYPES, type ViewDisplay, type ViewFilter } from '@torch/shared/views';
 import type { SyncedIssue, SyncedWorkflowState } from '../../sync/collections.ts';
+import { type CycleLike, compareCycles } from './cycles.ts';
 import { addDays } from './day.ts';
 
 export type IssueRow = {
@@ -23,6 +24,8 @@ export type ViewContext = {
   states: ReadonlyMap<string, SyncedWorkflowState>;
   /** Names that order groups (a member's or a team's, by id). An id without a name sorts by the id. */
   names?: ReadonlyMap<string, string>;
+  /** The cycles of the team in view, to order a grouping by cycle (active, upcoming, completed). */
+  cycles?: ReadonlyMap<string, CycleLike>;
 };
 
 export type Section = {
@@ -38,6 +41,15 @@ const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: tr
 
 const DONE_TYPES = new Set(['completed', 'canceled']);
 
+/** A cycle, project or milestone filter: ids, and `none` for an issue that has none; null when the filter is not set. */
+function planningTest(
+  values: readonly string[] | undefined,
+): ((id: string | null) => boolean) | null {
+  if (!values?.length) return null;
+  const ids = new Set(values);
+  return (id) => (id === null ? ids.has('none') : ids.has(id));
+}
+
 /** The test of a filter, made once for a whole list. */
 function compile(filter: ViewFilter, ctx: ViewContext): (row: IssueRow) => boolean {
   const set = <T>(items: readonly T[] | undefined) => (items?.length ? new Set(items) : null);
@@ -48,6 +60,9 @@ function compile(filter: ViewFilter, ctx: ViewContext): (row: IssueRow) => boole
   const priorities = set(filter.priority);
   const labels = set(filter.label);
   const due = set(filter.due);
+  const cycles = planningTest(filter.cycle);
+  const projects = planningTest(filter.project);
+  const milestones = planningTest(filter.milestone);
   const text = filter.text?.trim().toLowerCase() || null;
   // "This week" is the seven days from today, today included.
   const weekEnd = addDays(ctx.today, 6);
@@ -67,6 +82,9 @@ function compile(filter: ViewFilter, ctx: ViewContext): (row: IssueRow) => boole
       if (!hit) return false;
     }
     if (creators && !creators.has(issue.creator_id)) return false;
+    if (cycles && !cycles(issue.cycle_id)) return false;
+    if (projects && !projects(issue.project_id)) return false;
+    if (milestones && !milestones(issue.project_milestone_id)) return false;
     if (priorities && !priorities.has(issue.priority)) return false;
     if (labels && !row.labelIds.some((id) => labels.has(id))) return false;
     if (due) {
@@ -239,14 +257,19 @@ export function buildSections(
     case 'team':
       sections = grouped('team', shown, (row) => row.issue.team_id, [], byName, false);
       break;
-    // Keeps the grouping type exhaustive; the cycle order (active before upcoming) comes with the cycle UI.
-    case 'cycle':
-    case 'project': {
-      const column = display.group === 'cycle' ? 'cycle_id' : 'project_id';
-      sections = grouped(display.group, shown, (row) => row.issue[column], [], byName, false);
+    case 'cycle': {
+      // Active first, then the upcoming ones, then the completed ones, the latest first; "no cycle" closes the list.
+      const known = [...(ctx.cycles?.values() ?? [])].sort(compareCycles).map((cycle) => cycle.id);
+      sections = grouped('cycle', shown, (row) => row.issue.cycle_id, known, byName, showEmpty);
       sections.sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : 0));
+      if (showEmpty && !sections.some((s) => s.id === null))
+        sections.push(section('cycle', null, []));
       break;
     }
+    case 'project':
+      sections = grouped('project', shown, (row) => row.issue.project_id, [], byName, false);
+      sections.sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : 0));
+      break;
     case 'none':
       sections = shown.length > 0 || showEmpty ? [section('none', null, shown)] : [];
       break;

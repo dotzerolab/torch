@@ -10,8 +10,10 @@ import { useLocale, useT } from '../design/locale.tsx';
 import { useRowDnd } from './DragLayer.tsx';
 import type { TeamData } from './data.ts';
 import { PriorityIcon, StateDot } from './icons.tsx';
+import { cycleName } from './model/cycles.ts';
 import type { IssueRow as Row } from './model/engine.ts';
 import { AssigneePicker } from './pickers/AssigneePicker.tsx';
+import { CyclePicker } from './pickers/CyclePicker.tsx';
 import { DatePicker } from './pickers/DatePicker.tsx';
 import { EstimatePicker } from './pickers/EstimatePicker.tsx';
 import { LabelPicker, labelDiff } from './pickers/LabelPicker.tsx';
@@ -225,6 +227,15 @@ export function PickerBody({
           onClose={onClose}
         />
       );
+    case 'cycle':
+      return (
+        <CyclePicker
+          cycles={data.cycles ?? []}
+          value={issue.cycle_id}
+          onChange={(cycleId) => onUpdate({ cycleId })}
+          onClose={onClose}
+        />
+      );
   }
 }
 
@@ -323,6 +334,7 @@ export const IssueRow = memo(function IssueRow({
   const has = (id: PropertyId) => properties.includes(id);
   const testKey = String(issue.number > 0 ? issue.number : issue.id);
   const state = data.statesById.get(issue.state_id);
+  const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
   const chips = row.labelIds.flatMap((id) => {
     const label = data.labelsById.get(id);
@@ -415,6 +427,16 @@ export const IssueRow = memo(function IssueRow({
                 onPick={() => handlers.onPicker(row, 'estimate')}
               >
                 {issue.estimate === null ? '' : issue.estimate}
+              </Cell>
+            ) : null}
+            {has('cycle') && cycle ? (
+              <Cell
+                editable={editable}
+                label={`${t('picker.cycle')}: ${cycleName(cycle, t)}`}
+                className="issue-cell--cycle"
+                onPick={() => handlers.onPicker(row, 'cycle')}
+              >
+                {cycleName(cycle, t)}
               </Cell>
             ) : null}
             {has('due') ? (

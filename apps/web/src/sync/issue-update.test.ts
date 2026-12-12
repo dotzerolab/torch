@@ -55,4 +55,11 @@ describe('toIssueUpdate', () => {
     expect(() => toIssueUpdate({ due_date: '2026-13-40' })).toThrowError(ApiError);
     expect(() => toIssueUpdate({ estimate: 65 })).toThrowError(ApiError);
   });
+
+  it('maps the cycle, the project and the milestone columns, null included', () => {
+    expect(
+      toIssueUpdate({ cycle_id: STATE, project_id: STATE, project_milestone_id: null }),
+    ).toEqual({ cycleId: STATE, projectId: STATE, projectMilestoneId: null });
+    expect(toIssueUpdate({ cycle_id: null })).toEqual({ cycleId: null });
+  });
 });
