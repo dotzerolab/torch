@@ -1,4 +1,5 @@
 import {
+  emailOutbox,
   event,
   eventSequence,
   handoff,
@@ -6,6 +7,7 @@ import {
   member,
   notification,
   notificationCursor,
+  notificationPreference,
   team,
   teamMember,
 } from '@torch/shared/db/schema';
@@ -675,6 +677,152 @@ describe.skipIf(!databaseUrl)('the notification consumer', () => {
       expect(
         (await rows(w)).every((row) => parties.has(row.recipientId) && row.handoffId === sent.id),
       ).toBe(true);
+    });
+  });
+  // The mail queue is written here, in the same transaction as the notification: no mail without a notification, none
+  // before a handoff is released, and a second run writes nothing twice.
+  describe('email rows', () => {
+    const mails = (w: World) =>
+      w.db.orm
+        .select({ row: emailOutbox, kind: notification.kind, handoffId: notification.handoffId })
+        .from(emailOutbox)
+        .innerJoin(notification, eq(notification.id, emailOutbox.notificationId))
+        .where(eq(emailOutbox.workspaceId, w.f.workspaceId))
+        .orderBy(asc(emailOutbox.createdAt), asc(emailOutbox.id));
+    const setEmail = (w: World, who: Who, kind: string, email: boolean) =>
+      w.db.orm.insert(notificationPreference).values({
+        workspaceId: w.f.workspaceId,
+        memberId: w.f.members[who].id,
+        kind,
+        inApp: true,
+        email,
+      });
+
+    it('no email row exists for an unreleased handoff, and exactly one exists after release', async () => {
+      const w = await world('EM1');
+      await send(w, 'owner', ['member']);
+      await run(w);
+      expect(await mails(w)).toHaveLength(0);
+
+      await release(w);
+      await run(w);
+      const made = await mails(w);
+      expect(made).toHaveLength(1);
+      expect(made[0]?.kind).toBe('handoff_received');
+      expect(made[0]?.row.recipientId).toBe(w.f.members.member.id);
+      expect(made[0]?.row.status).toBe('pending');
+      expect(made[0]?.row.attempts).toBe(0);
+    });
+
+    it('a handoff taken back inside the window makes no notification and no email row', async () => {
+      const w = await world('EM2');
+      const sent = await send(w, 'owner', ['member']);
+      const { undoSend } = await import('../handoffs/send.ts');
+      got(
+        await undoSend(w.db.orm, await actorOf(w.db, w.f, 'owner'), sent.id, {
+          now: clock(at(59)),
+        }),
+      );
+      await release(w);
+      await run(w);
+      expect(await rows(w)).toHaveLength(0);
+      expect(await mails(w)).toHaveLength(0);
+    });
+
+    it('a nudge makes one email and the second nudge an hour later makes a second', async () => {
+      const w = await world('EM3');
+      const sent = await send(w, 'owner', ['member']);
+      await release(w);
+      const owner = await actorOf(w.db, w.f, 'owner');
+      got(
+        await nudgeHandoff(w.db.orm, owner, sent.id, w.f.members.member.id, {
+          now: clock(at(100)),
+        }),
+      );
+      await run(w);
+      const nudges = async () => (await mails(w)).filter((m) => m.kind === 'handoff_nudged');
+      expect(await nudges()).toHaveLength(1);
+
+      got(
+        await nudgeHandoff(w.db.orm, owner, sent.id, w.f.members.member.id, {
+          now: clock(at(100 + 3600)),
+        }),
+      );
+      await run(w);
+      expect(await nudges()).toHaveLength(2);
+    });
+
+    it('a recipient with email off for the kind gets a notification and no email row', async () => {
+      const w = await world('EM4');
+      await setEmail(w, 'member', 'handoff_received', false);
+      await send(w, 'owner', ['member', 'admin']);
+      await release(w);
+      await run(w);
+      expect(await forWho(w, 'member', 'handoff_received')).toHaveLength(1);
+      expect(await forWho(w, 'admin', 'handoff_received')).toHaveLength(1);
+      const made = await mails(w);
+      expect(made.map((m) => m.row.recipientId)).toEqual([w.f.members.admin.id]);
+    });
+
+    it('a recipient who switched a default-off kind on gets a row for it, and one who did not gets none', async () => {
+      const w = await world('EM5');
+      await setEmail(w, 'member', 'subscribed_comment', true);
+      await subscribe(w, 'member');
+      await subscribe(w, 'admin');
+      await comments(w, 'owner', 'Hello there');
+      await run(w);
+      expect((await forWho(w, 'admin', 'subscribed_comment')).length).toBe(1);
+      const made = await mails(w);
+      expect(made.map((m) => [m.row.recipientId, m.kind])).toEqual([
+        [w.f.members.member.id, 'subscribed_comment'],
+      ]);
+    });
+
+    it('a handoff_done notification makes no email row by default', async () => {
+      const w = await world('EM6');
+      const sent = await send(w, 'owner', ['member']);
+      await release(w);
+      const member = await actorOf(w.db, w.f, 'member');
+      got(await setRecipientStatus(w.db.orm, member, sent.id, 'done', { now: clock(at(120)) }));
+      await run(w);
+      expect(await forWho(w, 'owner', 'handoff_done')).toHaveLength(1);
+      expect((await mails(w)).filter((m) => m.kind === 'handoff_done')).toHaveLength(0);
+    });
+
+    it('the same notification consumed twice makes one email row', async () => {
+      const w = await world('EM7');
+      await send(w, 'owner', ['member']);
+      await release(w);
+      await run(w);
+      await run(w);
+      expect(await mails(w)).toHaveLength(1);
+
+      // A cursor put back to the start reads every event again and still writes nothing twice.
+      await w.db.orm
+        .update(notificationCursor)
+        .set({ lastSeq: 0 })
+        .where(eq(notificationCursor.workspaceId, w.f.workspaceId));
+      await run(w);
+      expect(await rows(w)).toHaveLength(1);
+      expect(await mails(w)).toHaveLength(1);
+    });
+
+    it('a mail row of a notification that already existed is not made again when a preference changes later', async () => {
+      const w = await world('EM8');
+      await setEmail(w, 'member', 'handoff_received', false);
+      await send(w, 'owner', ['member']);
+      await release(w);
+      await run(w);
+      await w.db.orm
+        .update(notificationPreference)
+        .set({ email: true })
+        .where(eq(notificationPreference.workspaceId, w.f.workspaceId));
+      await w.db.orm
+        .update(notificationCursor)
+        .set({ lastSeq: 0 })
+        .where(eq(notificationCursor.workspaceId, w.f.workspaceId));
+      await run(w);
+      expect(await mails(w)).toHaveLength(0);
     });
   });
 });

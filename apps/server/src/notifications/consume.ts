@@ -3,7 +3,8 @@
 // cursor, all in ONE transaction per batch:
 // - the cursor row is locked (`for update`), so two processes never work the same batch;
 // - a notification is inserted `on conflict (recipient_id, dedupe_key) do nothing`, so a crash between the insert and the
-//   cursor, or a second run, writes nothing twice (a crash rolls both back anyway);
+//   cursor, or a second run, writes nothing twice (a crash rolls both back anyway); the mail rows of the notifications just
+//   made are queued in the same transaction (`email/outbox.ts`);
 // - the cursor moves to the last event READ, whether or not it made a notification, so an event with no kind is skipped
 //   and never read again. Events are numbered gaplessly in commit order (migration 0009), so it never skips one.
 // Nothing here knows how an issue or a comment is written: the events are the whole contract, and the code that writes
@@ -11,6 +12,7 @@
 import { notification, notificationCursor } from '@torch/shared/db/schema';
 import { eq, sql } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
+import { queueEmails } from '../email/outbox.ts';
 import { readEventRows } from '../events/consume.ts';
 import { databaseErrorInfo } from '../util/pg-error.ts';
 import { type Draft, NOTIFICATION_KINDS, type NotificationKind } from './kinds.ts';
@@ -101,7 +103,7 @@ async function consumeBatch(
     }
   }
   if (drafts.size > 0) {
-    await tx
+    const made = await tx
       .insert(notification)
       .values(
         [...drafts.values()].map((draft) => ({
@@ -116,7 +118,15 @@ async function consumeBatch(
           data: draft.data,
         })),
       )
-      .onConflictDoNothing({ target: [notification.recipientId, notification.dedupeKey] });
+      .onConflictDoNothing({ target: [notification.recipientId, notification.dedupeKey] })
+      .returning({
+        id: notification.id,
+        recipientId: notification.recipientId,
+        kind: notification.kind,
+      });
+    // The mail of what was just made is queued in this same transaction: no mail without a notification, and a run that
+    // finds the notification already there (a conflict returns nothing) queues nothing.
+    await queueEmails(tx, workspaceId, made);
   }
   const last = rows.at(-1);
   await tx
