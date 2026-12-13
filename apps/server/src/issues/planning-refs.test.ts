@@ -537,9 +537,7 @@ describe.skipIf(!databaseUrl)('the cycle, project and milestone of an issue', ()
     });
   });
 
-  it.todo(
-    '50 concurrent assigns to one cycle while the tick closes it: no issue is left in a closed cycle, no 40P01 or 40001 reaches the caller (enabled in D8, with the tick helper)',
-  );
+  // The concurrent assign while a cycle closes is tested with the tick itself: cycles/tick.race.test.ts.
 
   describe('a team move (not offered by any call yet)', () => {
     it('a cycle belongs to one team: moving an issue to another team must clear cycle_id in the same statement', async () => {

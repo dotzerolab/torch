@@ -16,7 +16,7 @@ import {
   issueActivity,
   team,
 } from '@torch/shared/db/schema';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
@@ -109,6 +109,23 @@ export async function recordIssueChange(
   if (!subject) throw new Error('recordIssueChange: issue not found in the actor workspace');
 
   const externalRefs = await loadExternalRefs(tx, actor.workspaceId, issueId, change);
+  const { activity, events } = changeRows(actor, issueId, subject, externalRefs, change);
+  if (activity.length === 0) return;
+  await tx.insert(issueActivity).values(activity);
+  await tx.insert(event).values(events);
+}
+
+type Subject = { teamId: string; number: number; key: string };
+type ExternalRefs = { source: string; id: string; url: string | null }[];
+
+/** The rows one change writes: pure, so the single and the batch recorder write the same ones. */
+function changeRows(
+  actor: ClientActor | SystemActor,
+  issueId: string,
+  subject: Subject,
+  externalRefs: ExternalRefs,
+  change: IssueChange,
+): { activity: ActivityInsert[]; events: EventInsert[] } {
   const identifier = `${subject.key}-${subject.number}`;
   const base = {
     workspaceId: actor.workspaceId,
@@ -165,7 +182,7 @@ export async function recordIssueChange(
       for (const [field, values] of Object.entries(diff)) {
         activity.push(activityRow('issue.field_changed', field, values.before, values.after));
       }
-      if (activity.length === 0) return;
+      if (activity.length === 0) break;
       const changes = eventChanges(diff);
       events.push(eventRow('issue.updated', { changes }));
       if (diff.stateId)
@@ -181,7 +198,7 @@ export async function recordIssueChange(
       for (const labelId of change.removed) {
         activity.push(activityRow('issue.label_removed', 'labels', labelId, null));
       }
-      if (activity.length === 0) return;
+      if (activity.length === 0) break;
       events.push(
         eventRow('issue.updated', {
           changes: { labels: { added: change.added, removed: change.removed } },
@@ -220,8 +237,68 @@ export async function recordIssueChange(
     }
   }
 
-  await tx.insert(issueActivity).values(activity);
-  await tx.insert(event).values(events);
+  return { activity, events };
+}
+
+const BATCH_ROWS = 500;
+
+/**
+ * Records `issue.updated` changes of many issues in one go (what a scheduler that moves a whole cycle needs): the same
+ * rows `recordIssueChange` writes for each `updated` change, in the order given, with a handful of statements instead
+ * of a handful per issue. Every issue must belong to the actor's workspace.
+ */
+export async function recordIssueUpdates(
+  tx: Tx,
+  actor: ClientActor | SystemActor,
+  updates: readonly { before: IssueRow; after: IssueRow }[],
+): Promise<void> {
+  const ids = updates.map((u) => u.after.id);
+  const subjects = new Map<string, Subject>();
+  const refs = new Map<string, ExternalRefs>();
+  for (let from = 0; from < ids.length; from += BATCH_ROWS) {
+    const chunk = ids.slice(from, from + BATCH_ROWS);
+    const found = await tx
+      .select({ id: issue.id, teamId: issue.teamId, number: issue.number, key: team.key })
+      .from(issue)
+      .innerJoin(team, and(eq(team.workspaceId, issue.workspaceId), eq(team.id, issue.teamId)))
+      .where(and(inArray(issue.id, chunk), eq(issue.workspaceId, actor.workspaceId)));
+    for (const row of found) subjects.set(row.id, row);
+    const external = await tx
+      .select()
+      .from(externalRef)
+      .where(
+        and(
+          eq(externalRef.workspaceId, actor.workspaceId),
+          eq(externalRef.subjectType, 'issue'),
+          inArray(externalRef.subjectId, chunk),
+        ),
+      )
+      .orderBy(asc(externalRef.createdAt), asc(externalRef.source));
+    for (const row of external) {
+      const list = refs.get(row.subjectId) ?? [];
+      list.push({ source: row.source, id: row.externalId, url: row.url ?? null });
+      refs.set(row.subjectId, list);
+    }
+  }
+
+  const activity: ActivityInsert[] = [];
+  const events: EventInsert[] = [];
+  for (const update of updates) {
+    const subject = subjects.get(update.after.id);
+    if (!subject) throw new Error('recordIssueUpdates: issue not found in the actor workspace');
+    const rows = changeRows(actor, update.after.id, subject, refs.get(update.after.id) ?? [], {
+      kind: 'updated',
+      ...update,
+    });
+    activity.push(...rows.activity);
+    events.push(...rows.events);
+  }
+  for (let from = 0; from < activity.length; from += BATCH_ROWS) {
+    await tx.insert(issueActivity).values(activity.slice(from, from + BATCH_ROWS));
+  }
+  for (let from = 0; from < events.length; from += BATCH_ROWS) {
+    await tx.insert(event).values(events.slice(from, from + BATCH_ROWS));
+  }
 }
 
 function snapshot(row: IssueRow): Record<string, unknown> {
