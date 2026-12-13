@@ -42,6 +42,13 @@ import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { ProjectDto } from './dto.ts';
 import {
+  type FieldChange,
+  KEY_ONLY,
+  recordProjectChanged,
+  recordProjectCreated,
+  recordProjectStatusChanged,
+} from './events.ts';
+import {
   loadVisibleProject,
   type ProjectAccess,
   type ProjectQuery,
@@ -286,6 +293,7 @@ export async function createProject(
         })
         .returning({ id: project.id });
       if (!created) throw new Error('project insert returned no row');
+      await recordProjectCreated(tx, actor, { id: created.id, status: data.status ?? 'backlog' });
       await tx.insert(projectTeam).values(
         data.teamIds.map((teamId) => ({
           workspaceId: actor.workspaceId,
@@ -307,6 +315,9 @@ export async function createProject(
     viewOf,
   );
 }
+
+/** The fields whose before and after an event states (the others are named only). */
+const VALUE_KEYS: ReadonlySet<string> = new Set(['status', 'leadId', 'startDate', 'targetDate']);
 
 const SCALAR_FIELDS = [
   'name',
@@ -353,7 +364,19 @@ export async function updateProject(
       if (typeof set.leadId === 'string') {
         await requireEligible(tx, actor.workspaceId, [set.leadId], teams, 'leadId');
       }
-      if (Object.keys(set).length > 0) await touchProject(tx, actor.workspaceId, row.id, set);
+      if (Object.keys(set).length > 0) {
+        await touchProject(tx, actor.workspaceId, row.id, set);
+        const changes: Record<string, FieldChange> = {};
+        for (const key of Object.keys(set) as (keyof typeof set)[]) {
+          changes[key] = VALUE_KEYS.has(key)
+            ? { from: row[key as 'status'] ?? null, to: (set[key] as string | null) ?? null }
+            : KEY_ONLY;
+        }
+        await recordProjectChanged(tx, actor, row.id, changes);
+        if (set.status !== undefined) {
+          await recordProjectStatusChanged(tx, actor, row.id, row.status, set.status as string);
+        }
+      }
       return { projectId: row.id };
     },
     nothingBut,
@@ -388,6 +411,9 @@ async function setArchived(
       if ((row.archivedAt !== null) !== archived) {
         await touchProject(context.tx, context.actor.workspaceId, row.id, {
           archivedAt: archived ? sql`clock_timestamp()` : null,
+        });
+        await recordProjectChanged(context.tx, context.actor, row.id, {
+          archived: { from: !archived, to: archived },
         });
       }
       return { projectId: row.id };
@@ -458,7 +484,10 @@ export async function setProjectMembers(
           })),
         );
       }
-      if (drop.length > 0 || add.length > 0) await touchProject(tx, actor.workspaceId, row.id);
+      if (drop.length > 0 || add.length > 0) {
+        await touchProject(tx, actor.workspaceId, row.id);
+        await recordProjectChanged(tx, actor, row.id, { members: KEY_ONLY });
+      }
       return { projectId: row.id };
     },
     nothingBut,
@@ -489,6 +518,7 @@ export async function addProjectTeam(
           .insert(projectTeam)
           .values({ workspaceId: actor.workspaceId, projectId: row.id, teamId: access.id });
         await touchProject(tx, actor.workspaceId, row.id);
+        await recordProjectChanged(tx, actor, row.id, { teams: KEY_ONLY });
       }
       return { projectId: row.id };
     },
@@ -531,6 +561,7 @@ export async function removeProjectTeam(
         .delete(projectTeam)
         .where(and(eq(projectTeam.projectId, row.id), eq(projectTeam.teamId, teamId)));
       await touchProject(tx, actor.workspaceId, row.id);
+      await recordProjectChanged(tx, actor, row.id, { teams: KEY_ONLY });
       return { projectId: row.id };
     },
     nothingBut,

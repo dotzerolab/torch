@@ -18,6 +18,7 @@ import { type Failure, refuse } from '../issues/update-issue.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { MilestoneDto } from './dto.ts';
+import { KEY_ONLY, recordProjectChanged } from './events.ts';
 import {
   lockProject,
   nothingBut,
@@ -190,6 +191,7 @@ export async function createMilestone(
         .returning({ id: projectMilestone.id });
       if (!created) throw new Error('milestone insert returned no row');
       await touchProject(tx, actor.workspaceId, row.id);
+      await recordProjectChanged(tx, actor, row.id, { milestones: KEY_ONLY });
       return { projectId: row.id, milestoneId: created.id };
     },
     viewOf,
@@ -231,6 +233,7 @@ export async function updateMilestone(
             ),
           );
         await touchProject(tx, actor.workspaceId, access.row.id);
+        await recordProjectChanged(tx, actor, access.row.id, { milestones: KEY_ONLY });
       }
       return { projectId: access.row.id };
     },
@@ -259,6 +262,7 @@ export async function deleteMilestone(
           and(eq(projectMilestone.workspaceId, actor.workspaceId), eq(projectMilestone.id, row.id)),
         );
       await touchProject(tx, actor.workspaceId, access.row.id);
+      await recordProjectChanged(tx, actor, access.row.id, { milestones: KEY_ONLY });
       return { projectId: access.row.id };
     },
     nothingBut,
@@ -307,7 +311,8 @@ export async function reorderMilestones(
         ...wanted,
         ...current.map((entry) => entry.id).filter((id) => !wanted.includes(id)),
       ];
-      if (order.length > 0) {
+      const unchanged = order.every((id, index) => id === current[index]?.id);
+      if (!unchanged) {
         const values = sql.join(
           order.map((id, index) => sql`(${id}::uuid, ${index + 1}::float8)`),
           sql`, `,
@@ -318,6 +323,7 @@ export async function reorderMilestones(
           where m.id = v.id and m.workspace_id = ${actor.workspaceId} and m.project_id = ${row.id}
             and m.sort_order is distinct from v.ord`);
         await touchProject(tx, actor.workspaceId, row.id);
+        await recordProjectChanged(tx, actor, row.id, { milestones: KEY_ONLY });
       }
       return { projectId: row.id };
     },

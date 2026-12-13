@@ -2,7 +2,7 @@
 // needs only to see it, as the author or an owner or admin (`canDeleteProjectUpdate`). The project row is locked first
 // and `project.health` / `health_at` are set under that lock from the newest update that is not deleted, in the same
 // transaction as the change: they are never out of step with the list. A deleted update stays as a tombstone (blank body).
-import { type ProjectUpdateRow, projectUpdate } from '@torch/shared/db/schema';
+import { type ProjectRow, type ProjectUpdateRow, projectUpdate } from '@torch/shared/db/schema';
 import {
   canDeleteProjectUpdate,
   canEditProjectUpdate,
@@ -21,6 +21,7 @@ import { type Failure, refuse } from '../issues/update-issue.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { ProjectUpdateDto } from './dto.ts';
+import { recordProjectChanged, recordProjectUpdatePosted } from './events.ts';
 import {
   lockProject,
   nothingBut,
@@ -146,7 +147,11 @@ async function viewOf({ tx, actor }: WriteContext, ids: UpdateIds): Promise<Proj
  * Sets the project's health from the newest update that is not deleted, or clears it. Called with the project row locked.
  * Deleted updates keep their `health` column but never count.
  */
-async function syncHealth(tx: Tx, workspaceId: string, projectId: string): Promise<void> {
+async function syncHealth(
+  tx: Tx,
+  workspaceId: string,
+  projectId: string,
+): Promise<ProjectRow['health']> {
   const [newest] = await tx
     .select({ health: projectUpdate.health, createdAt: projectUpdate.createdAt })
     .from(projectUpdate)
@@ -163,6 +168,19 @@ async function syncHealth(tx: Tx, workspaceId: string, projectId: string): Promi
     health: newest?.health ?? null,
     healthAt: newest?.createdAt ?? null,
   });
+  return newest?.health ?? null;
+}
+
+/** Writes `project.updated` for a health that an edit or a delete moved. */
+async function recordHealthMoved(
+  { tx, actor }: WriteContext,
+  projectId: string,
+  before: ProjectRow['health'],
+  after: ProjectRow['health'],
+) {
+  if (before !== after) {
+    await recordProjectChanged(tx, actor, projectId, { health: { from: before, to: after } });
+  }
 }
 
 /** The update with its project locked (found from the update first, then locked, then read again under the lock). */
@@ -223,6 +241,10 @@ export async function postUpdate(
         .returning({ id: projectUpdate.id });
       if (!created) throw new Error('project update insert returned no row');
       await syncHealth(tx, actor.workspaceId, row.id);
+      await recordProjectUpdatePosted(tx, actor, row.id, {
+        updateId: created.id,
+        health: data.health,
+      });
       return { projectId: row.id, updateId: created.id };
     },
     viewOf,
@@ -259,7 +281,8 @@ export async function editUpdate(
           .where(
             and(eq(projectUpdate.workspaceId, actor.workspaceId), eq(projectUpdate.id, row.id)),
           );
-        await syncHealth(tx, actor.workspaceId, access.row.id);
+        const after = await syncHealth(tx, actor.workspaceId, access.row.id);
+        await recordHealthMoved(context, access.row.id, access.row.health, after);
       }
       return { projectId: access.row.id };
     },
@@ -290,7 +313,8 @@ export async function deleteUpdate(
           .where(
             and(eq(projectUpdate.workspaceId, actor.workspaceId), eq(projectUpdate.id, row.id)),
           );
-        await syncHealth(tx, actor.workspaceId, access.row.id);
+        const after = await syncHealth(tx, actor.workspaceId, access.row.id);
+        await recordHealthMoved(context, access.row.id, access.row.health, after);
       }
       return { projectId: access.row.id };
     },
