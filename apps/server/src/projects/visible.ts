@@ -83,7 +83,7 @@ export async function loadVisibleProject(
 }
 
 /** Whether a member (a column) may be shown to the actor: everybody for a person who is not a guest; a guest sees the people who share a team with them. */
-function memberVisible(actor: Actor, column: AnyColumn): SQL {
+export function memberVisible(actor: Actor, column: AnyColumn): SQL {
   if (actor.role !== 'guest') return sql`true`;
   const mine =
     actor.teamIds.size > 0

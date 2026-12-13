@@ -89,3 +89,16 @@ export type MilestoneDto = {
   issues: number;
   done: number;
 };
+
+export type ProjectUpdateDto = {
+  id: string;
+  projectId: string;
+  /** Null when the reader may not see the author (a guest sees only people who share a team with them). */
+  authorId: string | null;
+  health: NonNullable<ProjectRow['health']>;
+  /** Blank for a deleted update. */
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+};
