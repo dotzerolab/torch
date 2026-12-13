@@ -23,7 +23,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const at = (value: string) => new Date(value);
 const END = '2027-04-19T00:00:00Z'; // the end of the first one-week cycle below
 
-describe.skipIf(!databaseUrl)('the cycle tick under concurrency', () => {
+// Setting up 50 issues through the real create call takes a while on a busy machine.
+describe.skipIf(!databaseUrl)('the cycle tick under concurrency', { timeout: 60_000 }, () => {
   const getDb = useSharedDatabase();
   let keySerial = 0;
 
@@ -261,7 +262,7 @@ describe.skipIf(!databaseUrl)('the cycle tick under concurrency', () => {
       expect(counts.closed, `offset ${offset}`).toBe(1);
       await assertLive(db, w, outcome);
     }
-  }, 60_000);
+  });
 
   /**
    * Runs `update` (a person's change) and pauses it for 0.6 s right before the statement `holdBefore` matches, so that
@@ -380,7 +381,7 @@ describe.skipIf(!databaseUrl)('the cycle tick under concurrency', () => {
       else expect(done, `round ${round}`).toMatchObject({ code: 'cycle_not_active', status: 409 });
       await assertChangedOverOnce(db, f, w, 5);
     }
-  }, 60_000);
+  });
 
   it('a completion that holds the team makes the tick skip it; a tick that holds it makes the completion wait, then answer 409', async () => {
     const db = getDb();
