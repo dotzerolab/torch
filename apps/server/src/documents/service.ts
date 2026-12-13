@@ -22,18 +22,21 @@ import {
 } from '@torch/shared/permissions';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
-import { type IssueApiError, IssueRefusal, refusal } from '../issues/errors.ts';
+import { type IssueApiError, IssueRefusal, invalidReference, refusal } from '../issues/errors.ts';
 import type { ChangeResult } from '../issues/join-changes.ts';
 import { type Failure, refuse } from '../issues/update-issue.ts';
 import { claimIdempotency, requestHashOf, storeIdempotent } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
+import { loadVisibleProject, visibleTeamIds } from '../projects/visible.ts';
 import { isUuid } from '../util/uuid.ts';
 
 export type DocumentDto = {
   id: string;
   teamId: string;
+  /** The project the document is attached to, or null. The document still belongs to its team alone. */
+  projectId: string | null;
   title: string;
   /** Present on a single document, absent from a list: bodies never ride a list. */
   body?: string;
@@ -65,6 +68,7 @@ function toDto(row: DocumentRow, withBody: boolean): DocumentDto {
   return {
     id: row.id,
     teamId: row.teamId,
+    projectId: row.projectId,
     title: row.title,
     ...(withBody ? { body: row.body } : {}),
     createdBy: row.createdBy,
@@ -168,12 +172,28 @@ export async function createDocument(
       const access = await teamAccess(tx, actor.workspaceId, data.teamId);
       if (!access || !canSeeTeam(actor, access)) throw refusal('not_found', 404);
       if (!canEditDocuments(actor, access)) throw refusal('forbidden', 403);
+      if (data.projectId) {
+        // The project row is locked `FOR SHARE`: a team that is being removed from it either finishes first (and this
+        // document is refused) or waits for this transaction (and then finds the document and is refused).
+        const found = await loadVisibleProject(tx, actor, data.projectId, { lock: 'share' });
+        if (!found) throw invalidReference('projectId');
+        if (
+          found.row.archivedAt ||
+          !found.teams.some((candidate) => candidate.id === data.teamId)
+        ) {
+          throw refusal('project_not_available', 422, {
+            message: 'This project cannot take documents of this team.',
+            details: { field: 'projectId' },
+          });
+        }
+      }
 
       const [created] = await tx
         .insert(document)
         .values({
           workspaceId: actor.workspaceId,
           teamId: data.teamId,
+          projectId: data.projectId ?? null,
           title: data.title,
           body: data.body ?? '',
           createdBy: actor.memberId,
@@ -284,9 +304,12 @@ export async function listDocuments(
   orm: Orm,
   actor: ClientActor,
   teamId: string,
-  opts: { includeArchived: boolean },
+  opts: { includeArchived: boolean; projectId?: string },
 ): Promise<DocumentReadResult<DocumentDto[]>> {
   if (!isUuid(teamId)) return refuse('not_found', 404);
+  if (opts.projectId !== undefined && !isUuid(opts.projectId)) {
+    return refuse('invalid_input', 400, { message: 'projectId must be an id.' });
+  }
   const access = await teamAccess(orm, actor.workspaceId, teamId);
   if (!access || !canSeeTeam(actor, access) || !canReadDocuments(actor, access)) {
     return refuse('not_found', 404);
@@ -309,6 +332,44 @@ export async function listDocuments(
       and(
         eq(document.workspaceId, actor.workspaceId),
         eq(document.teamId, teamId),
+        opts.projectId ? eq(document.projectId, opts.projectId) : undefined,
+        opts.includeArchived ? undefined : isNull(document.archivedAt),
+      ),
+    )
+    .orderBy(desc(document.updatedAt), desc(document.id));
+  return { ok: true, value: rows.map((row) => toDto({ ...row, body: '' }, false)) };
+}
+
+/**
+ * The documents attached to a project, without their bodies, the most recently edited first: only those of teams the actor
+ * sees (a document follows its team). 404 for a project the actor does not see.
+ */
+export async function listProjectDocuments(
+  orm: Orm,
+  actor: ClientActor,
+  projectId: string,
+  opts: { includeArchived: boolean },
+): Promise<DocumentReadResult<DocumentDto[]>> {
+  if (!(await loadVisibleProject(orm, actor, projectId))) return refuse('not_found', 404);
+  const rows = await orm
+    .select({
+      id: document.id,
+      workspaceId: document.workspaceId,
+      teamId: document.teamId,
+      title: document.title,
+      createdBy: document.createdBy,
+      updatedBy: document.updatedBy,
+      createdAt: document.createdAt,
+      updatedAt: document.updatedAt,
+      archivedAt: document.archivedAt,
+      projectId: document.projectId,
+    })
+    .from(document)
+    .where(
+      and(
+        eq(document.workspaceId, actor.workspaceId),
+        eq(document.projectId, projectId),
+        sql`${document.teamId} in ${visibleTeamIds(actor)}`,
         opts.includeArchived ? undefined : isNull(document.archivedAt),
       ),
     )

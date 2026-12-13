@@ -13,8 +13,16 @@ export const MAX_DOCUMENT_TITLE_LENGTH = 255;
 const title = z.string().trim().min(1).max(MAX_DOCUMENT_TITLE_LENGTH);
 const body = z.string().max(MAX_DOCUMENT_LENGTH);
 
-/** A new document of a team. The body is optional and may be empty. */
-export const documentCreateInput = z.strictObject({ teamId: id, title, body: body.optional() });
+/**
+ * A new document of a team. The body is optional and may be empty. `projectId` attaches it to a project that lists the
+ * team; the document keeps its team, so who reads and writes it does not change.
+ */
+export const documentCreateInput = z.strictObject({
+  teamId: id,
+  title,
+  body: body.optional(),
+  projectId: id.nullable().optional(),
+});
 export type DocumentCreateInput = z.infer<typeof documentCreateInput>;
 
 /** Per-field update: a field that is absent stays as it is; at least one field is required. */
