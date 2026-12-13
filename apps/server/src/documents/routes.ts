@@ -2,8 +2,8 @@
 // the actor of that workspace. Refusals are `{ error, message, details? }` (see issues/errors.ts), and no answer is
 // cached: it is one team's data.
 //
-//   GET    /w/:ws/teams/:teamId/documents          -> { documents }   (no bodies; ?includeArchived=true)
-//   POST   /w/:ws/teams/:teamId/documents          -> 201 { document, txid }   body { title, body? }, header Idempotency-Key
+//   GET    /w/:ws/teams/:teamId/documents          -> { documents }   (no bodies; ?includeArchived=true, ?projectId=)
+//   POST   /w/:ws/teams/:teamId/documents          -> 201 { document, txid }   body { title, body?, projectId? }, header Idempotency-Key
 //   GET    /w/:ws/documents/:documentId            -> { document }    (with the body)
 //   PATCH  /w/:ws/documents/:documentId            -> { txid }        body { title?, body? }
 //   POST   /w/:ws/documents/:documentId/archive|unarchive -> { txid }
@@ -59,6 +59,7 @@ export function createDocumentRoutes(deps: DocumentRouteDeps): Hono {
     if (actor instanceof Response) return actor;
     const result = await listDocuments(deps.orm, actor, c.req.param('teamId'), {
       includeArchived: c.req.query('includeArchived') === 'true',
+      ...(c.req.query('projectId') ? { projectId: c.req.query('projectId') as string } : {}),
     });
     return result.ok
       ? Response.json({ documents: result.value }, { headers: NO_STORE })
