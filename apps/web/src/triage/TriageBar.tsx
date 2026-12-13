@@ -50,7 +50,12 @@ export function TriageBar({
         <Kbd keys="enter" />
         {t('triage.hint.open')}
       </p>
-      <p className="triage__announcement" role="status" aria-live="polite">
+      <p
+        className="triage__announcement"
+        role="status"
+        aria-live="polite"
+        data-testid="triage-announcement"
+      >
         {announcement}
       </p>
     </header>
