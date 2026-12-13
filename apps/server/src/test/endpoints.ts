@@ -29,7 +29,7 @@ import {
 import { defaultWorkflowStates } from '@torch/shared/db/workflow-defaults';
 import type { Role } from '@torch/shared/permissions';
 import { DEFAULT_DISPLAY } from '@torch/shared/views';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { type App, createApp } from '../app.ts';
 import { createSessionActorResolver } from '../auth/resolver.ts';
 import { generateToken, hashToken } from '../auth/tokens.ts';
@@ -191,6 +191,13 @@ export type Ids = {
   /** An initiative of the workspace, and a document of the public team that belongs to `projectId`. */
   initiativeId: string;
   projectDocumentId: string;
+  /**
+   * An issue of each of the three teams that sits in the team's triage state, made by the workspace owner and new for
+   * the attempt (a triage action takes it out of the queue).
+   */
+  triageIssueId: string;
+  privateTriageIssueId: string;
+  ownerOnlyTriageIssueId: string;
 };
 
 export type EndpointCase = {
@@ -327,6 +334,9 @@ export const PLACEHOLDER_IDS: Ids = {
   ownProjectUpdateId: ':updateId',
   initiativeId: ':initiativeId',
   projectDocumentId: ':documentId',
+  triageIssueId: ':issueId',
+  privateTriageIssueId: ':issueId',
+  ownerOnlyTriageIssueId: ':issueId',
 };
 
 /** `METHOD /route/pattern`, the form `listRoutes` entries are compared in. */
@@ -1688,6 +1698,9 @@ export async function newAttempt(
     ownProjectUpdateId: UNUSED,
     initiativeId: UNUSED,
     projectDocumentId: UNUSED,
+    triageIssueId: UNUSED,
+    privateTriageIssueId: UNUSED,
+    ownerOnlyTriageIssueId: UNUSED,
   };
 
   const deactivated = async (memberRole: 'member' | 'admin') => {
@@ -2187,6 +2200,29 @@ async function planningRows(
       .returning({ id: document.id });
     if (!row) throw new Error('document insert returned no row');
     ids.projectDocumentId = row.id;
+  }
+
+  // One issue per team in its triage state, made by the owner (who belongs to all three teams).
+  const owner = await loadClientActor(orm, workspaceId, ownerId, 'web');
+  if (!owner) throw new Error('the workspace owner has no actor');
+  for (const [name, key] of [
+    ['eng', 'triageIssueId'],
+    ['ops', 'privateTriageIssueId'],
+    ['pub', 'ownerOnlyTriageIssueId'],
+  ] as const) {
+    if (!needs.has(key)) continue;
+    const [triage] = await orm
+      .select({ id: workflowState.id })
+      .from(workflowState)
+      .where(and(eq(workflowState.teamId, ws.teams[name]), eq(workflowState.type, 'triage')));
+    if (!triage) throw new Error('the team has no triage state');
+    const made = await createIssue(orm, owner, {
+      teamId: ws.teams[name],
+      title: `Triage ${uid}`,
+      stateId: triage.id,
+    });
+    if (!made.ok) throw new Error(`triage issue refused: ${made.error.code}`);
+    ids[key] = made.body.issue.id;
   }
 }
 

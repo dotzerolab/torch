@@ -148,6 +148,8 @@ const WITHOUT_OTHER_IDS = [
   'projects: list',
   'initiatives: list',
   'initiatives: create',
+  // The triage counts of the caller's own workspace: the path holds nothing else.
+  'triage: counts',
 ];
 
 describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {
