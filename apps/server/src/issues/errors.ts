@@ -23,6 +23,8 @@ export const ISSUE_ERROR_CODES = [
   'cycle_closed',
   'project_not_available',
   'milestone_mismatch',
+  // Projects.
+  'team_in_use',
   // Comments, attachments and documents.
   'comment_deleted',
   'document_archived',
@@ -98,6 +100,7 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   cycle_closed: 'This cycle is completed. Choose another cycle, or none.',
   project_not_available: 'This project cannot take issues of this team.',
   milestone_mismatch: 'The milestone must belong to the issue’s project.',
+  team_in_use: 'This team still has issues or documents in the project. Move or remove them first.',
   comment_deleted: 'This comment was deleted.',
   document_archived: 'An archived document cannot be changed. Unarchive it first.',
   file_too_large: 'The file is larger than the size limit.',

@@ -97,6 +97,7 @@
   "mutation.error.cycle_closed": "Questo ciclo è chiuso. Scegli un altro ciclo.",
   "mutation.error.project_not_available": "Questo progetto non può accogliere issue di questo team.",
   "mutation.error.milestone_mismatch": "La milestone non appartiene al progetto dell'issue.",
+  "projects.error.team_in_use": "Questo team ha ancora issue o documenti nel progetto. Spostali o rimuovili prima.",
   "mutation.error.network": "Impossibile raggiungere il server. La modifica non è stata salvata.",
   "mutation.error.unknown": "Non è stato possibile salvare la modifica.",
   "settings.nav": "Sezioni delle impostazioni",
