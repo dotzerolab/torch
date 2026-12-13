@@ -228,7 +228,7 @@ const eligibleToMove = (closingIds: string[]) =>
     isNull(issue.canceledAt),
   );
 
-type Aggregate = {
+export type Aggregate = {
   scopeCount: number;
   scopePoints: number;
   completedCount: number;
@@ -236,7 +236,7 @@ type Aggregate = {
 };
 
 /** What the chart and the completion event count: archived and canceled issues are not in the scope. */
-async function aggregate(tx: Tx, cycleIds: string[]): Promise<Map<string, Aggregate>> {
+export async function aggregate(tx: Tx, cycleIds: string[]): Promise<Map<string, Aggregate>> {
   const out = new Map<string, Aggregate>();
   if (cycleIds.length === 0) return out;
   const live = sql`${issue.archivedAt} is null and ${issue.canceledAt} is null`;
