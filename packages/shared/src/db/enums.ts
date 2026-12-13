@@ -32,6 +32,10 @@ export type WorkflowStateType = (typeof WORKFLOW_STATE_TYPES)[number];
 export const HANDOFF_STATUSES = ['new', 'downloaded', 'working', 'done'] as const;
 export type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
 
+/** Where a queued notification email is: waiting (or being sent under a lease), delivered, or given up. */
+export const EMAIL_STATUSES = ['pending', 'sent', 'failed'] as const;
+export type EmailStatus = (typeof EMAIL_STATUSES)[number];
+
 export const PROJECT_STATUSES = [
   'backlog',
   'planned',

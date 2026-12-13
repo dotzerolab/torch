@@ -8,6 +8,7 @@ import {
   cycleDay,
   document,
   documentRevision,
+  emailOutbox,
   event,
   externalRef,
   handoff,
@@ -76,6 +77,7 @@ const TABLES = [
   'cycle_day',
   'document',
   'document_revision',
+  'email_outbox',
   'event',
   'event_sequence',
   'external_ref',
@@ -2987,5 +2989,160 @@ describe.skipIf(!databaseUrl)('notification tables (Postgres)', () => {
       [['notification', 'notification_preference', 'notification_cursor']],
     );
     expect(rows).toEqual([]);
+  });
+});
+
+// The email queue holds a pointer to a notification and nothing else: no address, no subject, no text. The dispatcher reads
+// the member and renders at send time, so a changed address or language applies and a deactivated member's mail is dropped.
+describe.skipIf(!databaseUrl)('email queue table (Postgres)', () => {
+  const getDb = useSharedDatabase();
+
+  const outcome = (p: PromiseLike<unknown>) =>
+    Promise.resolve(p).then(
+      () => 'inserted',
+      (error) => pgErrorCode(error),
+    );
+  const notify = async (
+    orm: Db['orm'],
+    f: WorkspaceFixture,
+    over: Record<string, unknown> = {},
+  ) => {
+    const [row] = await orm
+      .insert(notification)
+      .values({
+        workspaceId: f.workspaceId,
+        recipientId: f.members.member.id,
+        kind: 'mention',
+        dedupeKey: `k-${randomUUID()}`,
+        ...over,
+      })
+      .returning();
+    if (!row) throw new Error('no notification');
+    return row;
+  };
+  const queued = (f: WorkspaceFixture, n: { id: string }, over: Record<string, unknown> = {}) => ({
+    workspaceId: f.workspaceId,
+    notificationId: n.id,
+    recipientId: f.members.member.id,
+    ...over,
+  });
+
+  it('there is one email row per notification', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const n = await notify(orm, f);
+    await orm.insert(emailOutbox).values(queued(f, n));
+    await expect(outcome(orm.insert(emailOutbox).values(queued(f, n)))).resolves.toBe('23505');
+    const other = await notify(orm, f);
+    await expect(outcome(orm.insert(emailOutbox).values(queued(f, other)))).resolves.toBe(
+      'inserted',
+    );
+  });
+
+  it('a new row is pending, with no attempt, no send time and no error', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const [row] = await orm
+      .insert(emailOutbox)
+      .values(queued(f, await notify(orm, f)))
+      .returning();
+    expect(row?.status).toBe('pending');
+    expect(row?.attempts).toBe(0);
+    expect(row?.sentAt).toBeNull();
+    expect(row?.lastErrorCode).toBeNull();
+    expect(row?.nextAttemptAt).toBeInstanceOf(Date);
+    expect(row?.createdAt).toBeInstanceOf(Date);
+  });
+
+  it('the row goes when its notification goes (a deleted issue or handoff leaves no mail)', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    const target = f.issues.eng[0]?.id ?? '';
+    const gone = await notify(orm, f, { issueId: target });
+    const kept = await notify(orm, f);
+    await orm.insert(emailOutbox).values([queued(f, gone), queued(f, kept)]);
+    await orm.delete(issue).where(eq(issue.id, target));
+    const left = await orm
+      .select()
+      .from(emailOutbox)
+      .where(eq(emailOutbox.workspaceId, f.workspaceId));
+    expect(left.map((row) => row.notificationId)).toEqual([kept.id]);
+  });
+
+  it('a status other than pending, sent or failed is refused, and so is a negative attempt count', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    await expect(
+      outcome(
+        orm.insert(emailOutbox).values(queued(f, await notify(orm, f), { status: 'sending' })),
+      ),
+    ).resolves.toBe('22P02');
+    await expect(
+      outcome(orm.insert(emailOutbox).values(queued(f, await notify(orm, f), { attempts: -1 }))),
+    ).resolves.toBe('23514');
+    for (const status of ['pending', 'sent', 'failed']) {
+      await expect(
+        outcome(orm.insert(emailOutbox).values(queued(f, await notify(orm, f), { status }))),
+      ).resolves.toBe('inserted');
+    }
+  });
+
+  it('the recipient must belong to the same workspace as the row', async () => {
+    const { orm } = getDb();
+    const a = await createWorkspaceFixture(orm);
+    const b = await createWorkspaceFixture(orm);
+    const n = await notify(orm, a);
+    await expect(
+      outcome(orm.insert(emailOutbox).values(queued(a, n, { recipientId: b.members.member.id }))),
+    ).resolves.toBe('23503');
+  });
+
+  it('holds no address, subject or text: the only text column is the error code', async () => {
+    const { pool } = getDb();
+    const { rows } = await pool.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = 'email_outbox'
+          and data_type in ('text', 'character varying', 'character', 'json', 'jsonb', 'bytea')
+        order by column_name`,
+    );
+    expect(rows.map((row) => row.column_name)).toEqual(['last_error_code']);
+  });
+
+  it('the error code is short, so it cannot hold a message', async () => {
+    const { orm } = getDb();
+    const f = await createWorkspaceFixture(orm);
+    await expect(
+      outcome(
+        orm
+          .insert(emailOutbox)
+          .values(queued(f, await notify(orm, f), { lastErrorCode: 'x'.repeat(65) })),
+      ),
+    ).resolves.toBe('23514');
+    await expect(
+      outcome(
+        orm
+          .insert(emailOutbox)
+          .values(queued(f, await notify(orm, f), { lastErrorCode: 'ECONNREFUSED' })),
+      ),
+    ).resolves.toBe('inserted');
+  });
+
+  it('the pending queue is read through a partial index on the next attempt', async () => {
+    const { pool } = getDb();
+    const { rows } = await pool.query<{ indexdef: string }>(
+      `select indexdef from pg_indexes where tablename = 'email_outbox'`,
+    );
+    expect(rows.some((r) => /next_attempt_at/.test(r.indexdef) && /pending/.test(r.indexdef))).toBe(
+      true,
+    );
+  });
+
+  it('keeps workspace_id on the email queue', async () => {
+    const { pool } = getDb();
+    const { rows } = await pool.query(
+      `select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'email_outbox' and column_name = 'workspace_id'`,
+    );
+    expect(rows).toHaveLength(1);
   });
 });

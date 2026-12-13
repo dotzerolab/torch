@@ -81,7 +81,9 @@ export const MAX_IDS = 200;
 const LIST_CHUNK = 200;
 const COUNT_CHUNK = 500;
 
-type Row = typeof notification.$inferSelect & { stamp: string };
+/** A stored notification, as the queries read it. */
+export type NotificationRow = typeof notification.$inferSelect;
+type Row = NotificationRow & { stamp: string };
 
 // A cursor is the creation time of the last row of a page, with microseconds, and its id. Opaque to callers.
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
@@ -114,8 +116,15 @@ async function kindsOffInApp(tx: Tx, actor: Actor): Promise<NotificationKind[]> 
   );
 }
 
-/** The ids of the rows the reader may be shown: their issue's team is visible and their handoff is readable. */
-async function visibleIds(tx: Tx, actor: Actor, rows: Row[]): Promise<Set<string>> {
+/**
+ * The ids of the rows the reader may be shown: their issue's team is visible and their handoff is readable. The email
+ * dispatcher asks the same question before it sends, so a mail and the list answer alike.
+ */
+export async function visibleIds(
+  tx: Tx,
+  actor: Actor,
+  rows: readonly NotificationRow[],
+): Promise<Set<string>> {
   const issueIds = [...new Set(rows.flatMap((row) => (row.issueId ? [row.issueId] : [])))];
   const handoffIds = [...new Set(rows.flatMap((row) => (row.handoffId ? [row.handoffId] : [])))];
 
@@ -218,8 +227,12 @@ async function scan(tx: Tx, actor: Actor, opts: Scan, want: number, chunk: numbe
 }
 
 /** What the rows point to, as the database says now: issue titles, handoff titles, people, comments, states. */
-async function toDtos(tx: Tx, actor: Actor, rows: Row[]): Promise<NotificationDto[]> {
-  const ids = <T>(pick: (row: Row) => T | null | undefined) => [
+export async function toDtos(
+  tx: Tx,
+  actor: Actor,
+  rows: readonly NotificationRow[],
+): Promise<NotificationDto[]> {
+  const ids = <T>(pick: (row: NotificationRow) => T | null | undefined) => [
     ...new Set(rows.flatMap((row) => pick(row) ?? [])),
   ];
   const issueIds = ids((row) => row.issueId);

@@ -4,6 +4,7 @@ import { createApp } from './app.ts';
 import { createSessionActorResolver } from './auth/resolver.ts';
 import { startCleanupSchedule } from './db/cleanup.ts';
 import { createDb } from './db.ts';
+import { startEmailDispatcher } from './email/schedule.ts';
 import { readStorageConfig, StorageConfigError } from './files/config.ts';
 import { createS3Storage } from './files/storage.ts';
 import { readHandoffLimits } from './handoffs/files/limits.ts';
@@ -94,11 +95,16 @@ const stopCleanup = db ? startCleanupSchedule(db.orm, { storage: files }) : unde
 const stopHandoffRelease = db ? startHandoffRelease(db.orm) : undefined;
 // Notifications are made from the outbox events by this consumer (every 2 seconds), never by the code that changed the thing.
 const stopNotifications = db ? startNotificationConsumer(db.orm) : undefined;
+// The notification email: sent from the queue the consumer fills (every 5 seconds). It needs SMTP_URL; without it the rows
+// stay pending and the dispatcher says once that the email is off.
+const stopEmail =
+  db && config ? startEmailDispatcher(db.orm, mailer, { brand, appUrl: config.appUrl }) : undefined;
 
 function shutdown() {
   stopCleanup?.();
   stopHandoffRelease?.();
   stopNotifications?.();
+  stopEmail?.();
   server.close(() => {
     void (db ? db.close() : Promise.resolve()).finally(() => process.exit(0));
   });
