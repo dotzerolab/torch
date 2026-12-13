@@ -25,6 +25,9 @@ export const ISSUE_ERROR_CODES = [
   'milestone_mismatch',
   // Projects.
   'team_in_use',
+  // The triage queue.
+  'not_in_triage',
+  'no_target_state',
   // Comments, attachments and documents.
   'comment_deleted',
   'document_archived',
@@ -101,6 +104,8 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   project_not_available: 'This project cannot take issues of this team.',
   milestone_mismatch: 'The milestone must belong to the issue’s project.',
   team_in_use: 'This team still has issues or documents in the project. Move or remove them first.',
+  not_in_triage: 'This issue is not in the triage queue.',
+  no_target_state: 'The team has no state to move this issue to.',
   comment_deleted: 'This comment was deleted.',
   document_archived: 'An archived document cannot be changed. Unarchive it first.',
   file_too_large: 'The file is larger than the size limit.',

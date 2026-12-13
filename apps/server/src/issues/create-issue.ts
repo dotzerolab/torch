@@ -21,6 +21,7 @@ import { requestHashOf, withIdempotency } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
+import { landingState } from '../triage/landing.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
 import { type IssueApiError, IssueRefusal, invalidReference, refusal } from './errors.ts';
@@ -147,10 +148,7 @@ async function createRows(
       ),
     )
     .orderBy(workflowState.position);
-  const state = data.stateId
-    ? states.find((candidate) => candidate.id === data.stateId)
-    : (states.find((candidate) => candidate.type === 'backlog') ??
-      states.find((candidate) => candidate.type === 'unstarted'));
+  const state = await landingState(tx, actor, teamRow.id, states, data.stateId);
   if (!state) throw invalidReference('stateId');
   // A shared lock on the state row, taken with "not archived" in the condition: an archive of this state (which locks
   // the row exclusively) either finishes first, and the row no longer matches, or waits for this transaction.
