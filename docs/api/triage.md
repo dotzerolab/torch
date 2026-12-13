@@ -11,6 +11,8 @@ outsiders create wait in the team's triage state until somebody who works the qu
   team's first open (not archived) state of type `triage`, unless the request names a `stateId`. Everyone else, a team with
   triage off and a team that has no open triage state start in the first backlog state (else the first unstarted one), as
   before. The create answer has the same shape either way; only `stateId` differs.
+  This is where outsiders' issues land by default, not a lock: a guest can still name a `stateId` on create, or move their
+  own issue out of the triage state with an ordinary edit.
 - **Who works the queue.** Anybody who sees the team except a guest: owners, admins and members. A guest is refused with
   403 `forbidden`, an issue of a team the caller cannot see is 404 `not_found`.
 - **Each action needs an issue that is in a triage-type state right now.** Any other state is 409 `not_in_triage`; so is
