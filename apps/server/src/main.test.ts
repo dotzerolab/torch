@@ -14,6 +14,16 @@ describe('server startup', () => {
     expect(source).toMatch(/function shutdown\(\)[\s\S]*stopHandoffRelease\?\.\(\)/);
   });
 
+  it('starts the cycle schedule next to the email dispatcher, with the database, and stops it on shutdown', () => {
+    const source = readFileSync(mainPath, 'utf8');
+    expect(source).toMatch(/startCycleSchedule\(db\.orm\)/);
+    expect(source.indexOf('startCycleSchedule(db.orm)')).toBeGreaterThan(
+      source.indexOf('startEmailDispatcher('),
+    );
+    expect(source).toMatch(/function shutdown\(\)[\s\S]*stopCycles\?\.\(\)/);
+    expect(source.match(/startCycleSchedule\(/g)).toHaveLength(1);
+  });
+
   it('stops with the file path and field name when the brand file is missing a field', () => {
     const dir = mkdtempSync(join(tmpdir(), 'main-test-'));
     try {
