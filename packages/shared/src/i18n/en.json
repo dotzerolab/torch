@@ -638,6 +638,8 @@
   "dnd.dropped": "{name} was dropped in {target}.",
   "dnd.cancelled": "{name} was put back where it was.",
   "issue.description.edit": "Edit",
+  "triage.error.not_in_triage": "This issue is no longer in the triage queue. Someone else may have dealt with it.",
+  "triage.error.no_target_state": "The team has no state to move this issue to. Add one in the workflow settings.",
   "shortcuts.palette.open": "Open the command palette",
   "palette.open": "Search",
   "palette.title": "Search",

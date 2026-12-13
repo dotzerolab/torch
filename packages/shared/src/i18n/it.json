@@ -638,6 +638,8 @@
   "dnd.dropped": "{name} è stata lasciata in {target}.",
   "dnd.cancelled": "{name} è tornata dov'era.",
   "issue.description.edit": "Modifica",
+  "triage.error.not_in_triage": "Questa issue non è più nella coda di triage. Forse qualcuno se n'è già occupato.",
+  "triage.error.no_target_state": "Il team non ha uno stato in cui spostare questa issue. Aggiungine uno nelle impostazioni del flusso.",
   "shortcuts.palette.open": "Apri la palette dei comandi",
   "palette.open": "Cerca",
   "palette.title": "Cerca",
