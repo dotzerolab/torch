@@ -53,6 +53,19 @@ describe('one visibility rule for projects (no database)', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('no file reads the table through a sql template or the relational query API', () => {
+    const offenders = sourceFiles(SRC)
+      .map((file) => relative(SRC, file))
+      .filter((file) => file !== 'projects/visible.ts')
+      .filter((file) => {
+        const text = readFileSync(join(SRC, file), 'utf8');
+        return (
+          /\b(?:from|join)\s+\$\{\s*project\s*\}/.test(text) || /\.query\.project\b/.test(text)
+        );
+      });
+    expect(offenders).toEqual([]);
+  });
+
   it('the exception list only names files that still read the table', () => {
     for (const file of READERS_OF_THE_PROJECT_TABLE) {
       expect(READS.test(readFileSync(join(SRC, file), 'utf8')), file).toBe(true);

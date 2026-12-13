@@ -75,3 +75,17 @@ export function toProjectDto(
     canEdit: extras.canEdit,
   };
 }
+
+export type MilestoneDto = {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  targetDate: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  /** Issues in this milestone, in teams the reader sees, leaving out archived and canceled ones. */
+  issues: number;
+  done: number;
+};

@@ -151,6 +151,43 @@ describe.skipIf(!databaseUrl)('project service', () => {
       refusedWith(await getProject(w.db.orm, guest, b.id), 404);
     });
 
+    it('a guest who filters by a lead they share no team with gets an empty page', async () => {
+      const w = await world();
+      const stranger = await addMember(w.db.orm, w.f.workspaceId, 'member', {
+        teamIds: [w.ops, w.eng],
+      });
+      const { teamMember } = await import('@torch/shared/db/schema');
+      await w.db.orm
+        .delete(teamMember)
+        .where(and(eq(teamMember.memberId, stranger.id), eq(teamMember.teamId, w.eng)));
+      const p = await w.make('owner', {
+        name: 'Led',
+        teamIds: [w.eng, w.ops],
+        leadId: stranger.id,
+      });
+      const guest = await w.who('guest');
+      const owner = await w.who('owner');
+      expect(
+        got(await listProjects(w.db.orm, owner, { leadId: stranger.id })).value.projects.map(
+          (x) => x.id,
+        ),
+      ).toEqual([p.id]);
+      expect(
+        got(await listProjects(w.db.orm, guest, { leadId: stranger.id })).value.projects,
+      ).toEqual([]);
+      // The same filter by a lead the guest does share a team with still works.
+      const shared = await w.make('owner', {
+        name: 'Shared',
+        teamIds: [w.eng],
+        leadId: w.f.members.member.id,
+      });
+      expect(
+        got(
+          await listProjects(w.db.orm, guest, { leadId: w.f.members.member.id }),
+        ).value.projects.map((x) => x.id),
+      ).toEqual([shared.id]);
+    });
+
     it('a guest never sees the lead or a member they do not share a team with', async () => {
       const w = await world();
       const p = await w.make('owner', {

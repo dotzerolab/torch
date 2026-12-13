@@ -287,7 +287,10 @@ export async function readProjectPage(
     [
       q.includeArchived ? undefined : sql`${project.archivedAt} is null`,
       q.status ? eq(project.status, q.status) : undefined,
-      q.leadId ? eq(project.leadId, q.leadId) : undefined,
+      // A guest filters by a lead they may see: a hidden lead matches nothing, so the filter tells nothing about them.
+      q.leadId
+        ? and(eq(project.leadId, q.leadId), memberVisible(actor, project.leadId))
+        : undefined,
       q.teamId
         ? sql`exists (select 1 from ${projectTeam} where ${projectTeam.projectId} = ${project.id} and ${projectTeam.teamId} = ${q.teamId}::uuid)`
         : undefined,
