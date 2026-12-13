@@ -1,0 +1,143 @@
+.triage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.triage__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.triage__title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.triage__count {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.triage__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.triage__actions .btn {
+  gap: var(--space-2);
+}
+.triage__hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+}
+.triage__announcement {
+  flex-basis: 100%;
+  margin: 0;
+  min-height: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+}
+.triage__announcement:empty {
+  display: none;
+}
+.triage__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.triage__row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+  outline-offset: -2px;
+}
+.triage__row:hover,
+.triage__row:focus-within {
+  background: var(--bg-hover);
+}
+.triage__row[aria-current="true"] {
+  background: var(--bg-selected);
+}
+.triage__id {
+  color: var(--fg-subtle);
+  font: var(--id-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.triage__open {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.triage__meta,
+.triage__date {
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.triage__row-actions {
+  display: flex;
+  gap: var(--space-1);
+}
+.triage-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.triage-dialog__hint {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.triage-dialog__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.triage-dialog__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.triage-dialog__results .btn {
+  justify-content: flex-start;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .triage__row {
+    grid-template-columns: 64px minmax(0, 1fr);
+    row-gap: var(--space-1);
+    padding-block: var(--space-2);
+  }
+  .triage__meta,
+  .triage__date,
+  .triage__row-actions {
+    grid-column: 2;
+  }
+}
