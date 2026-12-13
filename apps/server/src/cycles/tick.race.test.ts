@@ -1,8 +1,8 @@
 // The tick against itself and against people editing issues: real transactions racing each other. A trigger that sleeps
 // when a cycle is closed holds the tick open right where its locks are all taken, so the other side is certain to
 // arrive in the window; the plain rounds below race the two with no help and repeat it on fresh teams.
-import { cycle, issue, team } from '@torch/shared/db/schema';
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { cycle, event, issue, team } from '@torch/shared/db/schema';
+import { and, asc, eq, isNotNull, like } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Db } from '../db.ts';
 import { updateIssue } from '../issues/update-issue.ts';
@@ -11,6 +11,7 @@ import { actorOf, freshTeam, makeIssue } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { spyOnPool } from '../test/statement-spy.ts';
 import { databaseErrorInfo } from '../util/pg-error.ts';
+import { completeCycle } from './service.ts';
 import { tickCycles } from './tick.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -327,5 +328,88 @@ describe.skipIf(!databaseUrl)('the cycle tick under concurrency', () => {
     expect(w.log).toEqual([]);
     const [now] = await db.orm.select().from(issue).where(eq(issue.id, row.id));
     expect(now?.cycleId).toBe(w.c2.id);
+  });
+
+  /** Every issue of the team is in the next cycle (none is left in the closed one) and the changeover was written once. */
+  async function assertChangedOverOnce(
+    db: Db,
+    f: WorkspaceFixture,
+    w: Awaited<ReturnType<typeof running>>,
+    issues: number,
+  ) {
+    const rows = await db.orm
+      .select({ cycleId: issue.cycleId })
+      .from(issue)
+      .where(eq(issue.teamId, w.team.id));
+    expect(rows.filter((r) => r.cycleId === w.c1.id)).toEqual([]);
+    expect(rows.filter((r) => r.cycleId === w.c2.id)).toHaveLength(issues);
+    const events = await db.orm
+      .select({ type: event.type, subjectId: event.subjectId })
+      .from(event)
+      .where(and(eq(event.workspaceId, f.workspaceId), like(event.type, 'cycle.%')))
+      .orderBy(asc(event.ord));
+    expect(
+      events.filter((e) => e.type === 'cycle.completed' && e.subjectId === w.c1.id),
+    ).toHaveLength(1);
+    expect(
+      events.filter((e) => e.type === 'cycle.started' && e.subjectId === w.c2.id),
+    ).toHaveLength(1);
+    expect(w.log, 'a transaction was run again').toEqual([]);
+  }
+
+  it('complete early racing a tick at the same instant: one of them does the changeover, the other finds it done, every round', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const owner = await actorOf(db, f, 'owner');
+    for (let round = 0; round < 8; round++) {
+      const w = await running(db, f);
+      for (let i = 0; i < 5; i++) {
+        const row = await makeIssue(db, f, w.team.id, `Open ${round}-${i}`, {
+          stateId: w.stateId('started'),
+        });
+        await db.orm.update(issue).set({ cycleId: w.c1.id }).where(eq(issue.id, row.id));
+      }
+      const [done, counts] = await Promise.all([
+        sleep(round % 2 ? 0 : 3).then(() =>
+          completeCycle(db.orm, owner, w.c1.id, { now: at(END) }),
+        ),
+        sleep(round % 2 ? 3 : 0).then(() => w.tick(END)),
+      ]);
+      // Either the hand won (and the tick found nothing to do), or the scheduler did (and the hand is told it is too late).
+      if (done.ok) expect(counts.closed, `round ${round}`).toBe(0);
+      else expect(done, `round ${round}`).toMatchObject({ code: 'cycle_not_active', status: 409 });
+      await assertChangedOverOnce(db, f, w, 5);
+    }
+  }, 60_000);
+
+  it('a completion that holds the team makes the tick skip it; a tick that holds it makes the completion wait, then answer 409', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const owner = await actorOf(db, f, 'owner');
+    const ZERO = { teams: 0, started: 0, closed: 0, created: 0, rolledOver: 0, days: 0 };
+    await slowClose(db);
+    try {
+      const first = await running(db, f);
+      const row = await makeIssue(db, f, first.team.id, 'Open', {
+        stateId: first.stateId('started'),
+      });
+      await db.orm.update(issue).set({ cycleId: first.c1.id }).where(eq(issue.id, row.id));
+      const completing = completeCycle(db.orm, owner, first.c1.id, {
+        now: at('2027-04-15T12:00:00Z'),
+      });
+      await waitUntilAsleep(db);
+      expect(await first.tick('2027-04-15T12:00:00Z')).toEqual(ZERO);
+      expect(await completing).toMatchObject({ ok: true });
+
+      const second = await running(db, f);
+      const ticking = second.tick(END);
+      await waitUntilAsleep(db);
+      const late = await completeCycle(db.orm, owner, second.c1.id, { now: at(END) });
+      expect(late).toMatchObject({ ok: false, code: 'cycle_not_active', status: 409 });
+      expect(await ticking).toMatchObject({ teams: 1, closed: 1 });
+      expect(second.log).toEqual([]);
+    } finally {
+      await fastClose(db);
+    }
   });
 });

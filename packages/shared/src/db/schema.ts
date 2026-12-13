@@ -79,6 +79,7 @@ export const AUDIT_ACTIONS = [
   'team.admin_joined',
   'team.emptied',
   'team.settings_changed',
+  'cycle.completed_early',
   'service_account.created',
   'service_account.teams_changed',
   'service_account.deactivated',
@@ -92,6 +93,7 @@ export const AUDIT_TARGET_TYPES = [
   'invite',
   'team',
   'team_member',
+  'cycle',
   'service_account',
   'service_token',
 ] as const;

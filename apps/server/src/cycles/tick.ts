@@ -264,6 +264,7 @@ async function passOverTeam(
   t: TeamSettingsRow,
   now: Date,
   counts: TickCounts,
+  early?: string,
 ): Promise<boolean> {
   const settings = settingsOf(t);
   const open = await tx
@@ -271,6 +272,22 @@ async function passOverTeam(
     .from(cycle)
     .where(and(eq(cycle.teamId, t.id), isNull(cycle.completedAt)))
     .orderBy(asc(cycle.number));
+  // A cycle completed by hand ends now, and the cycle that follows it starts now (it keeps its own end). The rows are
+  // only changed in memory here: they are written below, after every issue row is locked.
+  const endedEarly = early ? open.find((c) => c.id === early) : undefined;
+  const startedEarly = endedEarly
+    ? open
+        .filter(
+          (c) => c.id !== endedEarly.id && c.startsAt.getTime() >= endedEarly.endsAt.getTime(),
+        )
+        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0]
+    : undefined;
+  // (A cycle whose end has already passed is closed by the plan as it is; the hand never makes a cycle last longer.)
+  const cutShort = endedEarly !== undefined && endedEarly.endsAt.getTime() > now.getTime();
+  if (cutShort) {
+    endedEarly.endsAt = now;
+    if (startedEarly) startedEarly.startsAt = now;
+  }
   const likes: CycleLike[] = open.map((c) => ({ ...c, completedAt: null }));
   const plan: CyclePlan = planCycles(settings, likes, now);
   const closingIds = plan.close;
@@ -345,7 +362,14 @@ async function passOverTeam(
     }
   }
 
-  // 3. The windows of the cycles that have not started follow the settings (rows move in place, none is removed).
+  // 3. The two rows of a cycle completed by hand; then the windows of the cycles that have not started follow the
+  // settings (rows move in place, none is removed).
+  if (cutShort) {
+    await tx.update(cycle).set({ endsAt: endedEarly.endsAt }).where(eq(cycle.id, endedEarly.id));
+    if (startedEarly) {
+      await tx.update(cycle).set({ startsAt: now }).where(eq(cycle.id, startedEarly.id));
+    }
+  }
   const future = open
     .filter((c) => !closingSet.has(c.id) && c.startsAt.getTime() > now.getTime())
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
@@ -461,7 +485,11 @@ async function passOverTeam(
 }
 
 /** The team row of a team that is due, locked, or undefined when another transaction holds it. */
-async function lockTeam(tx: Tx, teamId: string): Promise<TeamSettingsRow | undefined> {
+async function lockTeam(
+  tx: Tx,
+  teamId: string,
+  skipLocked: boolean,
+): Promise<TeamSettingsRow | undefined> {
   const [row] = await tx
     .select({
       id: team.id,
@@ -476,7 +504,7 @@ async function lockTeam(tx: Tx, teamId: string): Promise<TeamSettingsRow | undef
     })
     .from(team)
     .where(eq(team.id, teamId))
-    .for('no key update', { skipLocked: true });
+    .for('no key update', skipLocked ? { skipLocked: true } : undefined);
   return row;
 }
 
@@ -485,7 +513,7 @@ async function lockTeam(tx: Tx, teamId: string): Promise<TeamSettingsRow | undef
  * work a rebuild of the windows has just made due. Returns null when the team is held by someone else.
  */
 export async function tickTeam(tx: Tx, teamId: string, now: Date): Promise<TickCounts | null> {
-  const t = await lockTeam(tx, teamId);
+  const t = await lockTeam(tx, teamId, true);
   if (!t) return null;
   const counts = zero();
   counts.teams = 1;
@@ -527,4 +555,33 @@ export async function tickCycles(orm: Orm, now: Date, opts: TickOptions = {}): P
     }
   }
   return total;
+}
+
+/**
+ * Completes an active cycle by hand: it ends now, the next one starts now, and the unfinished issues move to it, by the
+ * same pass the scheduler makes (the same lock order, the same move and history code). It waits for the team row instead
+ * of skipping the team. `not_active` when the cycle is not running (not started, or already completed: the second of two
+ * completions, or one that lost the race to the scheduler).
+ */
+export async function completeCycleEarly(
+  tx: Tx,
+  teamId: string,
+  cycleId: string,
+  now: Date,
+): Promise<{ status: 'done'; counts: TickCounts; number: number } | { status: 'not_active' }> {
+  const t = await lockTeam(tx, teamId, false);
+  if (!t) return { status: 'not_active' };
+  const [c] = await tx
+    .select()
+    .from(cycle)
+    .where(and(eq(cycle.id, cycleId), eq(cycle.teamId, teamId)));
+  if (!c || c.completedAt !== null || c.startedAt === null) return { status: 'not_active' };
+  // A cycle never ends before it began, whatever the clock of this process says.
+  const at = now.getTime() > c.startsAt.getTime() ? now : new Date(c.startsAt.getTime() + 1);
+  const counts = zero();
+  counts.teams = 1;
+  if (await passOverTeam(tx, t, at, counts, cycleId)) {
+    if (await passOverTeam(tx, t, at, counts)) await passOverTeam(tx, t, at, counts);
+  }
+  return { status: 'done', counts, number: c.number };
 }
