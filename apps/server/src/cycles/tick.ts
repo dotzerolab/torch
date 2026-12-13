@@ -282,7 +282,7 @@ async function passOverTeam(
         )
         .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0]
     : undefined;
-  // (A cycle whose end has already passed is closed by the plan as it is; the hand never makes a cycle last longer.)
+  // (A cycle whose end has already passed is closed by the plan as it is; completing never makes a cycle last longer.)
   const cutShort = endedEarly !== undefined && endedEarly.endsAt.getTime() > now.getTime();
   if (cutShort) {
     endedEarly.endsAt = now;

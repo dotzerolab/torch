@@ -44,7 +44,7 @@ function row(
   };
 }
 
-/** What the scheduler does with a plan, kept as small as the plan's own wording (close, rebuild, create, start). */
+/** What the scheduler does with a plan: close, rebuild, create, start. */
 function apply(
   cycles: readonly CycleLike[],
   plan: CyclePlan,

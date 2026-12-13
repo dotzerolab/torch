@@ -234,3 +234,17 @@ followed changes and "handoff finished" are off.
 - **Rolling back** is safe: the earlier version ignores the table. Mail already queued is sent when the version that has
   the dispatcher runs again; to stop mail without rolling back, switch the kinds off in the preferences of the people
   concerned, or remove `SMTP_URL` (which also turns sign-in off).
+
+## 11. Cycles
+
+Teams can run automatic cycles (weekly or longer windows of planned work). A scheduler inside the server starts and closes
+them once a minute and moves the unfinished issues on; how it plans, what rolls over and its limits are in
+[cycles](cycles.md).
+
+- **Nothing new to set.** There is no environment variable and no extra process: every server process runs the scheduler,
+  and any number of them may run (a team is handled by one at a time, and handling it twice changes nothing). The logs say
+  `cycles: ...` with counts only.
+- **A rollover is one transaction** bounded by the database timeouts of the server; a cycle with about 15,000 unfinished
+  issues would not finish within them (see the limits in the cycles page).
+- **Rolling back** is safe: the earlier version ignores the cycle tables and the columns on issues. The scheduler can be
+  stopped by running the earlier version; no data is lost, and the next run of the new version catches up in order.
