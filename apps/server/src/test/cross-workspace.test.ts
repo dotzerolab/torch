@@ -144,6 +144,10 @@ const WITHOUT_OTHER_IDS = [
   'notifications: archive',
   'notifications: preferences',
   'notifications: save preferences',
+  // Projects and initiatives: the list and the create of an initiative name nothing of another workspace.
+  'projects: list',
+  'initiatives: list',
+  'initiatives: create',
 ];
 
 describe.skipIf(!databaseUrl)('workspace isolation over HTTP', () => {

@@ -24,8 +24,8 @@ on writes). Everything is checked against the caller's permissions, see [permiss
 
 | Call                                         | What it does                                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `GET /teams/:teamId/documents`               | The team's documents without bodies, the most recently edited first. `?includeArchived=true` adds archived ones. Answers `{ documents }`. |
-| `POST /teams/:teamId/documents`              | Create `{ title, body? }`. Answers 201 `{ document, txid }`.                         |
+| `GET /teams/:teamId/documents`               | The team's documents without bodies, the most recently edited first. `?includeArchived=true` adds archived ones, `?projectId=` keeps those attached to a project. Answers `{ documents }`. |
+| `POST /teams/:teamId/documents`              | Create `{ title, body?, projectId? }`; `projectId` attaches it to a project of the team (see [projects](projects.md)). Answers 201 `{ document, txid }`.                         |
 | `GET /documents/:documentId`                 | One document with its body. Answers `{ document }`.                                  |
 | `PATCH /documents/:documentId`               | Change `{ title?, body? }` (at least one). Answers `{ txid }`.                       |
 | `POST /documents/:documentId/archive`, `/unarchive` | Archive or unarchive. Doing either twice changes nothing. Answers `{ txid }`. |
