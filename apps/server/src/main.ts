@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { BrandConfigError, loadBrand } from '@torch/shared/brand';
 import { createApp } from './app.ts';
 import { createSessionActorResolver } from './auth/resolver.ts';
+import { startCycleSchedule } from './cycles/schedule.ts';
 import { startCleanupSchedule } from './db/cleanup.ts';
 import { createDb } from './db.ts';
 import { startEmailDispatcher } from './email/schedule.ts';
@@ -99,12 +100,15 @@ const stopNotifications = db ? startNotificationConsumer(db.orm) : undefined;
 // stay pending and the dispatcher says once that the email is off.
 const stopEmail =
   db && config ? startEmailDispatcher(db.orm, mailer, { brand, appUrl: config.appUrl }) : undefined;
+// Cycles: starts, closes and rolls over the cycles whose time has come, and keeps the upcoming ones planned (every minute).
+const stopCycles = db ? startCycleSchedule(db.orm) : undefined;
 
 function shutdown() {
   stopCleanup?.();
   stopHandoffRelease?.();
   stopNotifications?.();
   stopEmail?.();
+  stopCycles?.();
   server.close(() => {
     void (db ? db.close() : Promise.resolve()).finally(() => process.exit(0));
   });
