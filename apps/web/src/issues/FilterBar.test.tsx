@@ -6,23 +6,25 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../design/locale.tsx';
 import { FilterBar } from './FilterBar.tsx';
-import { makeData } from './testing.ts';
+import { makeCycleData, makeData } from './testing.ts';
 
 function Harness({
   initial = {},
   onChange = () => {},
   ready = true,
+  cycles = false,
 }: {
   initial?: ViewFilter;
   onChange?: (next: ViewFilter) => void;
   ready?: boolean;
+  cycles?: boolean;
 }) {
   const [filter, setFilter] = useState<ViewFilter>(initial);
   return (
     <LocaleProvider locale="en">
       <FilterBar
         filter={filter}
-        data={makeData({ ready })}
+        data={cycles ? makeCycleData({ ready }) : makeData({ ready })}
         meId="me"
         onChange={(next) => {
           onChange(next);
@@ -134,5 +136,47 @@ describe('FilterBar', () => {
     (document.activeElement as HTMLElement).blur();
     await user.keyboard('f');
     expect(screen.getByRole('button', { name: 'State' })).toBeInTheDocument();
+  });
+
+  it('offers the cycle field only to a team that has cycles', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    expect(screen.queryByRole('button', { name: 'Cycle' })).toBeNull();
+    unmount();
+
+    render(<Harness cycles />);
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    expect(screen.getByRole('button', { name: 'Cycle' })).toBeInTheDocument();
+  });
+
+  it('the cycle filter lists "No cycle" and every cycle, and sets none or ids', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness cycles onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.click(screen.getByRole('button', { name: 'Cycle' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'No cycle',
+      expect.stringContaining('Cycle 2'),
+      expect.stringContaining('Cycle 3'),
+      expect.stringContaining('Cycle 1'),
+    ]);
+    await user.click(screen.getByRole('option', { name: 'No cycle' }));
+    expect(onChange).toHaveBeenLastCalledWith({ cycle: ['none'] });
+    await user.click(screen.getByRole('option', { name: /Cycle 2/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ cycle: ['none', 'cy-now'] });
+    expect(screen.getByText('Cycle: No cycle')).toBeInTheDocument();
+    expect(screen.getByText('Cycle: Cycle 2')).toBeInTheDocument();
+  });
+
+  it('a project or milestone filter from a link shows as a chip that can be removed', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={{ project: ['none'], milestone: ['p-1'] }} onChange={onChange} />);
+    expect(screen.getByText('Project: No project')).toBeInTheDocument();
+    expect(screen.getByText('Milestone: Chosen milestone')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Remove filter Project: No project/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ milestone: ['p-1'] });
   });
 });

@@ -46,6 +46,9 @@ has caught up; an integration can ignore it.
 | `labelIds`      | up to 50 ids               | Labels of the workspace or of the issue's team. Two labels of one group: the later one wins. |
 | `dueDate`       | `YYYY-MM-DD` or null       |                                                                                         |
 | `parentId`      | id or null                 | Makes a sub-issue. A parent cannot be its own ancestor (`parent_cycle`).                |
+| `cycleId`       | id or null                 | A cycle of the issue's team that is not completed (`cycle_closed`, `invalid_reference`). |
+| `projectId`     | id or null                 | A project you see, that lists the issue's team and is not archived (`project_not_available`). |
+| `projectMilestoneId` | id or null            | A milestone of `projectId` (`milestone_mismatch`); needs `projectId` in a create.        |
 | `subscriberIds` | up to 100 ids              | Members who can see the issue.                                                          |
 | `links`         | up to 20 `{ url, title? }` | `http` and `https` only.                                                                |
 | `sortOrder`     | number                     | Default: the top of the state.                                                          |
@@ -55,8 +58,11 @@ The server sets `number` (1, 2, 3 per team, no gaps, never reused), `creatorId` 
 an issue is `<TEAMKEY>-<number>`.
 
 `PATCH /issues/:issueId` takes any subset of `title`, `description`, `priority`, `stateId`, `assigneeId`, `estimate`,
-`dueDate`, `parentId`, `sortOrder`, plus `addLabelIds` and `removeLabelIds`. A field you leave out stays as it is;
-`null` clears `assigneeId`, `estimate`, `dueDate` and `parentId`. Two writers that change different fields both win.
+`dueDate`, `parentId`, `cycleId`, `projectId`, `projectMilestoneId`, `sortOrder`, plus `addLabelIds` and
+`removeLabelIds`. A field you leave out stays as it is; `null` clears `assigneeId`, `estimate`, `dueDate`, `parentId`,
+`cycleId`, `projectId` and `projectMilestoneId`. Changing `projectId` clears the milestone unless the same call names a
+milestone of the new project. Only a change is checked: an issue that already sits in a completed cycle keeps editing,
+and leaving a cycle or a project is always allowed. Two writers that change different fields both win.
 
 ### The issue
 
@@ -64,6 +70,7 @@ an issue is `<TEAMKEY>-<number>`.
 {
   "id": "…", "identifier": "ENG-12", "number": 12, "teamId": "…", "title": "…",
   "stateId": "…", "priority": 2, "estimate": null, "assigneeId": null, "creatorId": "…", "parentId": null,
+  "cycleId": null, "projectId": null, "projectMilestoneId": null,
   "dueDate": null, "sortOrder": -3,
   "createdAt": "…", "updatedAt": "…", "startedAt": null, "completedAt": null, "canceledAt": null, "archivedAt": null,
   "labelIds": ["…"], "externalRefs": [{ "source": "crm", "id": "A-77", "url": null }]
@@ -98,6 +105,8 @@ by its reference, call `GET /issues?externalRef=<source>:<id>`.
 | Query            | Meaning                                                                                        |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
 | `teamId`         | Only this team. A team the caller cannot see is 404.                                           |
+| `cycleId`        | Only the issues of this cycle.                                                                 |
+| `projectId`      | Only the issues of this project.                                                               |
 | `updatedAfter`   | ISO 8601 date-time: issues updated after it (and at least 10 seconds ago, see below).          |
 | `externalRef`    | `<source>:<id>`: the issue with this reference, if any.                                        |
 | `includeArchived`| `true` to include archived issues (default: not included).                                     |
@@ -185,12 +194,15 @@ do not know. Answers are never cached (`Cache-Control: no-store`).
 | 403    | `forbidden`                                   | Allowed to see it, not to change it: a guest writing to an issue they did not create. |
 | 404    | `not_found`                                   | Missing, in another workspace, or invisible to the caller: all look alike. |
 | 409    | `issue_archived`                              | The issue is archived: unarchive it first.                                 |
+| 409    | `cycle_closed`                                | The cycle is completed: an issue cannot move into it.                      |
 | 409    | `relation_exists`                             | These two issues already have this relation.                               |
 | 409    | `external_ref_exists`                         | Another issue holds this `source` and `id`.                                |
 | 409    | `label_name_taken`                            | A label of this scope already has the name.                                |
 | 409    | `workflow_state_name_taken`                   | A state of this team already has the name.                                 |
 | 413    | `invalid_input`                               | The body is too large.                                                     |
 | 422    | `invalid_reference`                           | An id in the body (label, parent, subscriber, group…) does not exist or cannot be used here; `details.field` names it. |
+| 422    | `project_not_available`                       | The project does not list the issue's team, or it is archived.             |
+| 422    | `milestone_mismatch`                          | The milestone does not belong to the issue's project.                      |
 | 422    | `parent_cycle`                                | The parent would make an issue its own ancestor.                           |
 | 422    | `idempotency_key_reused`                      | The key was used before with a different body.                             |
 | 422    | `workflow_state_required`                     | The team would be left without a needed state.                             |
@@ -205,7 +217,9 @@ cannot see is refused like one that does not exist, and a read never returns the
 
 Every change of an issue writes one history row per changed field, label, relation, subscriber or link, and an event, in
 the same transaction as the change. Each row says who acted and how (`web` for the app, `api` for an integrator). Text is never copied into history or
-events: a description change records that it changed, not what it said.
+events: a description change records that it changed, not what it said. A change of the cycle, the project or the
+milestone is a field change like the others and records the ids, never a name. A change nobody made by hand (a cycle
+that ends and moves its unfinished issues) has no actor and the client `system`.
 
 ## What is planned
 

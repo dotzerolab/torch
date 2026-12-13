@@ -13,6 +13,9 @@ export function toIssueUpdate(changes: Record<string, unknown>): IssueUpdateInpu
   if ('estimate' in changes) body.estimate = changes.estimate;
   if ('due_date' in changes) body.dueDate = changes.due_date;
   if ('parent_id' in changes) body.parentId = changes.parent_id;
+  if ('cycle_id' in changes) body.cycleId = changes.cycle_id;
+  if ('project_id' in changes) body.projectId = changes.project_id;
+  if ('project_milestone_id' in changes) body.projectMilestoneId = changes.project_milestone_id;
   if ('sort_order' in changes) body.sortOrder = changes.sort_order;
 
   const parsed = issueUpdateInput.safeParse(body);

@@ -32,6 +32,65 @@ const CHUNK = 2000;
 
 type Reader = Parameters<typeof canSeeTeam>[0];
 
+/** The cycle, project and milestone of an issue: the app's own fields, not part of the integrator contract. */
+const PLANNING_KEYS = ['cycleId', 'projectId', 'projectMilestoneId'] as const;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `value` without the planning keys, and whether there were any. */
+function withoutPlanning(value: Record<string, unknown>): {
+  value: Record<string, unknown>;
+  had: boolean;
+} {
+  const rest = { ...value };
+  let had = false;
+  for (const key of PLANNING_KEYS) {
+    if (key in rest) {
+      had = true;
+      delete rest[key];
+    }
+  }
+  return { value: rest, had };
+}
+
+/**
+ * Takes the planning keys out of the data of every issue event: the starting values of an `issue.created`
+ * and the `changes` of an `issue.updated`. An `issue.updated` whose changes were nothing but those keys is dropped
+ * altogether, since it would arrive empty. It only ever drops rows: it never adds or reorders them, and the reader's
+ * cursor moves past a dropped row like past any row the token may not see.
+ */
+export function stripPlanning(events: EventDto[]): EventDto[] {
+  const shaped: EventDto[] = [];
+  for (const entry of events) {
+    if (!entry.type.startsWith('issue.')) {
+      shaped.push(entry);
+      continue;
+    }
+    let data = entry.data;
+    let touched = false;
+    if (isRecord(data.issue)) {
+      const stripped = withoutPlanning(data.issue);
+      if (stripped.had) data = { ...data, issue: stripped.value };
+    }
+    if (isRecord(data.changes)) {
+      const stripped = withoutPlanning(data.changes);
+      if (stripped.had) {
+        touched = true;
+        data = { ...data, changes: stripped.value };
+        if (entry.type === 'issue.updated' && Object.keys(stripped.value).length === 0) continue;
+      }
+    }
+    shaped.push(touched || data !== entry.data ? { ...entry, data } : entry);
+  }
+  return shaped;
+}
+
+/** The shape hook of the v1 feed: planning keys out, then the references to teams the token cannot see. */
+export async function shapeFeed(tx: Tx, reader: Reader, events: EventDto[]): Promise<EventDto[]> {
+  return scrubEventData(tx, reader, stripPlanning(events));
+}
+
 export async function scrubEventData(
   tx: Tx,
   reader: Reader,

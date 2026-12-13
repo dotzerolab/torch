@@ -43,6 +43,7 @@ const person =
   (...shortcuts: string[]) =>
   (item: string) =>
     shortcuts.includes(item) ? item : guid(item);
+const orNone = person('none');
 const priority = (item: string) => {
   const value = Number(item);
   return item !== '' && Number.isInteger(value) && value >= 0 && value <= 4 ? value : undefined;
@@ -70,6 +71,9 @@ export function encodeView(filter: ViewFilter, display: Partial<ViewDisplay>): U
   list('priority', filter.priority);
   list('label', filter.label);
   list('due', filter.due);
+  list('cycle', filter.cycle);
+  list('project', filter.project);
+  list('milestone', filter.milestone);
   const text = filter.text?.trim();
   if (text) params.set('text', text);
 
@@ -101,6 +105,9 @@ export function decodeView(params: URLSearchParams): {
   take('priority', values(params, 'priority', priority));
   take('label', values(params, 'label', guid));
   take('due', values(params, 'due', oneOf(DUE_FILTERS)));
+  take('cycle', values(params, 'cycle', orNone));
+  take('project', values(params, 'project', orNone));
+  take('milestone', values(params, 'milestone', orNone));
   const text = params.get('text')?.trim();
   if (text && text.length <= MAX_FILTER_TEXT_LENGTH) filter.text = text;
 
@@ -135,6 +142,9 @@ const VIEW_PARAMS = [
       priority: [1],
       label: ['x'],
       due: ['week'],
+      cycle: ['none'],
+      project: ['none'],
+      milestone: ['none'],
       text: 'x',
     },
     {

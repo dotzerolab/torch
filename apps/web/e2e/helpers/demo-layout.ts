@@ -78,6 +78,13 @@ export async function restoreDemoIssues(pool: ReturnType<typeof createDb>['pool'
   const client = await pool.connect();
   try {
     await client.query('begin');
+    // The cycles a spec made (the demo teams start with cycles off and none).
+    await client.query(
+      `update issue set cycle_id = null where workspace_id = ${demo} and cycle_id is not null`,
+    );
+    await client.query(`delete from cycle_day where workspace_id = ${demo}`);
+    await client.query(`delete from cycle where workspace_id = ${demo}`);
+    await client.query(`update team set cycles_enabled = false where workspace_id = ${demo}`);
     await client.query(
       `update issue set parent_id = null where workspace_id = ${demo} and parent_id in ${created}`,
     );

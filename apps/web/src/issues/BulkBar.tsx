@@ -21,6 +21,7 @@ const KINDS: { kind: PickerKind; label: string }[] = [
   { kind: 'assignee', label: 'picker.assignee' },
   { kind: 'labels', label: 'picker.labels' },
   { kind: 'due', label: 'picker.dueDate' },
+  { kind: 'cycle', label: 'picker.cycle' },
 ];
 
 export type BulkHandlers = {
@@ -100,6 +101,8 @@ export function BulkBar({
   const first = selected[0] as IssueRow;
   // What the pickers show as current: the first selected issue's values, and the labels they all have.
   const current: IssueRow = { ...first, labelIds: commonLabels(selected) };
+  // A team without cycles has no cycle button.
+  const kinds = KINDS.filter(({ kind }) => kind !== 'cycle' || data.cycles !== undefined);
 
   return (
     <div className="bulk-bar" role="toolbar" aria-label={t('bulk.label')} data-testid="bulk-bar">
@@ -111,7 +114,7 @@ export function BulkBar({
           {t('bulk.tooMany', { max: String(MAX_BULK) })}
         </span>
       ) : null}
-      {KINDS.map(({ kind, label }) => (
+      {kinds.map(({ kind, label }) => (
         <Popover
           key={kind}
           open={selection.bulkPicker === kind}

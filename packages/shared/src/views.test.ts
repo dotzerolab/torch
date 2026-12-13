@@ -46,6 +46,58 @@ describe('view filter', () => {
   });
 });
 
+describe('view filter: cycle, project and milestone', () => {
+  it('filter.cycle accepts "none" and ids, strict object still refuses unknown keys', () => {
+    const filter = { cycle: ['none', GUID], project: ['none', GUID], milestone: ['none', GUID] };
+    expect(viewFilterSchema.parse(filter)).toEqual(filter);
+    expect(viewFilterSchema.parse({ cycle: [GUID.toUpperCase()] })).toEqual({ cycle: [GUID] });
+    expect(viewFilterSchema.safeParse({ cycle: ['me'] }).success).toBe(false);
+    expect(viewFilterSchema.safeParse({ project: ['soon'] }).success).toBe(false);
+    expect(viewFilterSchema.safeParse({ milestone: [1] }).success).toBe(false);
+    expect(viewFilterSchema.safeParse({ cycle: ['none'], colour: 'red' }).success).toBe(false);
+  });
+
+  it('a saved view stored before P4 (no new keys) still parses and round-trips', () => {
+    const stored = {
+      name: 'Old view',
+      teamId: GUID,
+      filters: { state: [GUID], priority: [1], text: 'bug' },
+      display: {
+        layout: 'board',
+        group: 'assignee',
+        order: 'updated',
+        direction: 'desc',
+        subIssues: false,
+        properties: [
+          'priority',
+          'identifier',
+          'state',
+          'labels',
+          'due',
+          'estimate',
+          'assignee',
+          'updated',
+        ],
+        showEmptyGroups: true,
+        showArchived: false,
+      },
+      shared: true,
+    };
+    const parsed = savedViewInput.parse(JSON.parse(JSON.stringify(stored)));
+    expect(parsed).toEqual(stored);
+    expect(savedViewInput.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(stored);
+  });
+
+  it('the display can group by cycle or project and show their properties', () => {
+    for (const group of ['cycle', 'project'] as const) {
+      expect(viewDisplaySchema.safeParse({ ...DEFAULT_DISPLAY, group }).success, group).toBe(true);
+    }
+    expect(
+      viewDisplaySchema.safeParse({ ...DEFAULT_DISPLAY, properties: ['cycle', 'project'] }).success,
+    ).toBe(true);
+  });
+});
+
 describe('view display', () => {
   it('the default is a list grouped by state in manual order', () => {
     expect(viewDisplaySchema.parse(DEFAULT_DISPLAY)).toEqual(DEFAULT_DISPLAY);
@@ -68,7 +120,7 @@ describe('view display', () => {
     ]);
   });
 
-  it('knows the eight properties', () => {
+  it('knows the ten properties', () => {
     expect([...PROPERTY_IDS]).toEqual([
       'priority',
       'identifier',
@@ -76,6 +128,8 @@ describe('view display', () => {
       'labels',
       'due',
       'estimate',
+      'cycle',
+      'project',
       'assignee',
       'updated',
     ]);

@@ -16,9 +16,10 @@ import { templateErrorMessage } from '../templates/errors.ts';
 import { TemplatePicker } from '../templates/TemplatePicker.tsx';
 import { fieldsOfDraft, templateToDraft } from '../templates/template-draft.ts';
 import type { CreateDefaults } from './create-store.ts';
-import type { TeamData } from './data.ts';
+import { estimateScaleOf, type TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
+import { cycleName } from './model/cycles.ts';
 import { defaultStateOf, rowOfDraft } from './model/pending.ts';
 import type { PickerKind } from './useListKeys.ts';
 
@@ -31,6 +32,7 @@ const PROPERTIES: { kind: PickerKind; label: string }[] = [
   { kind: 'labels', label: 'picker.labels' },
   { kind: 'due', label: 'picker.dueDate' },
   { kind: 'estimate', label: 'picker.estimate' },
+  { kind: 'cycle', label: 'picker.cycle' },
 ];
 
 /** What the dialog collects: an issue without its team, which the dialog is given. */
@@ -47,6 +49,7 @@ function toInput(teamId: string, draft: Draft): IssueCreateInput {
   if (draft.dueDate !== undefined) input.dueDate = draft.dueDate;
   if (draft.estimate !== undefined) input.estimate = draft.estimate;
   if (draft.parentId !== undefined) input.parentId = draft.parentId;
+  if (draft.cycleId !== undefined) input.cycleId = draft.cycleId;
   return input;
 }
 
@@ -116,6 +119,13 @@ export function CreateIssueDialog({
     [draft, team.id, team.workspaceId, meId, data.states],
   );
 
+  // A team without cycles has no cycle property.
+  const estimates = estimateScaleOf(data, team.id) !== 'off';
+  const properties = PROPERTIES.filter(
+    ({ kind }) =>
+      (kind !== 'cycle' || data.cycles !== undefined) && (kind !== 'estimate' || estimates),
+  );
+
   // Focus lands on the title once the dialog is there (and again after "Create more").
   useEffect(() => {
     (editing ? nameField : titleField).current?.focus();
@@ -129,6 +139,7 @@ export function CreateIssueDialog({
       if (patch.assigneeId !== undefined) next.assigneeId = patch.assigneeId;
       if (patch.estimate !== undefined) next.estimate = patch.estimate;
       if (patch.dueDate !== undefined) next.dueDate = patch.dueDate;
+      if (patch.cycleId !== undefined) next.cycleId = patch.cycleId;
       if (patch.addLabelIds || patch.removeLabelIds) {
         const removed = new Set(patch.removeLabelIds ?? []);
         const kept = (current.labelIds ?? []).filter((id) => !removed.has(id));
@@ -231,6 +242,10 @@ export function CreateIssueDialog({
         return issue?.due_date ? shortDay(locale, issue.due_date) : t('picker.date.clear');
       case 'estimate':
         return issue?.estimate == null ? t('picker.estimate.none') : String(issue.estimate);
+      case 'cycle': {
+        const cycle = issue?.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
+        return cycle ? cycleName(cycle, t) : t('picker.cycle.none');
+      }
     }
   };
 
@@ -318,7 +333,7 @@ export function CreateIssueDialog({
         />
         <fieldset className="issue-panel__properties create-issue__properties">
           <legend>{t('issue.properties')}</legend>
-          {PROPERTIES.map(({ kind, label }) => (
+          {properties.map(({ kind, label }) => (
             <Popover
               key={kind}
               open={picker === kind}

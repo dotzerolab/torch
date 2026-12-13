@@ -18,6 +18,9 @@ export type IssueDto = {
   assigneeId: string | null;
   creatorId: string;
   parentId: string | null;
+  cycleId: string | null;
+  projectId: string | null;
+  projectMilestoneId: string | null;
   dueDate: string | null;
   sortOrder: number;
   createdAt: string;
@@ -54,6 +57,9 @@ export function toIssueDto(
     assigneeId: row.assigneeId,
     creatorId: row.creatorId,
     parentId: row.parentId,
+    cycleId: row.cycleId,
+    projectId: row.projectId,
+    projectMilestoneId: row.projectMilestoneId,
     dueDate: row.dueDate,
     sortOrder: row.sortOrder,
     createdAt: row.createdAt.toISOString(),

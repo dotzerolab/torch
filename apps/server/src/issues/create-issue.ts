@@ -24,6 +24,7 @@ import type { ClientActor } from '../permissions/load-actor.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
 import { type IssueApiError, IssueRefusal, invalidReference, refusal } from './errors.ts';
+import { resolvePlanning } from './planning-refs.ts';
 import {
   keepLastLabelPerGroup,
   membersWhoCanSeeTeam,
@@ -176,6 +177,18 @@ async function createRows(
     throw invalidReference('parentId');
   }
 
+  // Cycle, project and milestone: the team row is already locked (the counter above); the cycle and project rows follow.
+  const planning = await resolvePlanning(
+    tx,
+    actor,
+    { teamId: teamRow.id, cycleId: null, projectId: null, projectMilestoneId: null },
+    data,
+  );
+  if (!planning.ok) {
+    const { ok: _ok, ...error } = planning;
+    throw new IssueRefusal(error);
+  }
+
   if (data.externalRef) {
     const taken = await findExternalRef(tx, actor.workspaceId, data.externalRef);
     if (taken) throw new IssueRefusal(await conflictFor(tx, actor, taken, data.externalRef));
@@ -203,6 +216,7 @@ async function createRows(
       assigneeId: data.assigneeId ?? null,
       creatorId: actor.memberId,
       parentId: data.parentId ?? null,
+      ...planning.set,
       sortOrder,
       ...stamps,
     })

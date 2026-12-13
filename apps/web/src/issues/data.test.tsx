@@ -27,6 +27,7 @@ function local<T extends object>(rows: T[], key: (row: T) => string) {
 
 const store: Record<string, ReturnType<typeof local<never>>> = {};
 let pending: OutboxWrite[] = [];
+let askedFor: string[] = [];
 const listeners = new Set<() => void>();
 
 vi.mock('../sync/shapes.ts', () => ({
@@ -34,6 +35,11 @@ vi.mock('../sync/shapes.ts', () => ({
 }));
 vi.mock('../sync/snapshot-hooks.ts', () => ({
   useSnapshot: (key: { kind: string }) => store[key.kind],
+  useSnapshots: (keys: { kind: string }[]) =>
+    keys.map((key) => {
+      askedFor.push(key.kind);
+      return store[key.kind];
+    }),
   useIssuesFeed: () => {},
 }));
 vi.mock('../sync/outbox.ts', () => ({
@@ -112,6 +118,24 @@ const issue = (id: string, number: number): SyncedIssue => ({
   project_milestone_id: null,
 });
 const team = { id: 't1', workspace_id: WS, key: 'ENG', name: 'Engineering', private: false };
+const teamRow = (extra: Record<string, unknown> = {}) => ({
+  ...team,
+  cycles_enabled: true,
+  triage_enabled: false,
+  estimate_scale: 'exponential',
+  ...extra,
+});
+const cycleRow = (id: string, number: number) => ({
+  id,
+  workspace_id: WS,
+  team_id: 't1',
+  number,
+  name: null,
+  starts_at: '2027-01-04T00:00:00Z',
+  ends_at: '2027-01-18T00:00:00Z',
+  started_at: null,
+  completed_at: null,
+});
 
 function Probe() {
   const data = useTeamData(WS, 't1');
@@ -125,6 +149,8 @@ function Probe() {
         archivedLabelKnown: data.labelsById.has('old'),
         deactivatedKnown: data.membersById.has('gone'),
         serviceKnown: data.membersById.get('svc')?.name ?? null,
+        cycles: data.cycles?.map((c) => c.id) ?? null,
+        scale: data.estimateScales?.get('t1') ?? null,
       })}
     </p>
   );
@@ -161,6 +187,7 @@ const queuedCreate = (key: string, title: string): OutboxWrite => ({
 
 beforeEach(() => {
   pending = [];
+  askedFor = [];
   listeners.clear();
   store.workflowStates = local([state('s2', 2), state('s1', 1)], (r) => r.id) as never;
   store.labels = local(
@@ -177,6 +204,8 @@ beforeEach(() => {
     [member('m1'), member('gone', true), member('svc', false, 'service')],
     (r) => r.id,
   ) as never;
+  store.teams = local([teamRow()], (r) => r.id) as never;
+  store.cycles = local([cycleRow('cy1', 1), cycleRow('cy2', 2)], (r) => r.id) as never;
   store.issues = local([issue('i1', 1), issue('i2', 2)], (r) => r.id) as never;
   store.issueLabels = local(
     [{ workspace_id: WS, team_id: 't1', issue_id: 'i1', label_id: 'c1' }] as SyncedIssueLabel[],
@@ -207,6 +236,25 @@ describe('useTeamData', () => {
     const data = read('data');
     expect(data.members).not.toContain('svc');
     expect(data.serviceKnown).toBe('svc');
+  });
+});
+
+describe('useTeamData and the planning of a team', () => {
+  it('a team with cycles on gets its cycles, and the estimate scale of the team', async () => {
+    render(<Probe />);
+    await act(async () => {});
+    expect(read('data').cycles).toEqual(['cy1', 'cy2']);
+    expect(read('data').scale).toBe('exponential');
+    expect(askedFor).toContain('cycles');
+  });
+
+  it('a team with cycles off gets no cycles at all, so no screen offers a cycle', async () => {
+    store.teams = local([teamRow({ cycles_enabled: false })], (r) => r.id) as never;
+    render(<Probe />);
+    await act(async () => {});
+    expect(read('data').cycles).toBeNull();
+    // Nothing is asked of the server for them: no request, no connection.
+    expect(askedFor).not.toContain('cycles');
   });
 });
 

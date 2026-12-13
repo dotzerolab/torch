@@ -99,4 +99,22 @@ describe('view URL codec', () => {
   it('withView gives an empty string when nothing is left', () => {
     expect(withView('?state=a&layout=list', {}, {})).toBe('');
   });
+
+  it('round-trips the cycle, project and milestone filters, with the none shortcut', () => {
+    const filter: ViewFilter = {
+      cycle: ['none', G1],
+      project: [G2],
+      milestone: ['none'],
+    };
+    const params = encodeView(filter, { group: 'cycle', properties: ['cycle', 'project'] });
+    expect(params.get('cycle')).toBe(`none,${G1}`);
+    expect(decodeView(new URLSearchParams(params.toString()))).toEqual({
+      filter,
+      display: { group: 'cycle', properties: ['cycle', 'project'] },
+    });
+    // A word that is no id and no shortcut is left out, like for any other filter.
+    expect(decodeView(new URLSearchParams('cycle=soon,none')).filter).toEqual({ cycle: ['none'] });
+    // The three parameters belong to the view: a new view replaces them and leaves the others.
+    expect(withView(`?cycle=${G1}&peek=x`, {}, {})).toBe('?peek=x');
+  });
 });

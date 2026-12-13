@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../design/locale.tsx';
 import type { SyncedLabel, SyncedMember, SyncedWorkflowState } from '../../sync/collections.ts';
+import { CYCLES } from '../testing.ts';
 import { AssigneePicker } from './AssigneePicker.tsx';
+import { CyclePicker } from './CyclePicker.tsx';
 import { DatePicker } from './DatePicker.tsx';
-import { ESTIMATE_SCALE, EstimatePicker } from './EstimatePicker.tsx';
+import { EstimatePicker } from './EstimatePicker.tsx';
 import { LabelPicker, labelDiff } from './LabelPicker.tsx';
 import { PriorityPicker } from './PriorityPicker.tsx';
 import { StatePicker } from './StatePicker.tsx';
@@ -263,11 +265,14 @@ describe('DatePicker', () => {
 });
 
 describe('EstimatePicker', () => {
-  it('offers the scale, none first', async () => {
+  const noop = () => {};
+
+  it('fibonacci shows [none,0,1,2,3,5,8,13,21] exactly as the picker always did', async () => {
     const onChange = vi.fn();
-    inEnglish(<EstimatePicker value={5} onChange={onChange} onClose={() => {}} />);
+    inEnglish(
+      <EstimatePicker value={5} scale="fibonacci" onChange={onChange} onClose={() => {}} />,
+    );
     expect(names()).toEqual(['No estimate', '0', '1', '2', '3', '5', '8', '13', '21']);
-    expect([...ESTIMATE_SCALE]).toEqual([0, 1, 2, 3, 5, 8, 13, 21]);
     expect(screen.getByRole('option', { name: '5' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(screen.getByRole('option', { name: '13' }));
     expect(onChange).toHaveBeenLastCalledWith(13);
@@ -275,12 +280,55 @@ describe('EstimatePicker', () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it('keeps an estimate outside the scale as the current value', () => {
-    inEnglish(<EstimatePicker value={7} onChange={() => {}} onClose={() => {}} />);
-    const list = screen.getByRole('listbox');
-    expect(within(list).getByRole('option', { name: '7' })).toHaveAttribute(
+  it('exponential shows 0,1,2,4,8,16,32,64', () => {
+    inEnglish(<EstimatePicker value={null} scale="exponential" onChange={noop} onClose={noop} />);
+    expect(names()).toEqual(['No estimate', '0', '1', '2', '4', '8', '16', '32', '64']);
+  });
+
+  it('linear shows 0 to 5', () => {
+    inEnglish(<EstimatePicker value={null} scale="linear" onChange={noop} onClose={noop} />);
+    expect(names()).toEqual(['No estimate', '0', '1', '2', '3', '4', '5']);
+  });
+
+  it('a stored estimate of 4 on a fibonacci team still renders, in its place', () => {
+    inEnglish(<EstimatePicker value={4} scale="fibonacci" onChange={noop} onClose={noop} />);
+    expect(names()).toEqual(['No estimate', '0', '1', '2', '3', '4', '5', '8', '13', '21']);
+    expect(within(screen.getByRole('listbox')).getByRole('option', { name: '4' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
+  });
+});
+
+describe('CyclePicker', () => {
+  it('lists No cycle, the active and the upcoming cycles, never a completed one', () => {
+    inEnglish(<CyclePicker cycles={CYCLES} value={null} onChange={() => {}} onClose={() => {}} />);
+    expect(names()).toEqual(['No cycle', 'Cycle 2Active', 'Cycle 3Upcoming']);
+    expect(screen.getByRole('option', { name: 'No cycle' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('keeps the completed cycle an issue is already in, so the current value is not blank', () => {
+    inEnglish(
+      <CyclePicker cycles={CYCLES} value="cy-done" onChange={() => {}} onClose={() => {}} />,
+    );
+    expect(names()).toContain('Cycle 1Completed');
+    expect(screen.getByRole('option', { name: /Cycle 1/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('picks a cycle by its id and "No cycle" as null', async () => {
+    const onChange = vi.fn();
+    inEnglish(
+      <CyclePicker cycles={CYCLES} value="cy-now" onChange={onChange} onClose={() => {}} />,
+    );
+    await userEvent.click(screen.getByRole('option', { name: /Cycle 3/ }));
+    expect(onChange).toHaveBeenLastCalledWith('cy-next');
+    await userEvent.click(screen.getByRole('option', { name: 'No cycle' }));
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 });

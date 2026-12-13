@@ -1,11 +1,21 @@
-import { event, externalRef, type IssueRow, issue, issueActivity } from '@torch/shared/db/schema';
+import {
+  cycle,
+  event,
+  externalRef,
+  type IssueRow,
+  issue,
+  issueActivity,
+  project,
+  projectMilestone,
+  projectTeam,
+} from '@torch/shared/db/schema';
 import { and, asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Db } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { createWorkspaceFixture, type WorkspaceFixture } from '../test/fixtures.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
-import { recordIssueChange } from './record.ts';
+import { recordIssueChange, type SystemActor } from './record.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -368,5 +378,122 @@ describe.skipIf(!databaseUrl)('recordIssueChange', () => {
           and(eq(issueActivity.issueId, first.id), eq(issueActivity.workspaceId, f.workspaceId)),
         ),
     ).toEqual([]);
+  });
+  describe('cycle, project and milestone', () => {
+    async function planning() {
+      const ctx = await setup();
+      const { db, f } = ctx;
+      const [open] = await db.orm
+        .insert(cycle)
+        .values({
+          workspaceId: f.workspaceId,
+          teamId: f.teams.eng.id,
+          number: 1,
+          startsAt: new Date(Date.UTC(2027, 0, 4)),
+          endsAt: new Date(Date.UTC(2027, 0, 18)),
+          timezone: 'UTC',
+        })
+        .returning();
+      const [proj] = await db.orm
+        .insert(project)
+        .values({ workspaceId: f.workspaceId, name: 'Launch', createdBy: f.members.owner.id })
+        .returning();
+      if (!open || !proj) throw new Error('planning rows missing');
+      await db.orm
+        .insert(projectTeam)
+        .values({ workspaceId: f.workspaceId, projectId: proj.id, teamId: f.teams.eng.id });
+      const [milestone] = await db.orm
+        .insert(projectMilestone)
+        .values({ workspaceId: f.workspaceId, projectId: proj.id, name: 'Beta' })
+        .returning();
+      if (!milestone) throw new Error('milestone missing');
+      return { ...ctx, open, proj, milestone };
+    }
+
+    it('a change of cycleId writes one activity row (field cycleId, ids as from/to) and an issue.updated event with changes.cycleId', async () => {
+      const { db, f, first, update, rows, open } = await planning();
+      const after = await update({ cycleId: open.id });
+
+      await db.orm.transaction((tx) =>
+        recordIssueChange(tx, actorOf(f), { kind: 'updated', before: first, after }),
+      );
+
+      const { activity, events } = await rows();
+      expect(activity).toHaveLength(1);
+      expect(activity[0]).toMatchObject({
+        type: 'issue.field_changed',
+        field: 'cycleId',
+        fromValue: null,
+        toValue: open.id,
+        actorId: f.members.member.id,
+        client: 'web',
+      });
+      expect(events.map((row) => row.type)).toEqual(['issue.updated']);
+      expect(events[0]?.data.changes).toEqual({ cycleId: { before: null, after: open.id } });
+    });
+
+    it('the three keys are tracked but never copy a name', async () => {
+      const { db, f, first, update, rows, open, proj, milestone } = await planning();
+      const after = await update({
+        cycleId: open.id,
+        projectId: proj.id,
+        projectMilestoneId: milestone.id,
+      });
+
+      await db.orm.transaction((tx) =>
+        recordIssueChange(tx, actorOf(f), { kind: 'updated', before: first, after }),
+      );
+
+      const { activity, events } = await rows();
+      expect(activity.map((row) => row.field).sort()).toEqual([
+        'cycleId',
+        'projectId',
+        'projectMilestoneId',
+      ]);
+      const text = JSON.stringify([activity, events]);
+      expect(text).not.toContain('Launch');
+      expect(text).not.toContain('Beta');
+      expect(events[0]?.data.changes).toEqual({
+        cycleId: { before: null, after: open.id },
+        projectId: { before: null, after: proj.id },
+        projectMilestoneId: { before: null, after: milestone.id },
+      });
+    });
+
+    it('an unchanged planning field adds nothing, and a create carries the ids it started with', async () => {
+      const { db, f, first, update, rows, open, proj } = await planning();
+      const same = await update({ title: first.title });
+      await db.orm.transaction((tx) =>
+        recordIssueChange(tx, actorOf(f), { kind: 'updated', before: first, after: same }),
+      );
+      expect((await rows()).activity).toEqual([]);
+
+      const created = await update({ cycleId: open.id, projectId: proj.id });
+      await db.orm.transaction((tx) =>
+        recordIssueChange(tx, actorOf(f), { kind: 'created', issue: created }),
+      );
+      const createdEvent = (await rows()).events.find((row) => row.type === 'issue.created');
+      expect(createdEvent?.data.issue).toMatchObject({
+        cycleId: open.id,
+        projectId: proj.id,
+        projectMilestoneId: null,
+      });
+    });
+
+    it('a system change writes actor_id null and client system in both tables', async () => {
+      const { db, f, first, update, rows, open } = await planning();
+      const after = await update({ cycleId: open.id });
+      const system: SystemActor = { workspaceId: f.workspaceId, memberId: null, client: 'system' };
+
+      await db.orm.transaction((tx) =>
+        recordIssueChange(tx, system, { kind: 'updated', before: first, after }),
+      );
+
+      const { activity, events } = await rows();
+      expect(activity).toHaveLength(1);
+      expect(activity[0]).toMatchObject({ actorId: null, client: 'system', field: 'cycleId' });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ actorId: null, client: 'system', type: 'issue.updated' });
+    });
   });
 });

@@ -1,5 +1,6 @@
 // Plain objects for the tests of the issue screens: a team's states, members and labels, and rows to put in them.
 import type {
+  SyncedCycle,
   SyncedIssue,
   SyncedLabel,
   SyncedMember,
@@ -100,4 +101,35 @@ export function makeRow(
     ...extra,
   };
   return { id: issue.id, issue, identifier: `ENG-${n}`, labelIds, pending: false };
+}
+
+/** An active cycle, an upcoming one and a completed one, in this order of creation. */
+export const CYCLES: SyncedCycle[] = [
+  ['cy-done', 1, '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z', '2026-12-21T00:00:00Z'],
+  ['cy-now', 2, '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', null],
+  ['cy-next', 3, '2027-01-04T00:00:00Z', null, null],
+].map(([id, number, starts, started, completed]) => ({
+  id: id as string,
+  workspace_id: 'w',
+  team_id: 't',
+  number: number as number,
+  name: null,
+  starts_at: starts as string,
+  ends_at: '2027-01-18T00:00:00Z',
+  started_at: started as string | null,
+  completed_at: completed as string | null,
+}));
+
+/** `makeData` for a team that has cycles on. */
+export function makeCycleData(extra: Partial<TeamData> = {}): TeamData {
+  return makeData({
+    cycles: CYCLES,
+    cyclesById: new Map(CYCLES.map((cycle) => [cycle.id, cycle])),
+    ...extra,
+  });
+}
+
+/** `makeData` for a team (id `t`, as the rows are) whose estimate scale is `scale`. */
+export function makeScaleData(scale: 'off' | 'linear' | 'fibonacci' | 'exponential'): TeamData {
+  return makeData({ estimateScales: new Map([['t', scale]]) });
 }

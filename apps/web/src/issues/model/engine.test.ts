@@ -406,3 +406,69 @@ describe('size', () => {
     expect(elapsed).toBeLessThan(150);
   });
 });
+
+describe('cycle, project and milestone', () => {
+  const C_ACTIVE = '00000000-0000-4000-8000-0000000000d1';
+  const C_NEXT = '00000000-0000-4000-8000-0000000000d2';
+  const C_LATER = '00000000-0000-4000-8000-0000000000d3';
+  const C_OLD = '00000000-0000-4000-8000-0000000000d0';
+  const P1 = '00000000-0000-4000-8000-0000000000f1';
+  const M1 = '00000000-0000-4000-8000-0000000000f2';
+  const cycles = new Map(
+    [
+      [C_NEXT, 2, '2027-01-18T00:00:00Z', null, null],
+      [C_ACTIVE, 1, '2027-01-04T00:00:00Z', '2027-01-04T00:00:00Z', null],
+      [C_LATER, 3, '2027-02-01T00:00:00Z', null, null],
+      [C_OLD, 0, '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', '2027-01-04T00:00:00Z'],
+    ].map(([id, number, starts_at, started_at, completed_at]) => [
+      id as string,
+      {
+        id: id as string,
+        number: number as number,
+        name: null,
+        starts_at: starts_at as string,
+        started_at: started_at as string | null,
+        completed_at: completed_at as string | null,
+      },
+    ]),
+  );
+
+  it('the filter "cycle: none" keeps only issues without a cycle, ids keep their own', () => {
+    const none = row({ cycle_id: null });
+    const a = row({ cycle_id: C_ACTIVE });
+    const b = row({ cycle_id: C_NEXT });
+    const rows = [none, a, b];
+    expect(flat(build(rows, { cycle: ['none'] }))).toEqual([none.id]);
+    expect(flat(build(rows, { cycle: [C_ACTIVE] }))).toEqual([a.id]);
+    expect(flat(build(rows, { cycle: ['none', C_NEXT] }))).toEqual([none.id, b.id]);
+  });
+
+  it('project and milestone filters work the same way', () => {
+    const bare = row();
+    const inProject = row({ project_id: P1 });
+    const inMilestone = row({ project_id: P1, project_milestone_id: M1 });
+    const rows = [bare, inProject, inMilestone];
+    expect(flat(build(rows, { project: ['none'] }))).toEqual([bare.id]);
+    expect(flat(build(rows, { project: [P1] }))).toEqual([inProject.id, inMilestone.id]);
+    expect(flat(build(rows, { milestone: [M1] }))).toEqual([inMilestone.id]);
+    expect(flat(build(rows, { milestone: ['none'] }))).toEqual([bare.id, inProject.id]);
+  });
+
+  it('group by cycle orders upcoming after active, completed last, and "no cycle" at the very end', () => {
+    const rows = [
+      row({ cycle_id: C_LATER }),
+      row({ cycle_id: null }),
+      row({ cycle_id: C_OLD }),
+      row({ cycle_id: C_NEXT }),
+      row({ cycle_id: C_ACTIVE }),
+    ];
+    const sections = buildSections(rows, {}, display({ group: 'cycle' }), ctx({ cycles }));
+    expect(sections.map((s) => s.id)).toEqual([C_ACTIVE, C_NEXT, C_LATER, C_OLD, null]);
+  });
+
+  it('group by project puts the issues without one last', () => {
+    const rows = [row(), row({ project_id: P1 })];
+    const sections = build(rows, {}, { group: 'project' });
+    expect(sections.map((s) => s.id)).toEqual([P1, null]);
+  });
+});

@@ -2,8 +2,10 @@
 // issues and the members are live shapes; everything else is a snapshot that is read again when it may have changed
 // (`snapshot-hooks.ts`), so a screen adds one live connection (the issues of its team) and no more.
 import { useLiveQuery } from '@tanstack/react-db';
+import type { TeamSettings } from '@torch/shared/planning/team-settings';
 import { useEffect, useMemo, useState } from 'react';
 import type {
+  SyncedCycle,
   SyncedIssue,
   SyncedIssueLabel,
   SyncedLabel,
@@ -14,7 +16,7 @@ import type {
 import { isPerson } from '../sync/members.ts';
 import { type OutboxWrite, outbox } from '../sync/outbox.ts';
 import { useShape } from '../sync/shapes.ts';
-import { useIssuesFeed, useSnapshot } from '../sync/snapshot-hooks.ts';
+import { useIssuesFeed, useSnapshot, useSnapshots } from '../sync/snapshot-hooks.ts';
 import type { IssueRow } from './model/engine.ts';
 import {
   applyLabelEdits,
@@ -40,6 +42,14 @@ export type TeamData = {
   membersById: ReadonlyMap<string, SyncedMember>;
   /** The key of each team the states and labels come from, set when they come from several (My Issues). */
   teamKeys?: ReadonlyMap<string, string>;
+  /**
+   * The cycles of the team, only for a team that has cycles on: without it there is no cycle control, no cycle chip and no
+   * cycle grouping. Completed cycles are here too (an issue may sit in one); the picker leaves them out.
+   */
+  cycles?: SyncedCycle[];
+  cyclesById?: ReadonlyMap<string, SyncedCycle>;
+  /** The estimate scale of each team the rows come from; a team that is not listed has the default (Fibonacci). */
+  estimateScales?: ReadonlyMap<string, TeamSettings['estimateScale']>;
   /** Everything is loaded. */
   ready: boolean;
   /** The states are loaded: enough to group a list (labels and names fill in when they arrive). */
@@ -56,6 +66,9 @@ export function composeTeamData(input: {
   members: readonly SyncedMember[];
   ready: boolean;
   statesReady: boolean;
+  /** Present only when the team uses cycles. */
+  cycles?: readonly SyncedCycle[];
+  teams?: readonly Pick<SyncedTeam, 'id' | 'estimate_scale'>[];
 }): TeamData {
   const orderedStates = [...input.states].sort((a, b) => a.position - b.position);
   const allLabels = [...input.labels, ...input.workspaceLabels];
@@ -74,14 +87,36 @@ export function composeTeamData(input: {
     membersById: new Map(input.members.map((member) => [member.id, member])),
     ready: input.ready,
     statesReady: input.statesReady,
+    ...(input.cycles
+      ? {
+          cycles: [...input.cycles],
+          cyclesById: new Map(input.cycles.map((cycle) => [cycle.id, cycle])),
+        }
+      : {}),
+    ...(input.teams
+      ? { estimateScales: new Map(input.teams.map((team) => [team.id, team.estimate_scale])) }
+      : {}),
   };
 }
+
+/** The estimate scale of a team's issues: the team's own, or Fibonacci (what the picker always offered) when unknown. */
+export const estimateScaleOf = (
+  data: Pick<TeamData, 'estimateScales'>,
+  teamId: string,
+): TeamSettings['estimateScale'] => data.estimateScales?.get(teamId) ?? 'fibonacci';
+
+/** Every team the screen shows has turned estimates off: no column, no ordering and no property of it is offered. */
+export const estimatesOff = (data: Pick<TeamData, 'estimateScales'>): boolean =>
+  data.estimateScales !== undefined &&
+  data.estimateScales.size > 0 &&
+  [...data.estimateScales.values()].every((scale) => scale === 'off');
 
 export function useTeamData(workspaceId: string, teamId: string): TeamData {
   const statesCollection = useSnapshot({ kind: 'workflowStates', workspaceId, teamId });
   const labelsCollection = useSnapshot({ kind: 'labels', workspaceId, teamId });
   const workspaceLabelsCollection = useSnapshot({ kind: 'workspaceLabels', workspaceId });
   const membersCollection = useShape({ kind: 'members', workspaceId });
+  const teamsCollection = useShape({ kind: 'teams', workspaceId });
 
   const states = useLiveQuery({ query: (q) => q.from({ row: statesCollection }) });
   const labels = useLiveQuery({ query: (q) => q.from({ row: labelsCollection }) });
@@ -89,12 +124,22 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
     query: (q) => q.from({ row: workspaceLabelsCollection }),
   });
   const members = useLiveQuery({ query: (q) => q.from({ row: membersCollection }) });
+  const teams = useLiveQuery({ query: (q) => q.from({ row: teamsCollection }) });
+  const team = teams.data.find((row) => row.id === teamId);
+  // The cycles are read only for a team that has them on: a team without cycles asks the server for nothing.
+  const [cyclesCollection] = useSnapshots(
+    team?.cycles_enabled ? [{ kind: 'cycles' as const, workspaceId, teamId }] : [],
+  );
+  const cycles = useLiveQuery({
+    query: (q) => (cyclesCollection ? q.from({ row: cyclesCollection }) : undefined),
+  });
 
   const ready = states.isReady && labels.isReady && workspaceLabels.isReady && members.isReady;
   const { data: stateRows } = states;
   const { data: labelRows } = labels;
   const { data: workspaceLabelRows } = workspaceLabels;
   const { data: memberRows } = members;
+  const { data: cycleRows } = cycles;
 
   return useMemo(
     () =>
@@ -105,8 +150,21 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
         members: memberRows,
         ready,
         statesReady: states.isReady,
+        // Cycles are offered only to a team that has them on.
+        cycles: team?.cycles_enabled && cyclesCollection ? (cycleRows ?? []) : undefined,
+        teams: team ? [team] : undefined,
       }),
-    [stateRows, labelRows, workspaceLabelRows, memberRows, ready, states.isReady],
+    [
+      stateRows,
+      labelRows,
+      workspaceLabelRows,
+      memberRows,
+      ready,
+      states.isReady,
+      team,
+      cycleRows,
+      cyclesCollection,
+    ],
   );
 }
 

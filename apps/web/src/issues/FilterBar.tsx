@@ -11,11 +11,12 @@ import { useT } from '../design/locale.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import type { TeamData } from './data.ts';
 import { PriorityIcon, StateDot } from './icons.tsx';
+import { compareCycles, cycleName, cyclePhase } from './model/cycles.ts';
 import { type PickerOption, PropertyPicker } from './pickers/PropertyPicker.tsx';
 import { StaleChip } from './StaleChip.tsx';
 
 /** The fields "+ Filter" offers. (`stateType` is only ever set by a link.) */
-const FIELDS = ['state', 'assignee', 'creator', 'priority', 'label', 'due'] as const;
+const FIELDS = ['state', 'assignee', 'creator', 'priority', 'label', 'due', 'cycle'] as const;
 type Field = (typeof FIELDS)[number];
 const CHIP_FIELDS = [
   'state',
@@ -25,6 +26,9 @@ const CHIP_FIELDS = [
   'priority',
   'label',
   'due',
+  'cycle',
+  'project',
+  'milestone',
 ] as const;
 type ChipField = (typeof CHIP_FIELDS)[number];
 type Value = string | number;
@@ -110,6 +114,22 @@ export function FilterBar({
       }
       case 'due':
         return { text: t(`filter.due.${value}`), stale: null };
+      case 'cycle': {
+        if (value === NONE) return { text: t('picker.cycle.none'), stale: null };
+        const cycle = data.cyclesById?.get(String(value));
+        return { text: cycle ? cycleName(cycle, t) : t('filter.loading'), stale: null };
+      }
+      // Projects and milestones have no names here yet: a link or a saved view may carry them, so the chip says so.
+      case 'project':
+        return {
+          text: t(value === NONE ? 'filter.project.none' : 'filter.project.some'),
+          stale: null,
+        };
+      case 'milestone':
+        return {
+          text: t(value === NONE ? 'filter.milestone.none' : 'filter.milestone.some'),
+          stale: null,
+        };
     }
   };
 
@@ -121,6 +141,8 @@ export function FilterBar({
     })),
   );
   const active = chips.length > 0 || Boolean(filter.text);
+  // A team without cycles has no cycle filter.
+  const fields = FIELDS.filter((field) => field !== 'cycle' || data.cycles !== undefined);
 
   const optionsFor = (field: Field): PickerOption[] => {
     const chosen = new Set(((filter[field] ?? []) as Value[]).map(String));
@@ -173,6 +195,15 @@ export function FilterBar({
           id: due,
           label: t(`filter.due.${due}`),
         }));
+      case 'cycle':
+        return [
+          { id: NONE, label: t('picker.cycle.none') },
+          ...[...(data.cycles ?? [])].sort(compareCycles).map((cycle) => ({
+            id: cycle.id,
+            label: cycleName(cycle, t),
+            hint: t(`cycle.phase.${cyclePhase(cycle)}`),
+          })),
+        ];
     }
   };
 
@@ -207,7 +238,7 @@ export function FilterBar({
       >
         {menu === 'fields' || menu === null ? (
           <ul className="filter-bar__fields">
-            {FIELDS.map((field) => (
+            {fields.map((field) => (
               <li key={field}>
                 <button type="button" className="filter-bar__field" onClick={() => setMenu(field)}>
                   {t(`filter.field.${field}`)}

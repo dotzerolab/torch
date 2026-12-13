@@ -58,6 +58,8 @@ export function createIssueRoutes(deps: IssueRouteDeps): Hono {
     const limit = c.req.query('limit');
     const result = await listIssues(deps.orm, actor, {
       teamId: c.req.query('teamId'),
+      cycleId: c.req.query('cycleId'),
+      projectId: c.req.query('projectId'),
       updatedAfter: c.req.query('updatedAfter'),
       externalRef: c.req.query('externalRef'),
       includeArchived: c.req.query('includeArchived') === 'true',
