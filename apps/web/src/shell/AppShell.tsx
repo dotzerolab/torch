@@ -63,6 +63,7 @@ function ShellFrame({
 
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
+  const onInbox = route.name === 'inbox' || route.name === 'handoff';
   // The planning screens of the whole workspace: no team is on screen, and the header names the screen.
   const planningSection = PLANNING_SECTIONS[route.name];
   const requestedKey = routeTeamKey(route);
@@ -102,7 +103,9 @@ function ShellFrame({
       workspace={workspace}
       onSelectWorkspace={onSelectWorkspace}
       teams={teams}
-      activeTeamKey={onSettings || onMyIssues || planningSection ? null : (team?.key ?? null)}
+      activeTeamKey={
+        onSettings || onMyIssues || onInbox || planningSection ? null : (team?.key ?? null)
+      }
       onNavigate={onNavigate}
     />
   );
@@ -124,9 +127,11 @@ function ShellFrame({
                 ? t('shell.settings')
                 : onMyIssues
                   ? t('shell.myIssues')
-                  : planningSection
-                    ? t(planningSection)
-                    : undefined
+                  : onInbox
+                    ? t('shell.inbox')
+                    : planningSection
+                      ? t(planningSection)
+                      : undefined
             }
             showSidebarButton={phone || collapsed}
             onOpenSidebar={toggleSidebar}

@@ -7,7 +7,9 @@ import { Dialog } from '../design/components/Dialog.tsx';
 import { EmptyState } from '../design/components/EmptyState.tsx';
 import { useLocale, useT, useTn } from '../design/locale.tsx';
 import { mutationErrorMessage } from '../errors.ts';
-import { navigate } from '../navigation.ts';
+import { HandoffDetail } from '../handoffs/HandoffDetail.tsx';
+import { navigate, useLocation } from '../navigation.ts';
+import { parseRoute } from '../routes.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import { archiveNotifications, markRead } from './api.ts';
 import { InboxRow } from './InboxRow.tsx';
@@ -37,6 +39,10 @@ export function InboxScreen() {
   const locale = useLocale();
   const { workspace } = useShell();
   const online = useOnline();
+  const route = parseRoute(useLocation().pathname);
+  // One handoff of the Inbox is open: it takes the place of the list, which stays mounted underneath so its data, its
+  // filter and its selection are what the person finds again on the way back.
+  const openId = route.name === 'handoff' ? route.id : null;
   const [filter, setFilter] = useState<Filter>('all');
   const [showClosed, setShowClosed] = useState(false);
   const { items, loading, error, refresh } = useInbox(workspace.id, {
@@ -86,6 +92,12 @@ export function InboxScreen() {
 
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const focusWanted = useRef(false);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    // Back from a handoff: the row that was opened takes focus again.
+    if (wasOpen.current && openId === null) focusWanted.current = true;
+    wasOpen.current = openId !== null;
+  }, [openId]);
   useEffect(() => {
     if (focusWanted.current && selected) {
       focusWanted.current = false;
@@ -186,10 +198,15 @@ export function InboxScreen() {
       read: () => void read(selected),
       readAll: () => online && setConfirmingAll(true),
     },
-    !confirmingAll,
+    !confirmingAll && openId === null,
   );
 
   const hasAny = items.length > 0;
+  if (openId !== null) {
+    return (
+      <HandoffDetail workspaceId={workspace.id} memberId={workspace.memberId} handoffId={openId} />
+    );
+  }
   return (
     <section className="inbox" aria-label={t('inbox.title')}>
       <header className="inbox__bar">

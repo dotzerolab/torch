@@ -7,6 +7,8 @@ export type Route =
   | { name: 'teamView'; key: string; viewId: string }
   | { name: 'issue'; identifier: string }
   | { name: 'myIssues' }
+  | { name: 'inbox' }
+  | { name: 'handoff'; id: string }
   | { name: 'settings' }
   | { name: 'cycles'; key: string }
   | { name: 'cycle'; key: string; number: number }
@@ -42,6 +44,13 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 0) return { name: 'home' };
   if (first === 'settings') return { name: 'settings' };
   if (first === 'my-issues' && parts.length === 1) return { name: 'myIssues' };
+  if (first === 'inbox') {
+    // One handoff of the Inbox; anything else under `/inbox` is the Inbox itself.
+    if (parts.length === 3 && second === 'handoffs' && third !== undefined && GUID.test(third)) {
+      return { name: 'handoff', id: third.toLowerCase() };
+    }
+    return { name: 'inbox' };
+  }
   if (first === 'roadmap' && parts.length === 1) return { name: 'roadmap' };
   if (first === 'projects' || first === 'initiatives') {
     const list = first === 'projects' ? 'projects' : 'initiatives';

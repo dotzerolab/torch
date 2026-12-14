@@ -136,3 +136,32 @@ describe('splitIdentifier', () => {
     }
   });
 });
+
+describe('parseRoute for the Inbox', () => {
+  it('knows the Inbox and one handoff of it', () => {
+    expect(parseRoute('/inbox')).toEqual({ name: 'inbox' });
+    expect(parseRoute('/inbox/')).toEqual({ name: 'inbox' });
+    expect(parseRoute(`/inbox/handoffs/${GUID}`)).toEqual({ name: 'handoff', id: GUID });
+    expect(parseRoute(`/inbox/handoffs/${GUID.toUpperCase()}`)).toEqual({
+      name: 'handoff',
+      id: GUID,
+    });
+  });
+
+  it('falls to the Inbox for a bad handoff id or an address under it it does not know', () => {
+    for (const path of [
+      '/inbox/handoffs/not-a-guid',
+      '/inbox/handoffs',
+      `/inbox/handoffs/${GUID}/extra`,
+      '/inbox/other',
+      `/inbox/${GUID}`,
+    ]) {
+      expect(parseRoute(path), path).toEqual({ name: 'inbox' });
+    }
+  });
+
+  it('names no team for either screen', () => {
+    expect(routeTeamKey(parseRoute('/inbox'))).toBeNull();
+    expect(routeTeamKey(parseRoute(`/inbox/handoffs/${GUID}`))).toBeNull();
+  });
+});
