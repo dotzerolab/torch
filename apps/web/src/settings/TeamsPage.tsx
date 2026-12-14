@@ -1,8 +1,9 @@
 import { teamCreateInput } from '@torch/shared/mutations/admin';
 import { canListPrivateTeams, canManageTeams } from '@torch/shared/permissions';
-import { Lock, Plus, Users } from 'lucide-react';
+import { Lock, Plus, Settings, Users } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
+import { useActiveCycleEnd } from '../cycles/useCycles.ts';
 import { Badge } from '../design/components/Badge.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
@@ -17,6 +18,7 @@ import { membersCollection, teamsCollection } from '../sync/shapes.ts';
 import { actorOf } from './access.ts';
 import { adminApi, type DirectoryTeam } from './admin-api.ts';
 import { TeamMembersDialog } from './TeamMembersDialog.tsx';
+import { TeamSettingsDialog } from './TeamSettingsDialog.tsx';
 import { useRest } from './useRest.ts';
 
 function NewTeamDialog({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
@@ -117,6 +119,27 @@ function NewTeamDialog({ workspaceId, onClose }: { workspaceId: string; onClose:
   );
 }
 
+/** The settings dialog of one team, given the end of the team's active cycle so its preview chains after it. */
+function ConfiguredTeamDialog({
+  workspace,
+  team,
+  onClose,
+}: {
+  workspace: SessionWorkspace;
+  team: SyncedTeam;
+  onClose: () => void;
+}) {
+  const activeCycleEndsAt = useActiveCycleEnd(workspace.id, team);
+  return (
+    <TeamSettingsDialog
+      workspace={workspace}
+      team={team}
+      activeCycleEndsAt={activeCycleEndsAt}
+      onClose={onClose}
+    />
+  );
+}
+
 function PrivateTeamDirectory({
   workspace,
   teams,
@@ -194,11 +217,13 @@ function TeamRow({
   team,
   canManage,
   onEditMembers,
+  onEditSettings,
 }: {
   workspaceId: string;
   team: SyncedTeam;
   canManage: boolean;
   onEditMembers: () => void;
+  onEditSettings: () => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -247,6 +272,15 @@ function TeamRow({
               {t('settings.teams.private')}
             </span>
           </label>
+          <Button
+            size="sm"
+            onClick={onEditSettings}
+            aria-label={t('settings.teams.settings.openOf', { name: team.name })}
+            data-testid={`team-settings-open-${team.key}`}
+          >
+            <Settings size={14} aria-hidden="true" />
+            {t('settings.teams.settings.open')}
+          </Button>
           <Button size="sm" onClick={onEditMembers} data-testid={`team-members-open-${team.key}`}>
             <Users size={14} aria-hidden="true" />
             {t('settings.teams.members')}
@@ -265,7 +299,9 @@ export function TeamsPage({ workspace }: { workspace: SessionWorkspace }) {
   const { teams, ready } = useTeams(workspace.id);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   const editedTeam = teams.find((team) => team.id === editing) ?? null;
+  const configuredTeam = teams.find((team) => team.id === configuring) ?? null;
   // Start the members shape while the list is on screen, so the member picker has its people when the dialog opens.
   useEffect(() => {
     if (canManage) void membersCollection(workspace.id).preload();
@@ -298,6 +334,7 @@ export function TeamsPage({ workspace }: { workspace: SessionWorkspace }) {
               team={team}
               canManage={canManage}
               onEditMembers={() => setEditing(team.id)}
+              onEditSettings={() => setConfiguring(team.id)}
             />
           ))}
         </ul>
@@ -309,6 +346,13 @@ export function TeamsPage({ workspace }: { workspace: SessionWorkspace }) {
 
       {creating ? (
         <NewTeamDialog workspaceId={workspace.id} onClose={() => setCreating(false)} />
+      ) : null}
+      {configuredTeam ? (
+        <ConfiguredTeamDialog
+          workspace={workspace}
+          team={configuredTeam}
+          onClose={() => setConfiguring(null)}
+        />
       ) : null}
       {editedTeam ? (
         <TeamMembersDialog

@@ -7,6 +7,9 @@ import { LocaleProvider } from './design/locale.tsx';
 // The issue screens read the shell and the network; here they only need to be told apart.
 vi.mock('./issues/IssuesScreen.tsx', () => ({ IssuesScreen: () => <p>issues screen</p> }));
 vi.mock('./settings/SettingsScreen.tsx', () => ({ SettingsScreen: () => <p>settings screen</p> }));
+// The cycles screens read the shell and the sync shapes: here they only need to be told apart.
+vi.mock('./cycles/CyclesScreen.tsx', () => ({ CyclesScreen: () => <p>cycles screen</p> }));
+vi.mock('./cycles/CycleScreen.tsx', () => ({ CycleScreen: () => <p>cycle screen</p> }));
 // The triage queue reads the shell and the sync shapes: here it only needs to be told apart.
 vi.mock('./triage/TriageScreen.tsx', () => ({ TriageScreen: () => <p>triage screen</p> }));
 
@@ -25,8 +28,6 @@ afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('RouteScreen', () => {
   it.each([
-    ['/teams/ENG/cycles', 'Cycles'],
-    ['/teams/ENG/cycles/3', 'Cycles'],
     ['/projects', 'Projects'],
     [`/projects/${GUID}`, 'Projects'],
     ['/roadmap', 'Roadmap'],
@@ -44,6 +45,16 @@ describe('RouteScreen', () => {
 
     expect(await screen.findByText('Roadmap')).toBeInTheDocument();
     expect(await screen.findByText('In arrivo.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/teams/ENG/cycles', 'cycles screen'],
+    ['/teams/ENG/cycles/3', 'cycle screen'],
+  ])('%s opens its own screen, not the issue list', async (path, text) => {
+    at(path);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
   });
 
   it('/teams/ENG/triage opens the triage queue, not the issue list', async () => {

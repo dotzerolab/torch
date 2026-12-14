@@ -1,0 +1,181 @@
+.cycles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 760px;
+  padding: var(--space-4);
+}
+.cycles__title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.cycles__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.cycles__heading {
+  margin: 0;
+  color: var(--fg-muted);
+  font: var(--crumb-font);
+}
+.cycles__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cycle-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.cycle-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.cycle-card__name {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cycle-card__name:hover {
+  text-decoration: underline;
+}
+.cycle-card__number {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.cycle-card__dates,
+.cycle-card__percent {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.cycle-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.cycle-progress__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* one cycle: header, charts, issues */
+.cycle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.cycle-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.cycle-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.cycle-head__title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.cycle-head__unit {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+.cycle-head__dates,
+.cycle-head__summary p {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.cycle__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+.cycle-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.cycle-chart__title {
+  font-weight: 600;
+}
+.cycle-chart__svg {
+  width: 100%;
+  height: auto;
+}
+.cycle-chart__tick {
+  fill: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cycle-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.cycle-chart__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cycle-chart__summary {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.cycle-chart__table {
+  overflow-x: auto;
+}
+.cycle-chart__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-chart__table th,
+.cycle-chart__table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}

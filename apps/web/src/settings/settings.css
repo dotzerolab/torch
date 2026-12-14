@@ -251,6 +251,64 @@
   font: var(--id-font);
 }
 
+/* team settings dialog: groups, the zone list and the window preview */
+.form__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.form__group:last-of-type {
+  border-bottom: 0;
+}
+.form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.tz-field {
+  position: relative;
+}
+.tz-field__list {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  max-height: 14rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+}
+.tz-field__option,
+.tz-field__none {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+}
+.tz-field__none {
+  color: var(--fg-muted);
+}
+.tz-field__option {
+  cursor: pointer;
+}
+.tz-field__option[data-active="true"],
+.tz-field__option:hover {
+  background: var(--bg-hover);
+}
+.tz-field__option[aria-selected="true"] {
+  font-weight: 600;
+}
+.preview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
 /* a switch: a native checkbox with the switch role, drawn as a track */
 .switch {
   position: relative;
