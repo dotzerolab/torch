@@ -28,6 +28,7 @@ export const ISSUE_ERROR_CODES = [
   // The triage queue.
   'not_in_triage',
   'no_target_state',
+  'triage_locked',
   // Comments, attachments and documents.
   'comment_deleted',
   'document_archived',
@@ -106,6 +107,8 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   team_in_use: 'This team still has issues or documents in the project. Move or remove them first.',
   not_in_triage: 'This issue is not in the triage queue.',
   no_target_state: 'The team has no state to move this issue to.',
+  triage_locked:
+    'A guest cannot move an issue out of triage. A member of the team decides where it goes.',
   comment_deleted: 'This comment was deleted.',
   document_archived: 'An archived document cannot be changed. Unarchive it first.',
   file_too_large: 'The file is larger than the size limit.',

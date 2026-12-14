@@ -192,6 +192,7 @@ do not know. Answers are never cached (`Cache-Control: no-store`).
 | 400    | `invalid_assignee`                            | The assignee must be an active member who can see the issue.               |
 | 401    | `unauthenticated`                             | Not signed in.                                                             |
 | 403    | `forbidden`                                   | Allowed to see it, not to change it: a guest writing to an issue they did not create. |
+| 403    | `triage_locked`                               | A guest moving an issue out of a triage state on a team with triage on, see [triage](triage.md). |
 | 404    | `not_found`                                   | Missing, in another workspace, or invisible to the caller: all look alike. |
 | 409    | `issue_archived`                              | The issue is archived: unarchive it first.                                 |
 | 409    | `cycle_closed`                                | The cycle is completed: an issue cannot move into it.                      |
