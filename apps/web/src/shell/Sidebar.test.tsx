@@ -10,6 +10,13 @@ import { Sidebar } from './Sidebar.tsx';
 
 const triage = vi.hoisted(() => ({ counts: [] as { teamId: string; count: number }[] }));
 vi.mock('../triage/useTriageCounts.ts', () => ({ useTriageCounts: () => triage }));
+const inbox = vi.hoisted(() => ({ unread: 0, asked: [] as string[][] }));
+vi.mock('../inbox/useUnreadCount.ts', () => ({
+  useUnreadCount: (workspaceId: string, memberId: string) => {
+    inbox.asked.push([workspaceId, memberId]);
+    return inbox.unread;
+  },
+}));
 // The saved views of the active team read the network; the sidebar tests do not need them.
 vi.mock('../issues/SavedViews.tsx', () => ({ SavedViews: () => null }));
 
@@ -61,6 +68,8 @@ function renderSidebar(role: SessionWorkspace['role'], teams: SyncedTeam[], acti
 
 beforeEach(() => {
   triage.counts = [];
+  inbox.unread = 0;
+  inbox.asked = [];
   window.history.replaceState({}, '', '/teams/ENG');
 });
 afterEach(() => window.history.replaceState({}, '', '/'));
@@ -94,14 +103,48 @@ describe('Sidebar planning entries', () => {
     expect(screen.getByRole('link', { name: /Engineering/ })).not.toHaveAttribute('aria-current');
   });
 
-  it('keeps the Inbox placeholder as it was: shown, disabled, not a link', () => {
+  it('links the Inbox, with no badge when nothing is unread', () => {
     renderSidebar('owner', [team('ENG')]);
 
-    expect(screen.getByText('Inbox').closest('[aria-disabled]')).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    expect(screen.queryByRole('link', { name: 'Inbox' })).not.toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Inbox' });
+    expect(link).toHaveAttribute('href', '/inbox');
+    expect(link).not.toHaveAttribute('aria-current');
+    expect(link.querySelector('.sidebar__count')).toBeNull();
+    expect(inbox.asked[0]).toEqual(['w1', 'm1']);
+  });
+
+  it('shows the unread count on the Inbox, and caps a long one', () => {
+    inbox.unread = 3;
+    const { unmount } = renderSidebar('member', [team('ENG')]);
+    expect(
+      screen.getByRole('link', { name: /Inbox/ }).querySelector('.sidebar__count'),
+    ).toHaveTextContent('3');
+    expect(screen.getByText('3 unread')).toBeInTheDocument();
+    unmount();
+
+    inbox.unread = 250;
+    renderSidebar('member', [team('ENG')]);
+    expect(
+      screen.getByRole('link', { name: /Inbox/ }).querySelector('.sidebar__count'),
+    ).toHaveTextContent('99+');
+  });
+
+  it('marks the Inbox as the current page on its screens, and no team', () => {
+    window.history.replaceState({}, '', '/inbox');
+    const { unmount } = renderSidebar('member', [team('ENG')], '');
+    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+    unmount();
+
+    window.history.replaceState({}, '', '/inbox/handoffs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    renderSidebar('member', [team('ENG')], '');
+    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('opens the Inbox on a plain click', async () => {
+    renderSidebar('owner', [team('ENG')]);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Inbox' }));
+    expect(window.location.pathname).toBe('/inbox');
   });
 
   it('navigates on a plain click', async () => {

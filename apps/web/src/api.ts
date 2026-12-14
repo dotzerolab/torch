@@ -5,12 +5,15 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** How long the server says to wait before asking again (a 429 with `Retry-After`, or `details.retryAfterSeconds`). */
+  retryAfterSeconds?: number;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, retryAfterSeconds?: number) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -42,11 +45,21 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const failure = (typeof body === 'object' && body !== null ? body : {}) as {
       error?: unknown;
       message?: unknown;
+      details?: { retryAfterSeconds?: unknown };
     };
+    const header = Number(res.headers.get('retry-after'));
+    const detail = failure.details?.retryAfterSeconds;
+    const wait =
+      typeof detail === 'number' && Number.isFinite(detail) && detail >= 0
+        ? detail
+        : Number.isFinite(header) && res.headers.get('retry-after') !== null && header >= 0
+          ? header
+          : undefined;
     throw new ApiError(
       res.status,
       typeof failure.error === 'string' ? failure.error : 'unknown',
       typeof failure.message === 'string' ? failure.message : res.statusText,
+      wait,
     );
   }
   return body as T;

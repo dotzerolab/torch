@@ -29,6 +29,9 @@ const CycleScreen = lazy(() =>
 const TriageScreen = lazy(() =>
   import('./triage/TriageScreen.tsx').then((m) => ({ default: m.TriageScreen })),
 );
+const InboxScreen = lazy(() =>
+  import('./inbox/InboxScreen.tsx').then((m) => ({ default: m.InboxScreen })),
+);
 const ProjectsScreen = lazy(() =>
   import('./projects/ProjectsScreen.tsx').then((m) => ({ default: m.ProjectsScreen })),
 );
@@ -49,6 +52,8 @@ const PLANNING_SCREENS: Partial<Record<Route['name'], LazyExoticComponent<() => 
   cycles: CyclesScreen,
   cycle: CycleScreen,
   triage: TriageScreen,
+  inbox: InboxScreen,
+  handoff: InboxScreen,
   projects: ProjectsScreen,
   project: ProjectScreen,
   roadmap: RoadmapScreen,

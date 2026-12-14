@@ -13,6 +13,8 @@ vi.mock('./useDeviceSession.ts', () => ({ useDeviceSession: () => true }));
 vi.mock('./useSignOutElsewhere.ts', () => ({ useSignOutElsewhere: () => {} }));
 vi.mock('./useMembershipWatcher.ts', () => ({ useMembershipWatcher: () => {} }));
 vi.mock('./useOutboxEvents.ts', () => ({ useOutboxEvents: () => {} }));
+// The Inbox badge reads the network; the shell tests do not need it.
+vi.mock('../inbox/useUnreadCount.ts', () => ({ useUnreadCount: () => 0 }));
 vi.mock('./useTeams.ts', () => ({
   useTeams: () => ({
     ready: true,
@@ -116,16 +118,22 @@ describe('AppShell on a desktop', () => {
     expect(main).toHaveTextContent('Page content');
   });
 
-  it('lists My issues and the synced teams as links, and the Inbox placeholder as disabled', () => {
+  it('lists My issues, the Inbox and the synced teams as links', () => {
     renderShell();
     const eng = screen.getByRole('link', { name: /Engineering/ });
     expect(eng).toHaveAttribute('href', '/teams/ENG');
     expect(screen.getByRole('link', { name: /Operations/ })).toHaveAttribute('href', '/teams/OPS');
     expect(screen.getByTestId('nav-my-issues')).toHaveAttribute('href', '/my-issues');
-    expect(screen.getByText('Inbox').closest('[aria-disabled]')).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    expect(screen.getByTestId('nav-inbox')).toHaveAttribute('href', '/inbox');
+  });
+
+  it('the Inbox is the current page, with no team marked, and g i goes to it', async () => {
+    renderShell();
+    await userEvent.keyboard('gi');
+    expect(window.location.pathname).toBe('/inbox');
+    expect(screen.getByTestId('nav-inbox')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /Engineering/ })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Inbox');
   });
 
   it('My issues navigates and is the current page, with no team marked', async () => {

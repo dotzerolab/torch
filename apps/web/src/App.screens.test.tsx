@@ -22,6 +22,9 @@ vi.mock('./initiatives/InitiativeScreen.tsx', () => ({
   InitiativeScreen: () => <p>initiative screen</p>,
 }));
 
+// The Inbox reads the shell and the network: here it only needs to be told apart.
+vi.mock('./inbox/InboxScreen.tsx', () => ({ InboxScreen: () => <p>inbox screen</p> }));
+
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function at(path: string, locale: 'en' | 'it' = 'en') {
@@ -68,6 +71,15 @@ describe('RouteScreen', () => {
 
     expect(await screen.findByText('triage screen')).toBeInTheDocument();
     expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+  });
+
+  it('/inbox and a handoff inside it open the Inbox, not the issue list', async () => {
+    at('/inbox');
+    expect(await screen.findByText('inbox screen')).toBeInTheDocument();
+    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+    cleanup();
+    at(`/inbox/handoffs/${GUID}`);
+    expect(await screen.findByText('inbox screen')).toBeInTheDocument();
   });
 
   it('/projects opens the projects list', async () => {

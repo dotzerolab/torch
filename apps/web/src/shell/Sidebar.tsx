@@ -16,6 +16,7 @@ import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
 import { useT, useTn } from '../design/locale.tsx';
 import type { ResolvedTheme } from '../design/theme.ts';
+import { useUnreadCount } from '../inbox/useUnreadCount.ts';
 import { SavedViews } from '../issues/SavedViews.tsx';
 import { navigate, usePathname } from '../navigation.ts';
 import { parseRoute } from '../routes.ts';
@@ -23,18 +24,6 @@ import type { SyncedTeam } from '../sync/collections.ts';
 import { signOutWorkspaces } from '../sync/sign-out.ts';
 import { useTriageCounts } from '../triage/useTriageCounts.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
-
-/** An entry whose screen does not exist yet: shown, announced as disabled, not focusable. */
-function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <li>
-      <span className="sidebar__item sidebar__item--disabled" aria-disabled="true">
-        {icon}
-        {children}
-      </span>
-    </li>
-  );
-}
 
 function isPlainClick(event: MouseEvent) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -104,6 +93,8 @@ export function Sidebar({
   const route = parseRoute(pathname);
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
+  const onInbox = route.name === 'inbox' || route.name === 'handoff';
+  const unread = useUnreadCount(workspace.id, workspace.memberId);
   const { counts: triageCounts } = useTriageCounts();
   const guest = workspace.role === 'guest';
   // Set while the person is asked whether to sign out with changes that never reached the server.
@@ -146,7 +137,25 @@ export function Sidebar({
             {t('shell.myIssues')}
           </a>
         </li>
-        <Placeholder icon={<Inbox size={16} aria-hidden="true" />}>{t('shell.inbox')}</Placeholder>
+        <li>
+          <NavLink
+            href="/inbox"
+            icon={<Inbox size={16} aria-hidden="true" />}
+            current={onInbox}
+            testId="nav-inbox"
+            onNavigate={onNavigate}
+          >
+            {t('shell.inbox')}
+            {unread > 0 ? (
+              <>
+                <span className="sidebar__count" aria-hidden="true">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+                <span className="visually-hidden">{tn('inbox.unread', unread)}</span>
+              </>
+            ) : null}
+          </NavLink>
+        </li>
       </ul>
       <p className="sidebar__group" id="sidebar-teams">
         {t('shell.teams')}
