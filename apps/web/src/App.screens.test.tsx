@@ -13,6 +13,9 @@ vi.mock('./cycles/CycleScreen.tsx', () => ({ CycleScreen: () => <p>cycle screen<
 // The triage queue reads the shell and the sync shapes: here it only needs to be told apart.
 vi.mock('./triage/TriageScreen.tsx', () => ({ TriageScreen: () => <p>triage screen</p> }));
 
+// The project screens read the shell and the store of projects: here they only need to be told apart.
+vi.mock('./projects/ProjectsScreen.tsx', () => ({ ProjectsScreen: () => <p>projects screen</p> }));
+
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function at(path: string, locale: 'en' | 'it' = 'en') {
@@ -28,8 +31,6 @@ afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('RouteScreen', () => {
   it.each([
-    ['/projects', 'Projects'],
-    [`/projects/${GUID}`, 'Projects'],
     ['/roadmap', 'Roadmap'],
     ['/initiatives', 'Initiatives'],
     [`/initiatives/${GUID}`, 'Initiatives'],
@@ -61,6 +62,13 @@ describe('RouteScreen', () => {
     at('/teams/ENG/triage');
 
     expect(await screen.findByText('triage screen')).toBeInTheDocument();
+    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+  });
+
+  it('/projects opens the projects list', async () => {
+    at('/projects');
+
+    expect(await screen.findByText('projects screen')).toBeInTheDocument();
     expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
   });
 
