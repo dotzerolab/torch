@@ -10,6 +10,7 @@ const MUTATION_CODES: ReadonlySet<string> = new Set<MutationErrorCode | string>(
   'forbidden',
   'invalid_input',
   'invalid_state',
+  'triage_locked',
   'invalid_assignee',
   'parent_cycle',
   'relation_exists',

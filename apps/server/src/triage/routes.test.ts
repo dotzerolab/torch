@@ -135,6 +135,21 @@ describe.skipIf(!databaseUrl)('triage routes', () => {
     expect([unknown.status, malformed.status]).toEqual([404, 404]);
   });
 
+  it('PATCH of a guest that moves their own issue out of triage is 403 triage_locked, with the error body and no change', async () => {
+    const s = await setup();
+
+    const res = await s.app.request(
+      'PATCH',
+      `/api/w/${s.f.workspaceId}/issues/${s.issueId}`,
+      { stateId: s.t.stateId('backlog') },
+      { cookie: s.guest },
+    );
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'triage_locked' });
+    expect(await s.stateOf()).toBe(s.t.stateId('triage'));
+  });
+
   it('GET counts answers { counts }; a guest gets an empty list with 200; no session is 401', async () => {
     const s = await setup();
 

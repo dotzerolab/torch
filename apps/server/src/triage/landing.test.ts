@@ -125,18 +125,59 @@ describe.skipIf(!databaseUrl)('the landing state of a new issue', () => {
     );
   });
 
-  it('an explicit stateId is honoured', async () => {
+  it('an explicit stateId is honoured for a service account, and for a member, admin or owner; a guest’s is ignored', async () => {
     const db = getDb();
     const f = await createWorkspaceFixture(db.orm);
     const t = await freshTeam(db, f, 'EXP', { triage: true });
 
-    const guest = await person(db, f, 'guest');
-    expect(await stateOfNewIssue(guest, t.team.id, t.stateId('unstarted'))).toBe(
-      t.stateId('unstarted'),
-    );
     expect(
       await stateOfNewIssue(await integrator(db, f, t.team.id), t.team.id, t.stateId('backlog')),
     ).toBe(t.stateId('backlog'));
+    for (const who of ['member', 'admin', 'owner'] as const) {
+      expect(
+        await stateOfNewIssue(await person(db, f, who), t.team.id, t.stateId('unstarted')),
+      ).toBe(t.stateId('unstarted'));
+    }
+  });
+
+  it('triage on: a guest who asks for a stateId still lands in Triage, with no error, whatever the id is', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const t = await freshTeam(db, f, 'GLK', { triage: true });
+    const other = await freshTeam(db, f, 'GLO', { triage: true });
+    const guest = await person(db, f, 'guest');
+
+    for (const asked of [
+      t.stateId('unstarted'),
+      t.stateId('backlog'),
+      t.stateId('completed'),
+      t.stateId('triage'),
+      // A state of another team, and an id that is nothing at all: ignored, not refused.
+      other.stateId('unstarted'),
+      '00000000-0000-4000-8000-000000000000',
+    ]) {
+      expect(await stateOfNewIssue(guest, t.team.id, asked)).toBe(t.stateId('triage'));
+    }
+  });
+
+  it('triage on but no usable triage state: a guest’s requested stateId is ignored too, the issue lands in Backlog', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const none = await freshTeam(db, f, 'GLN', { triage: true, withoutTriageState: true });
+
+    expect(
+      await stateOfNewIssue(await person(db, f, 'guest'), none.team.id, none.stateId('unstarted')),
+    ).toBe(none.stateId('backlog'));
+  });
+
+  it('triage off: a guest’s stateId is honoured as before', async () => {
+    const db = getDb();
+    const f = await createWorkspaceFixture(db.orm);
+    const t = await freshTeam(db, f, 'GLF', { triage: false });
+
+    expect(
+      await stateOfNewIssue(await person(db, f, 'guest'), t.team.id, t.stateId('unstarted')),
+    ).toBe(t.stateId('unstarted'));
   });
 
   it('no triage state, or an archived one: falls back to backlog without throwing', async () => {

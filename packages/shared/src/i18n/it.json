@@ -86,6 +86,7 @@
   "mutation.error.not_found": "Questa issue non è più disponibile.",
   "mutation.error.forbidden": "Non hai il permesso di fare questa modifica.",
   "mutation.error.forbidden_issue": "Puoi modificare solo le issue che hai creato.",
+  "mutation.error.triage_locked": "Un ospite non può spostare un'issue fuori dal triage. Decide un membro del team.",
   "mutation.error.invalid_input": "La modifica non è valida.",
   "mutation.error.invalid_state": "Lo stato non appartiene al team dell'issue.",
   "mutation.error.invalid_assignee": "L'assegnatario deve essere un membro attivo che può vedere l'issue.",

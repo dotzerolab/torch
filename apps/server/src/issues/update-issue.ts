@@ -19,6 +19,7 @@ import { requestHashOf } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
+import { guestLockedInTriage } from '../triage/landing.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { IssueApiError } from './errors.ts';
 import { type IdempotencyOptions, idempotentChange } from './idempotency.ts';
@@ -155,6 +156,14 @@ export async function updateIssue(
       // Only a real move reads the target state, under a shared lock (see archiveWorkflowState): a state that is
       // being archived is not a target, and an update that keeps the state takes no state lock at all.
       if (changes.stateId !== undefined && changes.stateId !== before.stateId) {
+        // A guest of a team with triage on stays in the queue until a member takes the issue out of it.
+        if (
+          actor.role === 'guest' &&
+          (await typeOfState(tx, before.stateId)) === 'triage' &&
+          (await guestLockedInTriage(tx, actor, before.teamId))
+        ) {
+          return refuse('triage_locked', 403);
+        }
         stateType = await stateTypeOf(tx, before.teamId, changes.stateId);
         if (!stateType) return refuse('invalid_state', 400);
       }
@@ -231,6 +240,15 @@ export async function updateIssue(
       return { ok: true as const, txid: await currentTxid(tx) };
     },
   );
+}
+
+/** The type of a state, open or not: where an issue is now decides what a guest may do with it. */
+async function typeOfState(tx: Tx, stateId: string) {
+  const [state] = await tx
+    .select({ type: workflowState.type })
+    .from(workflowState)
+    .where(eq(workflowState.id, stateId));
+  return state?.type;
 }
 
 async function stateTypeOf(tx: Tx, teamId: string, stateId: string) {
