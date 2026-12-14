@@ -21,6 +21,8 @@ vi.mock('./initiatives/InitiativesScreen.tsx', () => ({
 vi.mock('./initiatives/InitiativeScreen.tsx', () => ({
   InitiativeScreen: () => <p>initiative screen</p>,
 }));
+// The roadmap reads the shell and the store of projects: here it only needs to be told apart.
+vi.mock('./roadmap/RoadmapScreen.tsx', () => ({ RoadmapScreen: () => <p>roadmap screen</p> }));
 
 // The Inbox reads the shell and the network: here it only needs to be told apart.
 vi.mock('./inbox/InboxScreen.tsx', () => ({ InboxScreen: () => <p>inbox screen</p> }));
@@ -39,21 +41,11 @@ function at(path: string, locale: 'en' | 'it' = 'en') {
 afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('RouteScreen', () => {
-  it.each([['/roadmap', 'Roadmap']])(
-    '%s opens its screen, a placeholder until the screen itself lands',
-    async (path, title) => {
-      at(path);
+  it('/roadmap opens the roadmap, not the issue list', async () => {
+    at('/roadmap');
 
-      expect(await screen.findByText(title)).toBeInTheDocument();
-      expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
-    },
-  );
-
-  it('names the placeholder in the language of the page', async () => {
-    at('/roadmap', 'it');
-
-    expect(await screen.findByText('Roadmap')).toBeInTheDocument();
-    expect(await screen.findByText('In arrivo.')).toBeInTheDocument();
+    expect(await screen.findByText('roadmap screen')).toBeInTheDocument();
+    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
   });
 
   it.each([

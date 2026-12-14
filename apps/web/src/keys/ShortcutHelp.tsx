@@ -9,7 +9,7 @@ import { listShortcuts, type Shortcut } from './keymap.ts';
 import { useShortcut } from './useShortcut.ts';
 
 /** Scopes the help has a heading for; any other scope is named as it is written. */
-const KNOWN_SCOPES = new Set(['global', 'issues', 'filter', 'peek', 'inbox']);
+const KNOWN_SCOPES = new Set(['global', 'issues', 'filter', 'peek', 'inbox', 'roadmap']);
 
 /** What the filter reads of a shortcut: its label, and its keys as a person says them (`mod` is Cmd or Ctrl). */
 const searchable = (label: string, keys: string) =>

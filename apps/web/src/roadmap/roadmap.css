@@ -1,0 +1,310 @@
+/* The roadmap: a windowed timeline. Tokens only, so both themes follow. */
+.roadmap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* The screen fills the main area; the grid inside scrolls on its own. */
+  height: 100%;
+  min-height: 420px;
+  padding: var(--space-4) var(--space-4) 0;
+}
+.roadmap__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.roadmap__title {
+  margin: 0;
+  font: var(--title-font);
+}
+.roadmap__count {
+  margin: 0 auto 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.roadmap__scales {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.roadmap__filters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.roadmap__filters .field {
+  width: auto;
+  min-width: 140px;
+}
+.roadmap__note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+
+.roadmap__scroller {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--bg);
+}
+.roadmap__scroller:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: calc(var(--focus-offset) * -1);
+}
+.roadmap__canvas {
+  position: relative;
+}
+
+/* The axis stays on top, the name column stays on the left. */
+.roadmap__head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-strong);
+}
+.roadmap__corner,
+.roadmap-row__name,
+.roadmap-group__name {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: none;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+}
+.roadmap__corner {
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.roadmap__axis {
+  position: relative;
+  flex: none;
+}
+.roadmap__tick {
+  position: absolute;
+  bottom: var(--space-2);
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.roadmap__tick[data-major="true"] {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.roadmap__body {
+  position: relative;
+}
+.roadmap-row,
+.roadmap-group {
+  position: absolute;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.roadmap-row__name,
+.roadmap-group__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  background: var(--bg);
+}
+.roadmap-row__name {
+  overflow: hidden;
+}
+.roadmap-row:hover,
+.roadmap-row:hover .roadmap-row__name {
+  background: var(--bg-hover);
+}
+.roadmap-row[data-active="true"],
+.roadmap-row[data-active="true"] .roadmap-row__name {
+  background: var(--bg-selected);
+}
+.roadmap-row__link {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-md);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roadmap-row__link:hover {
+  text-decoration: underline;
+}
+.roadmap-group {
+  background: var(--bg-subtle);
+}
+.roadmap-group__name {
+  background: var(--bg-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.roadmap-group__count {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+.roadmap-group__fill {
+  flex: none;
+}
+.roadmap-row__track {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* A bar is the span of a project; its colour is the status, its name is in the label. */
+.roadmap-bar {
+  position: absolute;
+  top: 8px;
+  height: 20px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--state-backlog);
+  color: var(--bg);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.roadmap-bar[data-status="planned"] {
+  background: var(--state-unstarted);
+}
+.roadmap-bar[data-status="started"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.roadmap-bar[data-status="paused"] {
+  background: var(--warning);
+}
+.roadmap-bar[data-status="completed"] {
+  background: var(--state-completed);
+}
+.roadmap-bar[data-status="canceled"] {
+  background: var(--state-canceled);
+}
+.roadmap-bar[data-health="at_risk"] {
+  box-shadow: 0 0 0 2px var(--warning);
+}
+.roadmap-bar[data-health="off_track"] {
+  box-shadow: 0 0 0 2px var(--danger);
+}
+.roadmap-bar:focus-visible,
+.roadmap-dot:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* A bar cut by the window loses the rounding on that side. */
+.roadmap-bar[data-clipped="start"],
+.roadmap-bar[data-clipped="both"] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.roadmap-bar[data-clipped="end"],
+.roadmap-bar[data-clipped="both"] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.roadmap-bar__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.roadmap-row__pin {
+  /* Stays at the left edge of the visible timeline, wherever it is scrolled to. */
+  position: sticky;
+  left: calc(var(--left-w) + var(--space-2));
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+}
+.roadmap-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--state-backlog);
+}
+.roadmap-row__note {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.roadmap-row__off {
+  position: sticky;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.roadmap-row__off[data-side="before"] {
+  left: calc(var(--left-w) + var(--space-2));
+}
+.roadmap-row__off[data-side="after"] {
+  right: var(--space-2);
+  margin-left: auto;
+}
+.roadmap-milestone {
+  position: absolute;
+  top: 13px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  box-sizing: border-box;
+  border: 2px solid var(--fg);
+  background: var(--bg);
+  transform: rotate(45deg);
+  /* A marker sits on its project's bar: a click goes through to the bar. */
+  pointer-events: none;
+}
+
+/* The grid lines and the today line sit over the rows without taking a click. */
+.roadmap__lines {
+  position: absolute;
+  bottom: 0;
+  pointer-events: none;
+}
+/* The today line is drawn over the bars, under the name column and the axis. */
+.roadmap__lines--top {
+  z-index: 2;
+}
+.roadmap__line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--grid-line);
+}
+.roadmap__line[data-major="true"] {
+  border-left-color: var(--grid-line-strong);
+}
+.roadmap__today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--danger);
+}
