@@ -17,7 +17,8 @@ concurrency:
 jobs:
   gates:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # A full run now takes close to 25 minutes on the hosted runner; 40 leaves room for slow runs.
+    timeout-minutes: 40
     # The full stack of the dev compose on its default ports: Postgres, Electric, the S3-compatible object storage and
     # Mailpit. These are local development values (the same as .env.example), not secrets.
     env:
