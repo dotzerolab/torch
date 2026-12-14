@@ -19,9 +19,10 @@ vi.mock('../sync/shapes.ts', () => ({
 }));
 
 const members = vi.hoisted(() => ({ list: [] as unknown[] }));
-vi.mock('../planning/useMembers.ts', () => ({
+vi.mock('../comments/useMembers.ts', () => ({
   useMembers: () => ({
     members: members.list,
+    nameOf: (id: string) => id,
     byId: new Map((members.list as { id: string }[]).map((member) => [member.id, member])),
     ready: true,
   }),

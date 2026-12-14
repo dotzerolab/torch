@@ -1,6 +1,7 @@
 // The projects the person sees: a list with filters that live in the address, and the dialog that creates one. A project
 // is seen through the teams the person sees, so the chips and the counts here are already limited to those.
 import { useMemo, useState } from 'react';
+import { useMembers } from '../comments/useMembers.ts';
 import { Button } from '../design/components/Button.tsx';
 import { EmptyState } from '../design/components/EmptyState.tsx';
 import { Input } from '../design/components/Input.tsx';
@@ -8,7 +9,6 @@ import { useLocale, useT, useTn } from '../design/locale.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { navigate, useLocation } from '../navigation.ts';
 import { PROJECT_STATUS_LIST, type ProjectStatus } from '../planning/types.ts';
-import { useMembers } from '../planning/useMembers.ts';
 import { useProjects } from '../planning/useProjects.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import { isPerson } from '../sync/members.ts';
