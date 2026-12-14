@@ -22,3 +22,21 @@ export function formatRelative(locale: Locale, iso: string, now: number = Date.n
   }
   return formatter.format(0, 'minute');
 }
+
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
+
+/** A file size as a person reads it ("2 kB", "1.5 MB"), in the language of the page. */
+export function formatBytes(locale: Locale, bytes: number): string {
+  let value = Math.max(bytes, 0);
+  let unit = 0;
+  while (value >= 1000 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: BYTE_UNITS[unit],
+    unitDisplay: 'narrow',
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  }).format(value);
+}

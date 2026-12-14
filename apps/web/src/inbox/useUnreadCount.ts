@@ -1,8 +1,9 @@
-// The number on the sidebar entry: my unread notifications plus the handoffs I have not opened. A received handoff has
-// both a "received" notification and a row of its own, and counts once.
+// The number on the sidebar entry: my unread notifications, minus the "received" ones whose handoff is in the Inbox list
+// (the list shows the handoff itself, never that notification), plus the handoffs I have not opened yet. A received
+// handoff therefore counts once while it is new and not at all after it is opened, even when its notification is unread.
 import { useCallback } from 'react';
 import { fetchInbox, fetchNotifications, fetchUnreadCount } from './api.ts';
-import { newHandoffCount, ownStatus } from './merge.ts';
+import { newHandoffCount } from './merge.ts';
 import { usePolled } from './usePolled.ts';
 
 export function useUnreadCount(workspaceId: string, memberId: string): number {
@@ -14,16 +15,13 @@ export function useUnreadCount(workspaceId: string, memberId: string): number {
         fetchInbox(workspaceId),
       ]);
       const fresh = newHandoffCount(handoffs, memberId);
-      if (unread === 0 || fresh === 0) return unread + fresh;
-      // Both kinds are waiting: take off the notifications whose handoff is one of the new ones.
+      if (unread === 0) return fresh;
       const notifications = await fetchNotifications(workspaceId, { unreadOnly: true });
-      const newIds = new Set(
-        handoffs.filter((h) => ownStatus(h, memberId) === 'new').map((h) => h.id),
-      );
-      const doubled = notifications.filter(
-        (n) => n.kind === 'handoff_received' && n.handoff !== null && newIds.has(n.handoff.id),
+      const listed = new Set(handoffs.map((h) => h.id));
+      const hidden = notifications.filter(
+        (n) => n.kind === 'handoff_received' && n.handoff !== null && listed.has(n.handoff.id),
       ).length;
-      return unread - doubled + fresh;
+      return Math.max(unread - hidden, 0) + fresh;
     }, [workspaceId, memberId]),
   );
   return data ?? 0;

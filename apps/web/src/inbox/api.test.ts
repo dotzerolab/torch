@@ -2,13 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.ts';
 import {
   archiveNotifications,
+  cancelHandoff,
+  closeFor,
   fetchHandoff,
   fetchInbox,
   fetchNotifications,
+  fetchThread,
   fetchUnreadCount,
   markRead,
+  nudgeHandoff,
   setStatus,
   takeHandoff,
+  undoSend,
 } from './api.ts';
 import { handoff, ME, notification, recipient } from './testing.ts';
 
@@ -94,6 +99,47 @@ describe('the Inbox client', () => {
       constructor: ApiError,
       status: 404,
       code: 'not_found',
+    });
+  });
+
+  it('reads the thread, nudges one recipient, closes for some, cancels and undoes', async () => {
+    answers = [
+      { body: { handoffs: [handoff('a'), handoff('b')] } },
+      { body: { nudged: [{ recipientId: 'r', nudgeCount: 1, nextAllowedAt: 'x' }], skipped: [] } },
+      { body: { closed: ['r'] } },
+      { body: { id: 'h' } },
+      { body: { id: 'h' } },
+    ];
+    expect((await fetchThread('w1', 'h')).map((h) => h.id)).toEqual(['a', 'b']);
+    expect(calls[0]?.url).toBe('/api/w/w1/handoffs/h/thread');
+    const nudged = await nudgeHandoff('w1', 'h', 'r');
+    expect(nudged.nudged).toHaveLength(1);
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ recipientId: 'r' });
+    await closeFor('w1', 'h', ['r']);
+    expect(calls[2]?.url).toBe('/api/w/w1/handoffs/h/close');
+    expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ recipientIds: ['r'] });
+    await cancelHandoff('w1', 'h');
+    expect(calls[3]?.url).toBe('/api/w/w1/handoffs/h/cancel');
+    await undoSend('w1', 'h');
+    expect(calls[4]?.url).toBe('/api/w/w1/handoffs/h/undo');
+    for (const call of calls.slice(1)) expect(call.init?.method).toBe('POST');
+  });
+
+  it('a nudge that came too soon says how long to wait, from the 429', async () => {
+    answers = [
+      {
+        status: 429,
+        body: {
+          error: 'nudge_too_soon',
+          message: 'Too soon.',
+          details: { retryAfterSeconds: 1500 },
+        },
+      },
+    ];
+    await expect(nudgeHandoff('w1', 'h', 'r')).rejects.toMatchObject({
+      status: 429,
+      code: 'nudge_too_soon',
+      retryAfterSeconds: 1500,
     });
   });
 });

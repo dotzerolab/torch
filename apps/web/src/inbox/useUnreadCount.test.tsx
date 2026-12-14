@@ -51,12 +51,42 @@ describe('useUnreadCount', () => {
     expect(api.fetchNotifications).toHaveBeenCalledWith('w', { unreadOnly: true });
   });
 
-  it('does not read the notification list when one of the two counts is zero', async () => {
+  it('does not read the notification list when nothing is unread', async () => {
     api.fetchUnreadCount.mockResolvedValue(0);
     api.fetchInbox.mockResolvedValue([fresh('a')]);
     const { result } = mount();
     await waitFor(() => expect(result.current).toBe(1));
     expect(api.fetchNotifications).not.toHaveBeenCalled();
+  });
+
+  it('after opening a handoff the badge is 0 and stays 0 after a refresh', async () => {
+    // The handoff was opened (downloaded) but its "received" notification is still unread on the server.
+    api.fetchUnreadCount.mockResolvedValue(1);
+    api.fetchInbox.mockResolvedValue([opened('a')]);
+    api.fetchNotifications.mockResolvedValue([
+      notification('n1', { kind: 'handoff_received', handoff: { id: 'a', number: 1, title: 'x' } }),
+    ]);
+    const { result } = mount();
+    await waitFor(() => expect(api.fetchNotifications).toHaveBeenCalled());
+    await waitFor(() => expect(api.fetchUnreadCount).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current).toBe(0));
+
+    act(() => refreshInbox());
+    await waitFor(() => expect(api.fetchUnreadCount).toHaveBeenCalledTimes(2));
+    expect(result.current).toBe(0);
+  });
+
+  it('a received notification whose handoff is done and not listed shows in the list and counts', async () => {
+    api.fetchUnreadCount.mockResolvedValue(1);
+    api.fetchInbox.mockResolvedValue([]);
+    api.fetchNotifications.mockResolvedValue([
+      notification('n1', {
+        kind: 'handoff_received',
+        handoff: { id: 'closed', number: 3, title: 'Old' },
+      }),
+    ]);
+    const { result } = mount();
+    await waitFor(() => expect(result.current).toBe(1));
   });
 
   it('keeps the last number when a read fails, and reads again on focus and on a local action', async () => {

@@ -97,3 +97,54 @@ export async function fetchUnreadCount(workspaceId: string): Promise<number> {
   const { count } = await apiFetch<{ count: number }>(`${base(workspaceId)}/notifications/count`);
   return count;
 }
+
+/** The handoffs of the reply thread of one handoff, oldest first (only the ones I am a party to). */
+export async function fetchThread(workspaceId: string, id: string): Promise<HandoffDto[]> {
+  const { handoffs } = await apiFetch<{ handoffs: HandoffDto[] }>(
+    `${base(workspaceId)}/handoffs/${encodeURIComponent(id)}/thread`,
+  );
+  return handoffs;
+}
+
+export type NudgeResult = {
+  nudged: { recipientId: string; nudgeCount: number; nextAllowedAt: string }[];
+  skipped: { recipientId: string; reason: 'too_soon' | 'closed'; retryAfterSeconds?: number }[];
+};
+
+/** Nudges one recipient (or every one who has not finished). 429 `nudge_too_soon` says when to try again. */
+export function nudgeHandoff(
+  workspaceId: string,
+  id: string,
+  recipientId?: string,
+): Promise<NudgeResult> {
+  return apiFetch<NudgeResult>(`${base(workspaceId)}/handoffs/${encodeURIComponent(id)}/nudge`, {
+    method: 'POST',
+    body: JSON.stringify(recipientId === undefined ? {} : { recipientId }),
+  });
+}
+
+/** The sender closes the handoff for some recipients: it leaves their inbox, with no notification. */
+export function closeFor(
+  workspaceId: string,
+  id: string,
+  recipientIds: string[],
+): Promise<{ closed: string[] }> {
+  return apiFetch(`${base(workspaceId)}/handoffs/${encodeURIComponent(id)}/close`, {
+    method: 'POST',
+    body: JSON.stringify({ recipientIds }),
+  });
+}
+
+/** The sender cancels the handoff: it leaves every inbox and its files are removed. */
+export function cancelHandoff(workspaceId: string, id: string): Promise<{ id: string }> {
+  return apiFetch(`${base(workspaceId)}/handoffs/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+  });
+}
+
+/** The sender withdraws a handoff inside the 60-second window (409 `already_released` after it). */
+export function undoSend(workspaceId: string, id: string): Promise<{ id: string }> {
+  return apiFetch(`${base(workspaceId)}/handoffs/${encodeURIComponent(id)}/undo`, {
+    method: 'POST',
+  });
+}
