@@ -78,6 +78,9 @@ function ShellFrame({
     }
   }, [route.name, ready, firstTeamKey]);
 
+  useShortcut({ id: 'shell.goInbox', keys: 'g i', labelKey: 'shortcuts.goInbox' }, () =>
+    navigate('/inbox'),
+  );
   useShortcut({ id: 'shell.goProjects', keys: 'g p', labelKey: 'shortcuts.goProjects' }, () =>
     navigate('/projects'),
   );
