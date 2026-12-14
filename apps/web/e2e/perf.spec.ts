@@ -34,6 +34,12 @@ const SERVER_RESULTS_MS = 300;
 // The Markdown editor (P1g2): a key in a 100,000-character description, and the `@` menu with its list already read.
 const EDITOR_KEYSTROKE_MS = 100;
 const EDITOR_MENU_MS = 100;
+// The roadmap and the projects (P4i): the screen opening from a cold store, and what a person does on it.
+const ROADMAP_OPEN_MS = 1000;
+const ROADMAP_ACTION_MS = 100;
+const PROJECTS_API_P95_MS = 150;
+const PROJECT_OPEN_MS = 100;
+const PERF_PROJECTS = 500;
 // The field accepts 100,000 characters at most (`MAX_DESCRIPTION_LENGTH`) and takes no key past that, so the text is 100 short of it.
 const LONG_DESCRIPTION_CHARS = 99_900;
 
@@ -664,5 +670,234 @@ test('@perf the @ menu opens < 100 ms once the list of people is read', async ({
   }
   report('editor-at-menu', median(opens));
   expect(median(opens)).toBeLessThan(EDITOR_MENU_MS);
+  await context.close();
+});
+
+/**
+ * Starts a timer at the next event of `type` anywhere on the page and stops it at the first frame drawn after `ready` (a
+ * function body expression, checked on every change of the page) holds.
+ */
+function timeNextEvent(page: Page, type: string, ready: string): Promise<number> {
+  return page.evaluate(
+    ({ type, source }) =>
+      new Promise<number>((resolve) => {
+        const holds = new Function(`return (${source});`) as () => boolean;
+        document.addEventListener(
+          type,
+          () => {
+            const started = performance.now();
+            const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+            if (holds()) return done();
+            const observer = new MutationObserver(() => {
+              if (!holds()) return;
+              observer.disconnect();
+              done();
+            });
+            observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+          },
+          { capture: true, once: true },
+        );
+      }),
+    { type, source: ready },
+  );
+}
+
+/**
+ * `timeNextEvent`, with the listener known to be on the page before this returns: the key of a fast typist can reach the
+ * page before a listener that was only sent. Await the result of the returned function after the key.
+ */
+async function armNextKey(page: Page, ready: string): Promise<() => Promise<number>> {
+  await page.evaluate((source) => {
+    const holds = new Function(`return (${source});`) as () => boolean;
+    (window as unknown as { __timed: Promise<number> }).__timed = new Promise<number>((resolve) => {
+      document.addEventListener(
+        'keydown',
+        () => {
+          const started = performance.now();
+          const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+          const observer = new MutationObserver(() => {
+            if (!holds()) return;
+            observer.disconnect();
+            done();
+          });
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+        },
+        { capture: true, once: true },
+      );
+    });
+  }, ready);
+  return () => page.evaluate(() => (window as unknown as { __timed: Promise<number> }).__timed);
+}
+
+const GRID = `document.querySelector('.roadmap__scroller')`;
+const FIRST_BAR = `document.querySelector('[data-testid^="roadmap-bar-"]') !== null`;
+
+test('@perf roadmap on 500 projects opens < 1 s and zoom, group, scroll and filter respond < 100 ms', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+
+  // Opening: from the click on the sidebar entry to the first bar painted, with the projects not read yet (a reload
+  // empties the in-memory list). The median of three.
+  const opens: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    await coldStart(page);
+    await page.waitForTimeout(1500);
+    const took = timeNextClick(page, FIRST_BAR);
+    await page.getByRole('link', { name: 'Roadmap' }).click();
+    opens.push(await took);
+    await expect(page.getByRole('grid', { name: 'Roadmap timeline' })).toBeVisible();
+  }
+  report('roadmap-open', median(opens));
+  expect(median(opens)).toBeLessThan(ROADMAP_OPEN_MS);
+
+  // On the open screen, with every project read.
+  await page.waitForFunction(`${GRID}?.getAttribute('data-row-count') === '${PERF_PROJECTS}'`);
+  await page.waitForTimeout(1500);
+
+  const zooms: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    for (const [name, scale] of [
+      ['Weeks', 'week'],
+      ['Quarters', 'quarter'],
+      ['Months', 'month'],
+    ] as const) {
+      const took = timeNextClick(page, `${GRID}?.getAttribute('data-scale') === '${scale}'`);
+      await page.getByRole('button', { name, exact: true }).click();
+      zooms.push(await took);
+    }
+  }
+  report('roadmap-zoom', median(zooms));
+  expect(median(zooms)).toBeLessThan(ROADMAP_ACTION_MS);
+
+  // Grouping by team puts the 100 two-team projects under both teams: 500 + 100 rows and two headers.
+  const groups: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    const grouped = timeNextEvent(page, 'change', `${GRID}?.getAttribute('data-group') === 'team'`);
+    await page.getByLabel('Group by').selectOption('team');
+    groups.push(await grouped);
+    const flat = timeNextEvent(page, 'change', `${GRID}?.getAttribute('data-group') === 'none'`);
+    await page.getByLabel('Group by').selectOption('none');
+    groups.push(await flat);
+  }
+  report('roadmap-group', median(groups));
+  expect(median(groups)).toBeLessThan(ROADMAP_ACTION_MS);
+
+  // One scroll step of 40 rows, down and back up: from the scroll to the frame that holds the new window.
+  const scrolls: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    for (const [top, first] of [
+      [40 * 36, 30],
+      [0, 0],
+    ] as const) {
+      scrolls.push(
+        await page.evaluate(
+          ({ top, first }) =>
+            new Promise<number>((resolve) => {
+              const grid = document.querySelector<HTMLElement>('.roadmap__scroller');
+              if (!grid) throw new Error('no roadmap');
+              const started = performance.now();
+              const check = () => {
+                if (Number(grid.getAttribute('data-window-first')) !== first) return false;
+                requestAnimationFrame(() => resolve(performance.now() - started));
+                return true;
+              };
+              const observer = new MutationObserver(() => check() && observer.disconnect());
+              observer.observe(grid, { attributes: true, attributeFilter: ['data-window-first'] });
+              grid.scrollTop = top;
+            }),
+          { top, first },
+        ),
+      );
+    }
+  }
+  report('roadmap-scroll', median(scrolls));
+  expect(median(scrolls)).toBeLessThan(ROADMAP_ACTION_MS);
+
+  // A key in the name filter: how many rows are left is known from the names the seed gave.
+  const names = Array.from(
+    { length: PERF_PROJECTS },
+    (_, i) => `perf project ${String(i + 1).padStart(3, '0')}`,
+  );
+  const keys: number[] = [];
+  const filter = page.getByRole('searchbox', { name: 'Filter by name' });
+  for (let run = 0; run < 3; run += 1) {
+    await filter.click();
+    let typed = '';
+    for (const key of ['4', '0', '1']) {
+      typed += key;
+      const left = names.filter((name) => name.includes(typed)).length;
+      const took = await armNextKey(page, `${GRID}?.getAttribute('data-row-count') === '${left}'`);
+      await page.keyboard.type(key);
+      keys.push(await took());
+    }
+    await filter.fill('');
+    await page.waitForFunction(`${GRID}?.getAttribute('data-row-count') === '${PERF_PROJECTS}'`);
+  }
+  report('roadmap-filter-key', median(keys));
+  expect(median(keys)).toBeLessThan(ROADMAP_ACTION_MS);
+  await context.close();
+});
+
+test('@perf projects list p95 < 150 ms over 30 requests', async ({ browser, baseURL }) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await coldStart(page);
+  await page.waitForTimeout(3000);
+  const answers = await page.evaluate(async (workspaceId) => {
+    const ask = async () => {
+      const started = performance.now();
+      const response = await fetch(`/api/w/${workspaceId}/projects?limit=200`);
+      const body = (await response.json()) as { projects?: unknown[] };
+      return {
+        status: response.status,
+        n: body.projects?.length ?? -1,
+        ms: performance.now() - started,
+      };
+    };
+    // The first request warms what the database keeps in memory.
+    await ask();
+    const measured = [];
+    for (let i = 0; i < 30; i += 1) measured.push(await ask());
+    return measured;
+  }, ids.workspaceId);
+  expect(answers).toHaveLength(30);
+  for (const answer of answers) {
+    expect(answer.status).toBe(200);
+    // A full page: an answer that is fast because it holds nothing proves nothing.
+    expect(answer.n).toBe(200);
+  }
+  const times = answers.map((answer) => answer.ms);
+  report('projects-list-p95', percentile(times, 0.95));
+  report('projects-list-median', median(times));
+  expect(percentile(times, 0.95)).toBeLessThan(PROJECTS_API_P95_MS);
+  await context.close();
+});
+
+test('@perf project detail opens < 100 ms from the store', async ({ browser, baseURL }) => {
+  const { context, page } = await openPerfPage(browser, baseURL);
+  await page.goto('/projects');
+  await page
+    .getByTestId(/^project-name-/)
+    .first()
+    .waitFor({ state: 'visible' });
+  await page.waitForTimeout(1500);
+  const opens: number[] = [];
+  for (const nth of [0, 1, 2, 3, 4]) {
+    const link = page.getByTestId(/^project-name-/).nth(nth);
+    const took = timeNextClick(
+      page,
+      `document.querySelector('[data-testid="project-header"]') !== null`,
+    );
+    await link.click();
+    opens.push(await took);
+    await page.goBack();
+    await page
+      .getByTestId(/^project-name-/)
+      .first()
+      .waitFor({ state: 'visible' });
+  }
+  report('project-open', median(opens));
+  expect(median(opens)).toBeLessThan(PROJECT_OPEN_MS);
   await context.close();
 });
