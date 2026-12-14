@@ -1,0 +1,79 @@
+.cycles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 760px;
+  padding: var(--space-4);
+}
+.cycles__title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.cycles__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.cycles__heading {
+  margin: 0;
+  color: var(--fg-muted);
+  font: var(--crumb-font);
+}
+.cycles__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cycle-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.cycle-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.cycle-card__name {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cycle-card__name:hover {
+  text-decoration: underline;
+}
+.cycle-card__number {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.cycle-card__dates,
+.cycle-card__percent {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.cycle-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.cycle-progress__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

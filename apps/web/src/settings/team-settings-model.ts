@@ -62,8 +62,10 @@ export function timezoneChoices(first: string = browserTimezone()): string[] {
 export type PreviewWindow = { from: string; to: string };
 
 /**
- * The next three windows the settings would give, as the team's calendar days: the first start is the next chosen weekday
- * and time at or after `now`, then each window starts where the one before ends. Empty for a zone the engine rejects.
+ * The next three windows the settings would give, as the team's calendar days. A team that already runs a cycle keeps it
+ * as it is: the server chains the windows after it from the end of the active cycle (`activeEndsAt`). Without one (cycles
+ * being turned on, or a pause) the first start is the next chosen weekday and time at or after `now`. Each window starts
+ * where the one before ends. Empty for a zone the engine rejects.
  */
 export function previewWindows(
   settings: Pick<
@@ -71,8 +73,9 @@ export function previewWindows(
     'timezone' | 'cycleWeeks' | 'cycleStartWeekday' | 'cycleStartMinute'
   >,
   now: Date,
-  count = 3,
+  options: { count?: number; activeEndsAt?: Date | undefined } = {},
 ): PreviewWindow[] {
+  const count = options.count ?? 3;
   if (!isValidTimezone(settings.timezone)) return [];
   const calendar = {
     timezone: settings.timezone,
@@ -80,7 +83,7 @@ export function previewWindows(
     startWeekday: settings.cycleStartWeekday,
     startMinute: settings.cycleStartMinute,
   };
-  const first = firstCycleStart(calendar, now);
+  const first = options.activeEndsAt ?? firstCycleStart(calendar, now);
   return cycleWindows(calendar, first, count).map((window) => ({
     from: localDay(window.startsAt, settings.timezone),
     to: localDay(window.endsAt, settings.timezone),

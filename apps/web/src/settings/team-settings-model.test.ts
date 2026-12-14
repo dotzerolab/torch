@@ -51,6 +51,23 @@ describe('previewWindows', () => {
     expect(auckland[0]?.from).toBe('2027-03-22');
   });
 
+  it('a weekly team whose active cycle ends 2027-03-24, switched to 2 weeks, previews 2027-03-24 to 2027-04-07 first', () => {
+    // Wednesday 2027-03-24 00:00 in Rome is 2027-03-23T23:00:00Z (CET). The server chains from that end.
+    const windows = previewWindows({ ...saved, cycleWeeks: 2 }, new Date('2027-03-18T12:00:00Z'), {
+      activeEndsAt: new Date('2027-03-23T23:00:00Z'),
+    });
+    expect(windows).toHaveLength(3);
+    expect(windows[0]).toMatchObject({ from: '2027-03-24', to: '2027-04-07' });
+    expect(windows[1]).toMatchObject({ from: '2027-04-07', to: '2027-04-21' });
+  });
+
+  it('without an active cycle it counts from the next chosen weekday', () => {
+    const windows = previewWindows(saved, new Date('2027-03-18T12:00:00Z'), {
+      activeEndsAt: undefined,
+    });
+    expect(windows[0]).toMatchObject({ from: '2027-03-22' });
+  });
+
   it('is empty for a zone the engine does not know', () => {
     expect(previewWindows({ ...saved, timezone: 'Mars/Olympus' }, new Date())).toEqual([]);
   });

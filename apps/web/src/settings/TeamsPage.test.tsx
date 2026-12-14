@@ -25,6 +25,7 @@ vi.mock('./admin-api.ts', () => ({
     getTeamSettings: vi.fn(() => new Promise(() => {})),
   },
 }));
+vi.mock('../cycles/useCycles.ts', () => ({ useActiveCycleEnd: () => undefined }));
 vi.mock('./TeamMembersDialog.tsx', () => ({ TeamMembersDialog: () => null }));
 
 const { TeamsPage } = await import('./TeamsPage.tsx');

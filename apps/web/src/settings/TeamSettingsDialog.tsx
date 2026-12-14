@@ -1,4 +1,5 @@
 import { canManageTeams } from '@torch/shared/permissions';
+import { localDay } from '@torch/shared/planning/calendar';
 import type { TeamSettings } from '@torch/shared/planning/team-settings';
 import { type KeyboardEvent, useId, useMemo, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
@@ -138,12 +139,14 @@ function SettingsForm({
   team,
   saved,
   now,
+  activeCycleEndsAt,
   onClose,
 }: {
   workspaceId: string;
   team: { id: string; name: string };
   saved: TeamSettings;
   now: Date;
+  activeCycleEndsAt: Date | undefined;
   onClose: () => void;
 }) {
   const t = useT();
@@ -157,7 +160,10 @@ function SettingsForm({
   const zones = useMemo(() => timezoneChoices(), []);
   const changes = settingsChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
-  const windows = previewWindows(draft, now);
+  // A team whose cycles stay on keeps its active cycle as it is; the windows after it chain from its end. Turning cycles on
+  // (or on again) starts from the next chosen weekday.
+  const chained = saved.cyclesEnabled && draft.cyclesEnabled ? activeCycleEndsAt : undefined;
+  const windows = previewWindows(draft, now, { activeEndsAt: chained });
   const dayFormat = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }),
     [locale],
@@ -283,6 +289,13 @@ function SettingsForm({
           <p className="form__hint">{t('settings.teams.settings.startHint')}</p>
           <div className="form__row" data-testid="cycle-preview">
             <span className="form__label">{t('settings.teams.settings.preview')}</span>
+            {chained ? (
+              <p className="form__hint" data-testid="active-keeps-dates">
+                {t('settings.teams.settings.activeKeeps', {
+                  date: dayLabel(localDay(chained, draft.timezone)),
+                })}
+              </p>
+            ) : null}
             {windows.length === 0 ? (
               <p className="form__hint">{t('settings.teams.settings.previewEmpty')}</p>
             ) : (
@@ -359,11 +372,13 @@ function SettingsLoader({
   workspaceId,
   team,
   now,
+  activeCycleEndsAt,
   onClose,
 }: {
   workspaceId: string;
   team: { id: string; name: string };
   now: Date;
+  activeCycleEndsAt: Date | undefined;
   onClose: () => void;
 }) {
   const t = useT();
@@ -389,6 +404,7 @@ function SettingsLoader({
       team={team}
       saved={state.data.settings}
       now={now}
+      activeCycleEndsAt={activeCycleEndsAt}
       onClose={onClose}
     />
   );
@@ -403,12 +419,15 @@ export function TeamSettingsDialog({
   team,
   onClose,
   now,
+  activeCycleEndsAt,
 }: {
   workspace: SessionWorkspace;
   team: { id: string; key: string; name: string };
   onClose: () => void;
   /** The moment the preview counts from; the current time unless a test fixes it. */
   now?: Date;
+  /** The end of the team's active cycle, when it has one: the preview chains the windows after it. */
+  activeCycleEndsAt?: Date | undefined;
 }) {
   const t = useT();
   const [opened] = useState(() => now ?? new Date());
@@ -422,7 +441,13 @@ export function TeamSettingsDialog({
       title={t('settings.teams.settings.title', { team: team.name })}
     >
       {allowed ? (
-        <SettingsLoader workspaceId={workspace.id} team={team} now={opened} onClose={onClose} />
+        <SettingsLoader
+          workspaceId={workspace.id}
+          team={team}
+          now={opened}
+          activeCycleEndsAt={activeCycleEndsAt}
+          onClose={onClose}
+        />
       ) : (
         <NoAccess />
       )}

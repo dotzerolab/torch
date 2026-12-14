@@ -35,7 +35,11 @@ const workspace = (role: SessionWorkspace['role']): SessionWorkspace => ({
 });
 const team = { id: 'team-eng', key: 'ENG', name: 'Engineering' };
 
-function open(role: SessionWorkspace['role'] = 'admin', onClose = vi.fn()) {
+function open(
+  role: SessionWorkspace['role'] = 'admin',
+  onClose = vi.fn(),
+  activeCycleEndsAt?: Date,
+) {
   render(
     <LocaleProvider locale="en">
       <ToastProvider>
@@ -43,6 +47,7 @@ function open(role: SessionWorkspace['role'] = 'admin', onClose = vi.fn()) {
           workspace={workspace(role)}
           team={team}
           now={new Date('2027-03-18T12:00:00Z')}
+          activeCycleEndsAt={activeCycleEndsAt}
           onClose={onClose}
         />
       </ToastProvider>
@@ -78,6 +83,29 @@ describe('TeamSettingsDialog', () => {
     expect(rows).toHaveLength(3);
     const times = within(rows[0] as HTMLElement).getAllByRole('time');
     expect(times.map((el) => el.getAttribute('datetime'))).toEqual(['2027-03-22', '2027-03-29']);
+  });
+
+  it('chains the preview from the active cycle and says it keeps its dates', async () => {
+    api.getTeamSettings.mockResolvedValue({ settings: { ...saved, cycleWeeks: 2 } });
+    open('admin', vi.fn(), new Date('2027-03-23T23:00:00Z'));
+    const preview = await screen.findByTestId('cycle-preview');
+    const first = within(within(preview).getAllByRole('listitem')[0] as HTMLElement).getAllByRole(
+      'time',
+    );
+    expect(first.map((el) => el.getAttribute('datetime'))).toEqual(['2027-03-24', '2027-04-07']);
+    expect(screen.getByTestId('active-keeps-dates')).toHaveTextContent('keeps its dates');
+  });
+
+  it('turning cycles on again ignores a leftover active cycle: it counts from the next weekday', async () => {
+    api.getTeamSettings.mockResolvedValue({ settings: { ...saved, cyclesEnabled: false } });
+    open('admin', vi.fn(), new Date('2027-03-23T23:00:00Z'));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Cycles' }));
+    const preview = await screen.findByTestId('cycle-preview');
+    const first = within(within(preview).getAllByRole('listitem')[0] as HTMLElement).getAllByRole(
+      'time',
+    );
+    expect(first[0]?.getAttribute('datetime')).toBe('2027-03-22');
+    expect(screen.queryByTestId('active-keeps-dates')).toBeNull();
   });
 
   it('saving sends only changed keys', async () => {

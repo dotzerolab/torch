@@ -3,6 +3,7 @@ import { canListPrivateTeams, canManageTeams } from '@torch/shared/permissions';
 import { Lock, Plus, Settings, Users } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
+import { useActiveCycleEnd } from '../cycles/useCycles.ts';
 import { Badge } from '../design/components/Badge.tsx';
 import { Button } from '../design/components/Button.tsx';
 import { Dialog } from '../design/components/Dialog.tsx';
@@ -115,6 +116,27 @@ function NewTeamDialog({ workspaceId, onClose }: { workspaceId: string; onClose:
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** The settings dialog of one team, given the end of the team's active cycle so its preview chains after it. */
+function ConfiguredTeamDialog({
+  workspace,
+  team,
+  onClose,
+}: {
+  workspace: SessionWorkspace;
+  team: SyncedTeam;
+  onClose: () => void;
+}) {
+  const activeCycleEndsAt = useActiveCycleEnd(workspace.id, team);
+  return (
+    <TeamSettingsDialog
+      workspace={workspace}
+      team={team}
+      activeCycleEndsAt={activeCycleEndsAt}
+      onClose={onClose}
+    />
   );
 }
 
@@ -326,7 +348,7 @@ export function TeamsPage({ workspace }: { workspace: SessionWorkspace }) {
         <NewTeamDialog workspaceId={workspace.id} onClose={() => setCreating(false)} />
       ) : null}
       {configuredTeam ? (
-        <TeamSettingsDialog
+        <ConfiguredTeamDialog
           workspace={workspace}
           team={configuredTeam}
           onClose={() => setConfiguring(null)}
