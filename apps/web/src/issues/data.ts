@@ -4,6 +4,8 @@
 import { useLiveQuery } from '@tanstack/react-db';
 import type { TeamSettings } from '@torch/shared/planning/team-settings';
 import { useEffect, useMemo, useState } from 'react';
+import type { ProjectDto } from '../planning/types.ts';
+import { useProjects } from '../planning/useProjects.ts';
 import type {
   SyncedCycle,
   SyncedIssue,
@@ -48,6 +50,12 @@ export type TeamData = {
    */
   cycles?: SyncedCycle[];
   cyclesById?: ReadonlyMap<string, SyncedCycle>;
+  /**
+   * The projects the person sees, set once they are known: without them there is no project control, no project chip and
+   * no project grouping or filter. A project the person cannot see is not in the list, so it is never named.
+   */
+  projects?: readonly ProjectDto[];
+  projectsById?: ReadonlyMap<string, ProjectDto>;
   /** The estimate scale of each team the rows come from; a team that is not listed has the default (Fibonacci). */
   estimateScales?: ReadonlyMap<string, TeamSettings['estimateScale']>;
   /** Everything is loaded. */
@@ -68,6 +76,8 @@ export function composeTeamData(input: {
   statesReady: boolean;
   /** Present only when the team uses cycles. */
   cycles?: readonly SyncedCycle[];
+  /** The projects the person sees, once they are known. */
+  projects?: readonly ProjectDto[];
   teams?: readonly Pick<SyncedTeam, 'id' | 'estimate_scale'>[];
 }): TeamData {
   const orderedStates = [...input.states].sort((a, b) => a.position - b.position);
@@ -91,6 +101,12 @@ export function composeTeamData(input: {
       ? {
           cycles: [...input.cycles],
           cyclesById: new Map(input.cycles.map((cycle) => [cycle.id, cycle])),
+        }
+      : {}),
+    ...(input.projects
+      ? {
+          projects: [...input.projects],
+          projectsById: new Map(input.projects.map((project) => [project.id, project])),
         }
       : {}),
     ...(input.teams
@@ -125,6 +141,7 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
   });
   const members = useLiveQuery({ query: (q) => q.from({ row: membersCollection }) });
   const teams = useLiveQuery({ query: (q) => q.from({ row: teamsCollection }) });
+  const projects = useProjects(workspaceId);
   const team = teams.data.find((row) => row.id === teamId);
   // The cycles are read only for a team that has them on: a team without cycles asks the server for nothing.
   const [cyclesCollection] = useSnapshots(
@@ -153,6 +170,8 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
         // Cycles are offered only to a team that has them on.
         cycles: team?.cycles_enabled && cyclesCollection ? (cycleRows ?? []) : undefined,
         teams: team ? [team] : undefined,
+        // The project controls appear once the projects are read.
+        projects: projects.ready ? projects.projects : undefined,
       }),
     [
       stateRows,
@@ -164,6 +183,8 @@ export function useTeamData(workspaceId: string, teamId: string): TeamData {
       team,
       cycleRows,
       cyclesCollection,
+      projects.ready,
+      projects.projects,
     ],
   );
 }

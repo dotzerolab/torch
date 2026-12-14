@@ -321,14 +321,16 @@
 @media (max-width: 767px) {
   .issue-row__meta .issue-cell--estimate,
   .issue-row__meta .issue-cell--cycle,
+  .issue-row__meta .issue-cell--project,
   .issue-row__meta .issue-cell--due,
   .issue-row__updated {
     display: none;
   }
 }
 
-/* The cycle of an issue: a short chip in the quiet text colour, cut off before it pushes the title. */
-.issue-cell--cycle {
+/* The cycle and the project of an issue: a short chip in the quiet text colour, cut off before it pushes the title. */
+.issue-cell--cycle,
+.issue-cell--project {
   max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;

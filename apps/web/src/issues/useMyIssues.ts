@@ -2,6 +2,7 @@
 // states and labels of each team that has a row (snapshots, no connection kept). A screen adds exactly one live shape.
 import { useLiveQuery } from '@tanstack/react-db';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { useProjects } from '../planning/useProjects.ts';
 import type {
   SyncedIssue,
   SyncedIssueLabel,
@@ -78,6 +79,7 @@ export function useMyIssues(
     query: (q) => q.from({ row: workspaceLabelsCollection }),
   });
   const writes = usePendingWrites(workspaceId);
+  const projects = useProjects(workspaceId);
 
   // A row of a team that is no longer in the person's teams is not shown, whatever the shape still holds: the team list
   // answers first, and the shape follows with its own restart.
@@ -134,6 +136,7 @@ export function useMyIssues(
         ready: ready && states.ready && labels.ready && links.ready,
         statesReady: states.ready,
         teams,
+        projects: projects.ready ? projects.projects : undefined,
       }),
       teamKeys,
     }),
@@ -148,6 +151,8 @@ export function useMyIssues(
       members.data,
       ready,
       teams,
+      projects.ready,
+      projects.projects,
     ],
   );
   const names = useMemo(

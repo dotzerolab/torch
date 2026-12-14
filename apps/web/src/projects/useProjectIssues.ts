@@ -10,6 +10,7 @@ import { buildRows } from '../issues/model/row-model.ts';
 import { every, type Source, useRowsOf } from '../issues/useMyIssues.ts';
 import { fetchProjectIssues, type IssueOfProjectDto } from '../planning/projects-api.ts';
 import type { ProjectDto } from '../planning/types.ts';
+import { useProjects } from '../planning/useProjects.ts';
 import { type Remote, useRemote } from '../planning/useRemote.ts';
 import type {
   SyncedIssue,
@@ -62,6 +63,7 @@ export function useProjectIssues(
     `issues:${project.id}`,
   );
   const { members } = useMembers(workspaceId);
+  const projects = useProjects(workspaceId);
   const workspaceLabelsCollection = useSnapshot({ kind: 'workspaceLabels', workspaceId });
   const workspaceLabels = useLiveQuery({
     query: (q) => q.from({ row: workspaceLabelsCollection }),
@@ -119,6 +121,7 @@ export function useProjectIssues(
         ready,
         statesReady: states.ready,
         teams: projectTeams,
+        projects: projects.ready ? projects.projects : undefined,
       }),
       teamKeys,
     }),
@@ -131,6 +134,8 @@ export function useProjectIssues(
       ready,
       projectTeams,
       teamKeys,
+      projects.ready,
+      projects.projects,
     ],
   );
   const names = useMemo(

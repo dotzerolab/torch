@@ -463,6 +463,8 @@
   "projects.documents.empty": "Nessun documento in questo progetto che tu possa vedere.",
   "projects.documents.new": "Nuovo documento",
   "projects.documents.team": "Team del nuovo documento",
+  "picker.project": "Progetto",
+  "picker.milestone": "Traguardo",
   "picker.filter": "Filtra…",
   "picker.empty": "Nessun risultato",
   "picker.state": "Stato",

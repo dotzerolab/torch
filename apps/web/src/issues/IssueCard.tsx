@@ -64,6 +64,7 @@ export const IssueCard = memo(function IssueCard({
   const testKey = String(issue.number > 0 ? issue.number : issue.id);
   const state = data.statesById.get(issue.state_id);
   const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
+  const project = issue.project_id ? data.projectsById?.get(issue.project_id) : undefined;
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
   const chips = row.labelIds.flatMap((id) => {
     const label = data.labelsById.get(id);
@@ -148,6 +149,16 @@ export const IssueCard = memo(function IssueCard({
                 onPick={() => handlers.onPicker(row, 'cycle')}
               >
                 {cycleName(cycle, t)}
+              </Cell>
+            ) : null}
+            {has('project') && project ? (
+              <Cell
+                editable={editable}
+                label={`${t('picker.project')}: ${project.name}`}
+                className="issue-cell--project"
+                onPick={() => handlers.onPicker(row, 'project')}
+              >
+                {project.name}
               </Cell>
             ) : null}
             {has('due') ? (

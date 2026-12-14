@@ -463,6 +463,8 @@
   "projects.documents.empty": "No documents in this project that you can see.",
   "projects.documents.new": "New document",
   "projects.documents.team": "Team of the new document",
+  "picker.project": "Project",
+  "picker.milestone": "Milestone",
   "picker.filter": "Filter…",
   "picker.empty": "No matches",
   "picker.state": "State",

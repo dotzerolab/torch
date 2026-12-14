@@ -15,6 +15,7 @@ import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import { useMentionCandidates } from '../editor/useMentionCandidates.ts';
 import { mutationErrorMessage } from '../errors.ts';
 import { navigate } from '../navigation.ts';
+import { useMilestones } from '../planning/useMilestones.ts';
 import { estimateScaleOf, type TeamData } from './data.ts';
 import { PickerBody, shortDay } from './IssueRow.tsx';
 import { PriorityIcon, StateDot } from './icons.tsx';
@@ -57,6 +58,8 @@ const PROPERTIES: { kind: PickerKind; label: string }[] = [
   { kind: 'due', label: 'picker.dueDate' },
   { kind: 'estimate', label: 'picker.estimate' },
   { kind: 'cycle', label: 'picker.cycle' },
+  { kind: 'project', label: 'picker.project' },
+  { kind: 'milestone', label: 'picker.milestone' },
 ];
 
 export function IssuePanelView({
@@ -136,10 +139,15 @@ export function IssuePanelView({
   // ---- properties ----
   // A team without cycles has no cycle property.
   const estimates = estimateScaleOf(data, issue.team_id) !== 'off';
+  // The project controls appear once the projects are known; the milestone only for an issue that has a project.
   const properties = PROPERTIES.filter(
     ({ kind }) =>
-      (kind !== 'cycle' || data.cycles !== undefined) && (kind !== 'estimate' || estimates),
+      (kind !== 'cycle' || data.cycles !== undefined) &&
+      (kind !== 'estimate' || estimates) &&
+      (kind !== 'project' || data.projects !== undefined) &&
+      (kind !== 'milestone' || (data.projects !== undefined && issue.project_id !== null)),
   );
+  const { milestones } = useMilestones(issue.workspace_id, data.projects ? issue.project_id : null);
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const state = data.statesById.get(issue.state_id);
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
@@ -185,6 +193,17 @@ export function IssuePanelView({
         // A cycle that is not loaded yet shows as dots, not as "No cycle".
         if (cycle) return cycleName(cycle, t);
         return issue.cycle_id ? t('filter.loading') : t('picker.cycle.none');
+      }
+      case 'project': {
+        const project = issue.project_id ? data.projectsById?.get(issue.project_id) : undefined;
+        return project ? project.name : t('filter.project.none');
+      }
+      case 'milestone': {
+        const milestone = milestones.find(
+          (candidate) => candidate.id === issue.project_milestone_id,
+        );
+        if (milestone) return milestone.name;
+        return issue.project_milestone_id ? t('filter.loading') : t('filter.milestone.none');
       }
     }
   };
