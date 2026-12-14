@@ -89,14 +89,16 @@ export function IssuesView({
   const { filter, display: chosen } = view;
   const board = chosen.layout === 'board';
   const hasCycles = data.cycles !== undefined;
+  const hasProjects = data.projects !== undefined;
   const noEstimates = estimatesOff(data);
-  // A link or a saved view may ask for what this team does not have (cycles) or this release does not show yet (projects):
-  // it falls back to the state grouping and leaves the property out, instead of drawing a column nobody can read.
+  // A link or a saved view may ask for what this team does not have (cycles) or what is not known yet (projects): it falls
+  // back to the state grouping and leaves the property out, instead of drawing a column nobody can read.
   const display = useMemo<ViewDisplay>(() => {
-    const offered = chosen.group === 'project' || (chosen.group === 'cycle' && !hasCycles);
+    const offered =
+      (chosen.group === 'project' && !hasProjects) || (chosen.group === 'cycle' && !hasCycles);
     const properties = chosen.properties.filter(
       (property) =>
-        property !== 'project' &&
+        (property !== 'project' || hasProjects) &&
         (property !== 'cycle' || hasCycles) &&
         (property !== 'estimate' || !noEstimates),
     );
@@ -107,14 +109,14 @@ export function IssuesView({
         ? { ...chosen, group: offered ? ('state' as const) : chosen.group, properties, order }
         : chosen;
     return board && !onBoard(base.group) ? { ...base, group: 'state' } : base;
-  }, [board, chosen, hasCycles, noEstimates]);
+  }, [board, chosen, hasCycles, hasProjects, noEstimates]);
   const menuGroups = useMemo(() => {
-    const offered = planningGroups(groups ?? TEAM_GROUPS, hasCycles);
+    const offered = planningGroups(groups ?? TEAM_GROUPS, hasCycles, hasProjects);
     return board ? offered.filter(onBoard) : offered;
-  }, [board, groups, hasCycles]);
+  }, [board, groups, hasCycles, hasProjects]);
   const menuProperties = useMemo(
-    () => planningProperties(hasCycles, !noEstimates),
-    [hasCycles, noEstimates],
+    () => planningProperties(hasCycles, !noEstimates, hasProjects),
+    [hasCycles, noEstimates, hasProjects],
   );
   const menuOrders = useMemo(
     () => ORDERS.filter((order) => order !== 'estimate' || !noEstimates),

@@ -2,6 +2,7 @@
 // local store and the writes still waiting in the outbox. Writes that never reached the server would be lost, so the
 // person is told how many first and may stay signed in.
 import { signOut as endSession } from '../auth/useSession.ts';
+import { projectsStore } from '../planning/projects-store.ts';
 import { outbox } from './outbox.ts';
 import { closeAllStores, wipeWorkspaceStore } from './persistence.ts';
 import { markSigningOut } from './signing-out.ts';
@@ -16,6 +17,8 @@ export type SignOutDeps = {
   /** Ends the session on the server. */
   logout: () => Promise<void>;
   wipeWorkspace: (workspaceId: string) => Promise<void>;
+  /** Lets go of what the screens keep in memory (the projects read over REST), whatever happens to the wipe. */
+  forgetMemory?: () => void;
   /** Leaves the page, so nothing of the signed-in screen stays in memory. */
   navigate: () => void;
   /** Tells the other tabs of this browser to let go of the device copy, and waits for them. */
@@ -61,6 +64,7 @@ export async function runSignOut(deps: SignOutDeps): Promise<'signed-out' | 'can
   } finally {
     // A wipe that fails must not keep the person signed in on a shared computer: every workspace is tried.
     await Promise.allSettled(deps.workspaceIds.map((id) => deps.wipeWorkspace(id)));
+    deps.forgetMemory?.();
     deps.announceDone?.();
     deps.navigate();
   }
@@ -81,6 +85,7 @@ export function signOutWorkspaces(
       await outbox.wipe(id);
       await wipeWorkspaceStore(id);
     },
+    forgetMemory: () => projectsStore.reset(),
     navigate: () => window.location.assign('/login'),
     announce: () => announceSignOut(),
     announceDone: () => announceSignedOut(),

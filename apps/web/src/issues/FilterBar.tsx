@@ -16,7 +16,16 @@ import { type PickerOption, PropertyPicker } from './pickers/PropertyPicker.tsx'
 import { StaleChip } from './StaleChip.tsx';
 
 /** The fields "+ Filter" offers. (`stateType` is only ever set by a link.) */
-const FIELDS = ['state', 'assignee', 'creator', 'priority', 'label', 'due', 'cycle'] as const;
+const FIELDS = [
+  'state',
+  'assignee',
+  'creator',
+  'priority',
+  'label',
+  'due',
+  'cycle',
+  'project',
+] as const;
 type Field = (typeof FIELDS)[number];
 const CHIP_FIELDS = [
   'state',
@@ -119,12 +128,15 @@ export function FilterBar({
         const cycle = data.cyclesById?.get(String(value));
         return { text: cycle ? cycleName(cycle, t) : t('filter.loading'), stale: null };
       }
-      // Projects and milestones have no names here yet: a link or a saved view may carry them, so the chip says so.
-      case 'project':
-        return {
-          text: t(value === NONE ? 'filter.project.none' : 'filter.project.some'),
-          stale: null,
-        };
+      case 'project': {
+        if (value === NONE) return { text: t('filter.project.none'), stale: null };
+        // Once the projects are known a chip names its project; one that is not among them (a link may carry any id) is not named.
+        const project = data.projectsById?.get(String(value));
+        if (project) return { text: project.name, stale: null };
+        return { text: t(data.projects ? 'filter.loading' : 'filter.project.some'), stale: null };
+      }
+      // Milestones have no names here: a link or a saved view may carry them, so the chip says so.
+
       case 'milestone':
         return {
           text: t(value === NONE ? 'filter.milestone.none' : 'filter.milestone.some'),
@@ -142,7 +154,12 @@ export function FilterBar({
   );
   const active = chips.length > 0 || Boolean(filter.text);
   // A team without cycles has no cycle filter.
-  const fields = FIELDS.filter((field) => field !== 'cycle' || data.cycles !== undefined);
+  // A workspace whose projects are not known has no project filter either.
+  const fields = FIELDS.filter(
+    (field) =>
+      (field !== 'cycle' || data.cycles !== undefined) &&
+      (field !== 'project' || data.projects !== undefined),
+  );
 
   const optionsFor = (field: Field): PickerOption[] => {
     const chosen = new Set(((filter[field] ?? []) as Value[]).map(String));
@@ -195,6 +212,15 @@ export function FilterBar({
           id: due,
           label: t(`filter.due.${due}`),
         }));
+      case 'project':
+        return [
+          { id: NONE, label: t('filter.project.none') },
+          ...(data.projects ?? []).map((project) => ({
+            id: project.id,
+            label: project.name,
+            ...(project.archivedAt ? { hint: t('projects.row.archived') } : {}),
+          })),
+        ];
       case 'cycle':
         return [
           { id: NONE, label: t('picker.cycle.none') },

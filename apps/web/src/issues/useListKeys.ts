@@ -9,7 +9,9 @@ export type PickerKind =
   | 'labels'
   | 'due'
   | 'estimate'
-  | 'cycle';
+  | 'cycle'
+  | 'project'
+  | 'milestone';
 
 export type ListActions = {
   next: () => void;

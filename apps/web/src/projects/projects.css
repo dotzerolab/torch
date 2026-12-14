@@ -1,0 +1,437 @@
+/* The projects list, its rows and the create dialog. Tokens only, so both themes follow. */
+.projects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.projects__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.projects__title {
+  margin: 0;
+  font: var(--title-font);
+}
+.projects__count {
+  margin: 0 auto 0 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.projects__filters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.projects__filters .field {
+  width: auto;
+  min-width: 140px;
+}
+.projects__archived {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.projects__note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.projects__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.project-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto auto auto auto minmax(96px, 120px);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--row-height) + var(--space-2));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.project-row:last-child {
+  border-bottom: 0;
+}
+.project-row:hover {
+  background: var(--bg-hover);
+}
+.project-row[data-archived="true"] {
+  color: var(--fg-subtle);
+}
+.project-row__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow: hidden;
+  color: var(--fg);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.project-row__link:hover {
+  text-decoration: underline;
+}
+.project-row__link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.project-row__flag,
+.project-row__nolead,
+.project-row__target,
+.project-row__percent {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.project-row__teams {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.project-chip {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  font: var(--id-font);
+}
+.project-row__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.progress {
+  position: relative;
+  display: inline-block;
+  flex: 1;
+  height: 6px;
+  min-width: 48px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-selected);
+}
+.progress__bar {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.project-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+.project-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--state-backlog);
+}
+.project-status[data-status="planned"] .project-status__dot {
+  background: var(--state-unstarted);
+}
+.project-status[data-status="started"] .project-status__dot {
+  background: var(--state-started);
+}
+.project-status[data-status="paused"] .project-status__dot {
+  background: var(--warning);
+}
+.project-status[data-status="completed"] .project-status__dot {
+  background: var(--state-completed);
+}
+.project-status[data-status="canceled"] .project-status__dot {
+  background: var(--state-canceled);
+}
+.health {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+}
+.health__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: transparent;
+}
+.health[data-health="on_track"] .health__dot {
+  border-color: var(--success);
+  background: var(--success);
+}
+.health[data-health="at_risk"] .health__dot {
+  border-color: var(--warning);
+  background: var(--warning);
+}
+.health[data-health="off_track"] .health__dot {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+.project-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: min(480px, 90vw);
+}
+.project-form label,
+.project-form legend {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.project-form__teams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.project-form__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg);
+  font-size: var(--text-md);
+}
+.project-form__dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.project-form__hint {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+}
+.project-form__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.project-form__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+@media (max-width: 720px) {
+  .project-row {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* One project */
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.project__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.project__back {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.project__title {
+  margin: 0 auto 0 0;
+  font: var(--title-font);
+}
+.project__banner,
+.project__note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
+}
+.project__banner {
+  border: 1px solid var(--warning);
+  color: var(--fg);
+  background: var(--bg-subtle);
+}
+.project__note {
+  color: var(--fg-muted);
+}
+.project__tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.project__tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.project__tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--fg);
+}
+.project__tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.project__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.overview__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+.overview__fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.overview__summary {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.project-section__title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.milestones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.milestones__list,
+.updates__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.milestone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--row-height) + var(--space-2));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.milestone__name {
+  flex: 1;
+  font-weight: 500;
+}
+.milestone__meta {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.milestone__actions,
+.milestone__edit,
+.update__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.milestone__edit {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.milestones__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.milestones__add .field {
+  width: auto;
+}
+.milestones__add .field:first-child {
+  flex: 1;
+  min-width: 12rem;
+}
+.update {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.update__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.update__by,
+.update__edited {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.update__actions {
+  margin-left: auto;
+}
+.update-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 640px;
+}
+.update-form label {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+/* Initiatives reuse the list and the detail of the projects; one row has no status column. */
+.initiative-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto auto minmax(140px, 180px);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--row-height) + var(--space-2));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.initiative-row:last-child {
+  border-bottom: 0;
+}
+.initiative-row:hover {
+  background: var(--bg-hover);
+}
+@media (max-width: 720px) {
+  .initiative-row {
+    grid-template-columns: 1fr auto;
+  }
+}

@@ -7,6 +7,7 @@ import { Clock } from 'lucide-react';
 import { type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Avatar } from '../design/components/Avatar.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
+import { useMilestones } from '../planning/useMilestones.ts';
 import { useRowDnd } from './DragLayer.tsx';
 import { estimateScaleOf, type TeamData } from './data.ts';
 import { PriorityIcon, StateDot } from './icons.tsx';
@@ -17,7 +18,9 @@ import { CyclePicker } from './pickers/CyclePicker.tsx';
 import { DatePicker } from './pickers/DatePicker.tsx';
 import { EstimatePicker } from './pickers/EstimatePicker.tsx';
 import { LabelPicker, labelDiff } from './pickers/LabelPicker.tsx';
+import { MilestonePicker } from './pickers/MilestonePicker.tsx';
 import { PriorityPicker } from './pickers/PriorityPicker.tsx';
+import { ProjectPicker } from './pickers/ProjectPicker.tsx';
 import { StatePicker } from './pickers/StatePicker.tsx';
 import type { PickerKind } from './useListKeys.ts';
 
@@ -161,6 +164,7 @@ export function PickerBody({
   data,
   meId,
   today,
+  teamIds,
   onUpdate,
   onClose,
 }: {
@@ -169,6 +173,8 @@ export function PickerBody({
   data: TeamData;
   meId: string;
   today: string;
+  /** The teams a project must list to be offered: the issue's own team unless a bulk change names more. */
+  teamIds?: readonly string[];
   onUpdate: (patch: IssueUpdateInput) => void;
   onClose: () => void;
 }) {
@@ -237,7 +243,47 @@ export function PickerBody({
           onClose={onClose}
         />
       );
+    case 'project':
+      return (
+        <ProjectPicker
+          projects={data.projects ?? []}
+          teamIds={teamIds ?? [issue.team_id]}
+          value={issue.project_id}
+          onChange={(projectId) => onUpdate({ projectId })}
+          onClose={onClose}
+        />
+      );
+    case 'milestone':
+      return (
+        <MilestoneField
+          workspaceId={issue.workspace_id}
+          projectId={issue.project_id}
+          value={issue.project_milestone_id}
+          onChange={(projectMilestoneId) => onUpdate({ projectMilestoneId })}
+          onClose={onClose}
+        />
+      );
   }
+}
+
+/** The milestones of the issue's project are read when the picker opens. */
+function MilestoneField({
+  workspaceId,
+  projectId,
+  value,
+  onChange,
+  onClose,
+}: {
+  workspaceId: string;
+  projectId: string | null;
+  value: string | null;
+  onChange: (milestoneId: string | null) => void;
+  onClose: () => void;
+}) {
+  const { milestones } = useMilestones(workspaceId, projectId);
+  return (
+    <MilestonePicker milestones={milestones} value={value} onChange={onChange} onClose={onClose} />
+  );
 }
 
 type Chip = { id: string; name: string; color: string };
@@ -336,6 +382,8 @@ export const IssueRow = memo(function IssueRow({
   const testKey = String(issue.number > 0 ? issue.number : issue.id);
   const state = data.statesById.get(issue.state_id);
   const cycle = issue.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
+  // Only a project the person sees has a name here: one that is not in the list is not drawn.
+  const project = issue.project_id ? data.projectsById?.get(issue.project_id) : undefined;
   const assignee = issue.assignee_id ? data.membersById.get(issue.assignee_id) : undefined;
   const chips = row.labelIds.flatMap((id) => {
     const label = data.labelsById.get(id);
@@ -438,6 +486,16 @@ export const IssueRow = memo(function IssueRow({
                 onPick={() => handlers.onPicker(row, 'cycle')}
               >
                 {cycleName(cycle, t)}
+              </Cell>
+            ) : null}
+            {has('project') && project ? (
+              <Cell
+                editable={editable}
+                label={`${t('picker.project')}: ${project.name}`}
+                className="issue-cell--project"
+                onPick={() => handlers.onPicker(row, 'project')}
+              >
+                {project.name}
               </Cell>
             ) : null}
             {has('due') ? (

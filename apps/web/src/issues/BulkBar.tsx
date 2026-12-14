@@ -22,6 +22,7 @@ const KINDS: { kind: PickerKind; label: string }[] = [
   { kind: 'labels', label: 'picker.labels' },
   { kind: 'due', label: 'picker.dueDate' },
   { kind: 'cycle', label: 'picker.cycle' },
+  { kind: 'project', label: 'picker.project' },
 ];
 
 export type BulkHandlers = {
@@ -102,7 +103,14 @@ export function BulkBar({
   // What the pickers show as current: the first selected issue's values, and the labels they all have.
   const current: IssueRow = { ...first, labelIds: commonLabels(selected) };
   // A team without cycles has no cycle button.
-  const kinds = KINDS.filter(({ kind }) => kind !== 'cycle' || data.cycles !== undefined);
+  // A workspace whose projects are not known has no project button.
+  const kinds = KINDS.filter(
+    ({ kind }) =>
+      (kind !== 'cycle' || data.cycles !== undefined) &&
+      (kind !== 'project' || data.projects !== undefined),
+  );
+  // A project is offered only when it lists the team of every selected issue.
+  const teamIds = [...new Set(selected.map((row) => row.issue.team_id))];
 
   return (
     <div className="bulk-bar" role="toolbar" aria-label={t('bulk.label')} data-testid="bulk-bar">
@@ -132,6 +140,7 @@ export function BulkBar({
             data={data}
             meId={meId}
             today={today}
+            teamIds={teamIds}
             onUpdate={(patch) => {
               void run(patch, onUpdate, { archivedIsRefused: true });
             }}

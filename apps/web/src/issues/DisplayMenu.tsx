@@ -17,12 +17,18 @@ import { useT } from '../design/locale.tsx';
 /** Grouping offered on a team screen: the team is the same for every row, so grouping by it says nothing. */
 export const TEAM_GROUPS = GROUPS.filter((group) => group !== 'team');
 
-/** Grouping and properties of the planning fields: the cycle only for a team that has cycles, the project not offered yet. */
-export const planningGroups = (groups: readonly ViewDisplay['group'][], cycles: boolean) =>
-  groups.filter((group) => group !== 'project' && (group !== 'cycle' || cycles));
-export const planningProperties = (cycles: boolean, estimates = true) =>
+/** Grouping and properties of the planning fields: the cycle only for a team that has cycles, the project once projects are known. */
+export const planningGroups = (
+  groups: readonly ViewDisplay['group'][],
+  cycles: boolean,
+  projects = false,
+) => groups.filter((group) => (group !== 'project' || projects) && (group !== 'cycle' || cycles));
+export const planningProperties = (cycles: boolean, estimates = true, projects = false) =>
   PROPERTY_IDS.filter(
-    (id) => id !== 'project' && (id !== 'cycle' || cycles) && (id !== 'estimate' || estimates),
+    (id) =>
+      (id !== 'project' || projects) &&
+      (id !== 'cycle' || cycles) &&
+      (id !== 'estimate' || estimates),
   );
 
 export function DisplayMenu({

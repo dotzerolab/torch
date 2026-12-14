@@ -12,6 +12,7 @@ import { Input } from '../design/components/Input.tsx';
 import { Popover } from '../design/components/Popover.tsx';
 import { useLocale, useT } from '../design/locale.tsx';
 import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
+import { useMilestones } from '../planning/useMilestones.ts';
 import { templateErrorMessage } from '../templates/errors.ts';
 import { TemplatePicker } from '../templates/TemplatePicker.tsx';
 import { fieldsOfDraft, templateToDraft } from '../templates/template-draft.ts';
@@ -33,6 +34,8 @@ const PROPERTIES: { kind: PickerKind; label: string }[] = [
   { kind: 'due', label: 'picker.dueDate' },
   { kind: 'estimate', label: 'picker.estimate' },
   { kind: 'cycle', label: 'picker.cycle' },
+  { kind: 'project', label: 'picker.project' },
+  { kind: 'milestone', label: 'picker.milestone' },
 ];
 
 /** What the dialog collects: an issue without its team, which the dialog is given. */
@@ -50,6 +53,10 @@ function toInput(teamId: string, draft: Draft): IssueCreateInput {
   if (draft.estimate !== undefined) input.estimate = draft.estimate;
   if (draft.parentId !== undefined) input.parentId = draft.parentId;
   if (draft.cycleId !== undefined) input.cycleId = draft.cycleId;
+  if (draft.projectId != null) {
+    input.projectId = draft.projectId;
+    if (draft.projectMilestoneId != null) input.projectMilestoneId = draft.projectMilestoneId;
+  }
   return input;
 }
 
@@ -121,9 +128,19 @@ export function CreateIssueDialog({
 
   // A team without cycles has no cycle property.
   const estimates = estimateScaleOf(data, team.id) !== 'off';
+  // A template holds no project; a new issue has the project controls once the projects are known, and a milestone once it
+  // has a project.
   const properties = PROPERTIES.filter(
     ({ kind }) =>
-      (kind !== 'cycle' || data.cycles !== undefined) && (kind !== 'estimate' || estimates),
+      (kind !== 'cycle' || data.cycles !== undefined) &&
+      (kind !== 'estimate' || estimates) &&
+      (kind !== 'project' || (!editing && data.projects !== undefined)) &&
+      (kind !== 'milestone' ||
+        (!editing && data.projects !== undefined && draft.projectId != null)),
+  );
+  const { milestones } = useMilestones(
+    team.workspaceId,
+    data.projects ? (draft.projectId ?? null) : null,
   );
 
   // Focus lands on the title once the dialog is there (and again after "Create more").
@@ -140,6 +157,13 @@ export function CreateIssueDialog({
       if (patch.estimate !== undefined) next.estimate = patch.estimate;
       if (patch.dueDate !== undefined) next.dueDate = patch.dueDate;
       if (patch.cycleId !== undefined) next.cycleId = patch.cycleId;
+      if (patch.projectId !== undefined) {
+        next.projectId = patch.projectId;
+        // The milestone belongs to the project: another project starts without one, as the server does.
+        if (patch.projectMilestoneId === undefined) delete next.projectMilestoneId;
+      }
+      if (patch.projectMilestoneId !== undefined)
+        next.projectMilestoneId = patch.projectMilestoneId;
       if (patch.addLabelIds || patch.removeLabelIds) {
         const removed = new Set(patch.removeLabelIds ?? []);
         const kept = (current.labelIds ?? []).filter((id) => !removed.has(id));
@@ -245,6 +269,16 @@ export function CreateIssueDialog({
       case 'cycle': {
         const cycle = issue?.cycle_id ? data.cyclesById?.get(issue.cycle_id) : undefined;
         return cycle ? cycleName(cycle, t) : t('picker.cycle.none');
+      }
+      case 'project': {
+        const project = issue?.project_id ? data.projectsById?.get(issue.project_id) : undefined;
+        return project ? project.name : t('filter.project.none');
+      }
+      case 'milestone': {
+        const milestone = milestones.find(
+          (candidate) => candidate.id === issue?.project_milestone_id,
+        );
+        return milestone ? milestone.name : t('filter.milestone.none');
       }
     }
   };

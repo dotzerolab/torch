@@ -2,6 +2,7 @@
 // states and labels of each team that has a row (snapshots, no connection kept). A screen adds exactly one live shape.
 import { useLiveQuery } from '@tanstack/react-db';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { useProjects } from '../planning/useProjects.ts';
 import type {
   SyncedIssue,
   SyncedIssueLabel,
@@ -18,7 +19,7 @@ import { applyLabelEdits, labelEditsFromWrites, recentLabelEdits } from './model
 import { buildRows } from './model/row-model.ts';
 
 /** What the rows of several collections need of them: read the rows, hear a change, know when the first answer is in. */
-type Source<T> = {
+export type Source<T> = {
   readonly toArray: readonly T[];
   isReady(): boolean;
   onFirstReady(callback: () => void): () => void;
@@ -26,7 +27,7 @@ type Source<T> = {
 };
 
 /** The rows of as many collections as there are teams, together; the number changes with the rows on screen. */
-function useRowsOf<T>(given: readonly Source<T>[]): { rows: T[]; ready: boolean } {
+export function useRowsOf<T>(given: readonly Source<T>[]): { rows: T[]; ready: boolean } {
   const [version, bump] = useReducer((count: number) => count + 1, 0);
   // The same collections in a new array are the same sources: only a new instance changes what is subscribed to.
   const last = useRef(given);
@@ -54,7 +55,7 @@ function useRowsOf<T>(given: readonly Source<T>[]): { rows: T[]; ready: boolean 
 }
 
 /** Every `n`-th collection of an array read three at a time: the states, the labels and the label links of each team. */
-const every = <T>(items: readonly T[], offset: number): T[] =>
+export const every = <T>(items: readonly T[], offset: number): T[] =>
   items.filter((_, index) => index % 3 === offset);
 
 export function useMyIssues(
@@ -78,6 +79,7 @@ export function useMyIssues(
     query: (q) => q.from({ row: workspaceLabelsCollection }),
   });
   const writes = usePendingWrites(workspaceId);
+  const projects = useProjects(workspaceId);
 
   // A row of a team that is no longer in the person's teams is not shown, whatever the shape still holds: the team list
   // answers first, and the shape follows with its own restart.
@@ -134,6 +136,7 @@ export function useMyIssues(
         ready: ready && states.ready && labels.ready && links.ready,
         statesReady: states.ready,
         teams,
+        projects: projects.ready ? projects.projects : undefined,
       }),
       teamKeys,
     }),
@@ -148,6 +151,8 @@ export function useMyIssues(
       members.data,
       ready,
       teams,
+      projects.ready,
+      projects.projects,
     ],
   );
   const names = useMemo(

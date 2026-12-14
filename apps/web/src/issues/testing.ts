@@ -1,4 +1,6 @@
 // Plain objects for the tests of the issue screens: a team's states, members and labels, and rows to put in them.
+
+import type { ProjectDto } from '../planning/types.ts';
 import type {
   SyncedCycle,
   SyncedIssue,
@@ -132,4 +134,40 @@ export function makeCycleData(extra: Partial<TeamData> = {}): TeamData {
 /** `makeData` for a team (id `t`, as the rows are) whose estimate scale is `scale`. */
 export function makeScaleData(scale: 'off' | 'linear' | 'fibonacci' | 'exponential'): TeamData {
   return makeData({ estimateScales: new Map([['t', scale]]) });
+}
+
+/** The projects the person sees, for the tests of the project fields: three that list the team `t` (one archived) and one that does not. */
+export const PROJECTS: ProjectDto[] = [
+  ['p1', 'Apollo', ['t'], null],
+  ['p2', 'Beta', ['t', 'u'], null],
+  ['p3', 'Other', ['u'], null],
+  ['p4', 'Old', ['t'], '2026-02-01T00:00:00Z'],
+].map(([id, name, teamIds, archivedAt]) => ({
+  id: id as string,
+  name: name as string,
+  icon: null,
+  summary: '',
+  leadId: null,
+  status: 'started' as const,
+  startDate: null,
+  targetDate: null,
+  health: null,
+  healthAt: null,
+  createdBy: 'me',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  archivedAt: archivedAt as string | null,
+  teamIds: teamIds as string[],
+  memberIds: [],
+  progress: { issues: 0, done: 0, points: 0, donePoints: 0 },
+  canEdit: true,
+}));
+
+/** `makeData` for a workspace whose projects are known (the project fields are offered only then). */
+export function makeProjectData(extra: Partial<TeamData> = {}): TeamData {
+  return makeData({
+    projects: PROJECTS,
+    projectsById: new Map(PROJECTS.map((project) => [project.id, project])),
+    ...extra,
+  });
 }
