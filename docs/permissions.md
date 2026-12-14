@@ -294,6 +294,9 @@ A project can span several teams, so it is judged by the list of its teams. Each
   not being a guest.
 - **Changing the cycle, triage and estimate settings of a team is for an owner or admin who sees the team.**
 - **Working the triage queue of a team (accept, decline, snooze) needs seeing the team and not being a guest.**
+- **A guest is locked into triage.** On a team with triage on, a guest's new issue always starts in the triage state (the state
+  they ask for is ignored), and a guest cannot move an issue out of a triage state, their own included (403
+  `triage_locked`). Service accounts and every other role are not locked; with triage off nobody is.
 
 ## How the server answers
 

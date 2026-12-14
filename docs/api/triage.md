@@ -8,11 +8,16 @@ outsiders create wait in the team's triage state until somebody who works the qu
 ## Rules in short
 
 - **Where a new issue starts.** With triage on, a new issue made by a guest or through a service token starts in the
-  team's first open (not archived) state of type `triage`, unless the request names a `stateId`. Everyone else, a team with
-  triage off and a team that has no open triage state start in the first backlog state (else the first unstarted one), as
-  before. The create answer has the same shape either way; only `stateId` differs.
-  This is where outsiders' issues land by default, not a lock: a guest can still name a `stateId` on create, or move their
-  own issue out of the triage state with an ordinary edit.
+  team's first open (not archived) state of type `triage`. A service token may name a `stateId` instead; a guest's
+  `stateId` is ignored (no error, whatever the id is). Everyone else, a team with triage off and a team that has no open
+  triage state start in the first backlog state (else the first unstarted one), as before. The create answer has the same
+  shape either way; only `stateId` differs.
+- **A guest is locked in.** On a team with triage on, a guest cannot move an issue out of a triage-type state, their own
+  issue included: an update that names another `stateId` is refused with 403 `triage_locked` and nothing is written (the
+  other fields of the same update are not applied either). Naming the state the issue is already in is not a move.
+  Editing anything else on the issue is unchanged. A member, an admin or an owner decides where the issue goes (accept,
+  decline, duplicate, or an ordinary edit). Service tokens are not locked, and the lock follows the team's switch: with
+  triage off a guest moves their issue as before.
 - **Who works the queue.** Anybody who sees the team except a guest: owners, admins and members. A guest is refused with
   403 `forbidden`, an issue of a team the caller cannot see is 404 `not_found`.
 - **Each action needs an issue that is in a triage-type state right now.** Any other state is 409 `not_in_triage`; so is
@@ -67,6 +72,7 @@ answer for a guest is `{ "counts": [] }`, not a refusal. Teams the caller cannot
 | 400    | `invalid_assignee` | `assigneeId` is not a member who can see the team.                               |
 | 401    | `unauthenticated`  | No session.                                                                      |
 | 403    | `forbidden`        | The caller is a guest.                                                           |
+| 403    | `triage_locked`    | An issue edit by a guest that moves an issue out of a triage state, on a team with triage on (`PATCH /issues/:issueId`, not a triage action). |
 | 404    | `not_found`        | The issue (or the issue named as the original) does not exist or sits in a team the caller cannot see. |
 | 409    | `not_in_triage`    | The issue is not in a triage-type state.                                         |
 | 409    | `no_target_state`  | The team has no state to move the issue to (no canceled state, or no unstarted and no backlog state). |
