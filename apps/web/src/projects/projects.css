@@ -306,6 +306,9 @@
   gap: var(--space-3);
 }
 .overview__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -371,7 +374,15 @@
 .milestones__add {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+.milestones__add .field {
+  width: auto;
+}
+.milestones__add .field:first-child {
+  flex: 1;
+  min-width: 12rem;
 }
 .update {
   padding: var(--space-3);
@@ -401,4 +412,26 @@
 .update-form label {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+/* Initiatives reuse the list and the detail of the projects; one row has no status column. */
+.initiative-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto auto minmax(140px, 180px);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--row-height) + var(--space-2));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.initiative-row:last-child {
+  border-bottom: 0;
+}
+.initiative-row:hover {
+  background: var(--bg-hover);
+}
+@media (max-width: 720px) {
+  .initiative-row {
+    grid-template-columns: 1fr auto;
+  }
 }

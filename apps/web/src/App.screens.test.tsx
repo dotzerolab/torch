@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RouteScreen } from './App.tsx';
 import { LocaleProvider } from './design/locale.tsx';
@@ -15,6 +15,12 @@ vi.mock('./triage/TriageScreen.tsx', () => ({ TriageScreen: () => <p>triage scre
 
 // The project screens read the shell and the store of projects: here they only need to be told apart.
 vi.mock('./projects/ProjectsScreen.tsx', () => ({ ProjectsScreen: () => <p>projects screen</p> }));
+vi.mock('./initiatives/InitiativesScreen.tsx', () => ({
+  InitiativesScreen: () => <p>initiatives screen</p>,
+}));
+vi.mock('./initiatives/InitiativeScreen.tsx', () => ({
+  InitiativeScreen: () => <p>initiative screen</p>,
+}));
 
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -30,16 +36,15 @@ function at(path: string, locale: 'en' | 'it' = 'en') {
 afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('RouteScreen', () => {
-  it.each([
-    ['/roadmap', 'Roadmap'],
-    ['/initiatives', 'Initiatives'],
-    [`/initiatives/${GUID}`, 'Initiatives'],
-  ])('%s opens its screen, a placeholder until the screen itself lands', async (path, title) => {
-    at(path);
+  it.each([['/roadmap', 'Roadmap']])(
+    '%s opens its screen, a placeholder until the screen itself lands',
+    async (path, title) => {
+      at(path);
 
-    expect(await screen.findByText(title)).toBeInTheDocument();
-    expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
-  });
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+    },
+  );
 
   it('names the placeholder in the language of the page', async () => {
     at('/roadmap', 'it');
@@ -70,6 +75,14 @@ describe('RouteScreen', () => {
 
     expect(await screen.findByText('projects screen')).toBeInTheDocument();
     expect(screen.queryByText('issues screen')).not.toBeInTheDocument();
+  });
+
+  it('/initiatives and /initiatives/:id open the initiative screens', async () => {
+    at('/initiatives');
+    expect(await screen.findByText('initiatives screen')).toBeInTheDocument();
+    cleanup();
+    at(`/initiatives/${GUID}`);
+    expect(await screen.findByText('initiative screen')).toBeInTheDocument();
   });
 
   it('keeps the settings and issue routes where they were', async () => {
