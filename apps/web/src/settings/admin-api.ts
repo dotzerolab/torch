@@ -10,6 +10,7 @@ import type {
   WorkflowStateUpdateInput,
 } from '@torch/shared/mutations/workflow';
 import type { Role } from '@torch/shared/permissions';
+import type { TeamSettings, TeamSettingsInput } from '@torch/shared/planning/team-settings';
 import type { TemplateDto, TemplateInput, TemplateUpdateInput } from '@torch/shared/templates';
 import type { SavedViewDto, SavedViewInput, SavedViewUpdateInput } from '@torch/shared/views';
 import { apiFetch } from '../api.ts';
@@ -111,6 +112,13 @@ export const adminApi = {
   removeTeamMember: (ws: string, teamId: string, memberId: string) =>
     apiFetch<{ txid: number }>(`${base(ws)}/teams/${teamId}/members/${memberId}`, send('DELETE')),
   privateTeams: (ws: string) => apiFetch<{ teams: DirectoryTeam[] }>(`${base(ws)}/admin/teams`),
+
+  // The planning settings of a team (cycles, triage, estimate scale): read and written over REST; the write answers the
+  // txid of the `teams` row it changed, which the sidebar follows through the synced teams shape.
+  getTeamSettings: (ws: string, teamId: string) =>
+    apiFetch<{ settings: TeamSettings }>(`${base(ws)}/teams/${teamId}/settings`),
+  updateTeamSettings: (ws: string, teamId: string, patch: TeamSettingsInput) =>
+    apiFetch<{ txid: number }>(`${base(ws)}/teams/${teamId}/settings`, send('PATCH', patch)),
 
   // Workflow states and labels: online writes; the screens read the snapshots and ask for them again after each write.
   createState: (ws: string, teamId: string, input: WorkflowStateCreateInput) =>
