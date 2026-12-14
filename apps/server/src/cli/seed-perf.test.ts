@@ -1,8 +1,13 @@
 import {
+  initiative,
+  initiativeProject,
   issue,
   issueLabel,
   label,
   member,
+  project,
+  projectMilestone,
+  projectTeam,
   team,
   teamMember,
   workflowState,
@@ -12,7 +17,7 @@ import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Orm } from '../db.ts';
 import { withTempDatabase } from '../test/fixtures.ts';
-import { PERF_ISSUES, seedPerf } from './seed-perf.ts';
+import { PERF_INITIATIVES, PERF_ISSUES, PERF_PROJECTS, seedPerf } from './seed-perf.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -66,12 +71,16 @@ describe.skipIf(!databaseUrl)('seedPerf (Postgres)', () => {
       ) => (await db.orm.select({ n: sql<number>`count(*)::int` }).from(table))[0]?.n;
       expect(await count(workspace)).toBe(1);
       expect(await count(member)).toBe(2);
-      expect(await count(team)).toBe(1);
-      expect(await count(teamMember)).toBe(2);
+      // The performance team, and PERF2: a second team of the projects that have two, with no issues.
+      expect(await count(team)).toBe(2);
+      expect(await count(teamMember)).toBe(4);
       expect(await count(workflowState)).toBeGreaterThan(0);
       expect(await count(issue)).toBe(1200);
       const [row] = await db.orm.select().from(team).where(eq(team.key, 'PERF'));
       expect(row?.issueCounter).toBe(1200);
+      const [perf2] = await db.orm.select().from(team).where(eq(team.key, 'PERF2'));
+      expect(perf2?.issueCounter).toBe(0);
+      expect(await count(workflowState)).toBeGreaterThan(0);
       const numbers = await db.orm
         .select({ min: sql<number>`min(number)::int`, max: sql<number>`max(number)::int` })
         .from(issue);
@@ -175,6 +184,135 @@ describe.skipIf(!databaseUrl)('seedPerf (Postgres)', () => {
 
       await seedPerf(db.orm, { issues: 1200 });
       expect(await shape(db.orm)).toEqual(complete);
+    });
+  });
+
+  // The roadmap is measured on 500 projects: statuses, leads and dates come from the project number, so two runs (and two
+  // machines) see the same data.
+  const projectShape = async (orm: Orm) => {
+    const n = async (query: Promise<{ n: number }[]>) => (await query)[0]?.n;
+    const count = sql<number>`count(*)::int`;
+    return {
+      projects: await n(orm.select({ n: count }).from(project)),
+      unscheduled: await n(
+        orm.select({ n: count }).from(project).where(sql`${project.startDate} is null`),
+      ),
+      milestones: await n(orm.select({ n: count }).from(projectMilestone)),
+      projectTeams: await n(orm.select({ n: count }).from(projectTeam)),
+      initiatives: await n(orm.select({ n: count }).from(initiative)),
+      initiativeLinks: await n(orm.select({ n: count }).from(initiativeProject)),
+      inProjects: await n(orm.select({ n: count }).from(issue).where(isNotNull(issue.projectId))),
+    };
+  };
+  const fingerprint = async (orm: Orm) =>
+    orm
+      .select({
+        name: project.name,
+        status: project.status,
+        startDate: project.startDate,
+        targetDate: project.targetDate,
+        health: project.health,
+      })
+      .from(project)
+      .orderBy(project.name);
+
+  it('running the seed twice leaves 500 projects', async () => {
+    vi.stubEnv('APP_URL', 'http://localhost:5173');
+    expect(PERF_PROJECTS).toBe(500);
+    expect(PERF_INITIATIVES).toBe(8);
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      const first = await projectShape(db.orm);
+      expect(first).toEqual({
+        projects: 500,
+        // About a tenth have no dates.
+        unscheduled: 50,
+        // Three milestones on every second project.
+        milestones: 750,
+        // Every project is in PERF; every fifth is also in PERF2.
+        projectTeams: 600,
+        initiatives: 8,
+        initiativeLinks: expect.any(Number),
+        // Every 25th issue is in a project, so the progress aggregate has work.
+        inProjects: 48,
+      });
+      expect(first.initiativeLinks).toBeGreaterThanOrEqual(500);
+      const [stamp] = await db.orm.select({ at: project.updatedAt }).from(project).limit(1);
+
+      await seedPerf(db.orm, { issues: 1200 });
+      expect(await projectShape(db.orm)).toEqual(first);
+      const [again] = await db.orm.select({ at: project.updatedAt }).from(project).limit(1);
+      expect(again?.at).toEqual(stamp?.at);
+    });
+  });
+
+  it('repairs a workspace that lost some of its projects, and only those', async () => {
+    vi.stubEnv('APP_URL', 'http://localhost:5173');
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      const complete = await projectShape(db.orm);
+      await db.orm.delete(projectMilestone);
+      await db.orm.delete(initiativeProject);
+      await db.orm.update(issue).set({ projectId: null, projectMilestoneId: null });
+      await db.orm
+        .delete(projectTeam)
+        .where(
+          sql`${projectTeam.projectId} in (select id from project where name like 'Perf project 00%')`,
+        );
+      await db.orm.delete(project).where(sql`${project.name} like 'Perf project 00%'`);
+      expect((await projectShape(db.orm)).projects).toBeLessThan(500);
+      await seedPerf(db.orm, { issues: 1200 });
+      expect(await projectShape(db.orm)).toEqual(complete);
+    });
+  });
+
+  it('titles and dates are the same on two runs', async () => {
+    vi.stubEnv('APP_URL', 'http://localhost:5173');
+    let one: Awaited<ReturnType<typeof fingerprint>> = [];
+    let two: Awaited<ReturnType<typeof fingerprint>> = [];
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      one = await fingerprint(db.orm);
+    });
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      two = await fingerprint(db.orm);
+    });
+    expect(one).toHaveLength(500);
+    expect(two).toEqual(one);
+    expect(one[0]?.name).toBe('Perf project 001');
+    // Dates spread across 2026 to 2028, and a project never ends before it starts.
+    const starts = one.flatMap((row) => (row.startDate ? [row.startDate] : [])).sort();
+    expect(starts[0]?.slice(0, 4)).toBe('2026');
+    expect(starts.at(-1)?.slice(0, 4)).toBe('2028');
+    for (const row of one) {
+      if (row.startDate && row.targetDate) expect(row.targetDate >= row.startDate).toBe(true);
+    }
+  });
+
+  it('the 10,000-issue numbers are unchanged by the projects', async () => {
+    vi.stubEnv('APP_URL', 'http://localhost:5173');
+    await withTempDatabase(async (db) => {
+      await seedPerf(db.orm, { issues: 1200 });
+      expect(await shape(db.orm)).toEqual({
+        labels: 6,
+        groups: 1,
+        children: 2,
+        labelled: 400,
+        estimates: 600,
+        due: 240,
+        subIssues: 24,
+      });
+      const numbers = await db.orm
+        .select({ min: sql<number>`min(number)::int`, max: sql<number>`max(number)::int` })
+        .from(issue);
+      expect(numbers[0]).toEqual({ min: 1, max: 1200 });
+      // PERF2 has no issue, and an issue in a project is in a team of that project.
+      const strays = await db.orm.execute(sql`
+        select count(*)::int as n from issue i
+         where i.project_id is not null
+           and not exists (select 1 from project_team pt where pt.project_id = i.project_id and pt.team_id = i.team_id)`);
+      expect(strays.rows[0]).toEqual({ n: 0 });
     });
   });
 });
