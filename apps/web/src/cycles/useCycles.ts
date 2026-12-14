@@ -2,12 +2,12 @@
 // for the active cycle only, its stats (one request). The pure helpers here are the rules the list shows by.
 import { useLiveQuery } from '@tanstack/react-db';
 import type { CycleStats } from '@torch/shared/planning/cycle-stats';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api.ts';
 import { compareCycles, cyclePhase } from '../issues/model/cycles.ts';
 import { adminApi } from '../settings/admin-api.ts';
 import type { SyncedCycle, SyncedTeam } from '../sync/collections.ts';
-import { useSnapshot, useSnapshots } from '../sync/snapshot-hooks.ts';
+import { refresher, useSnapshot, useSnapshots } from '../sync/snapshot-hooks.ts';
 
 /** How many completed cycles the list shows before it folds the older ones. */
 export const COMPLETED_VISIBLE = 6;
@@ -78,6 +78,13 @@ export function useCycles(workspaceId: string, team: SyncedTeam): CyclesState {
   const { data: rows } = live;
   const groups = useMemo(() => splitCycles(rows), [rows]);
 
+  // The scheduler starts and closes cycles without this page knowing: opening a cycle screen reads the cycles again at
+  // once, whatever the age of the last read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one read per screen opening
+  useEffect(() => {
+    refresher.request({ kind: 'cycles', workspaceId, teamId: team.id }, { now: true });
+  }, [workspaceId, team.id]);
+
   const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
@@ -117,6 +124,40 @@ export function useCycles(workspaceId: string, team: SyncedTeam): CyclesState {
     zone,
     stats: activeId && read?.id === activeId ? read.stats : null,
     statsError: activeId !== undefined && failed === activeId,
+  };
+}
+
+/** The numbers of one cycle (any phase), read once and again on `reload()` (after the cycle was completed, say). */
+export function useCycleDetail(
+  workspaceId: string,
+  cycleId: string | undefined,
+): { stats: CycleStats | null; error: boolean; reload: () => void } {
+  const [version, setVersion] = useState(0);
+  const [read, setRead] = useState<{ id: string; stats: CycleStats } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the signal to read again
+  useEffect(() => {
+    if (!cycleId) return;
+    let current = true;
+    fetchCycleDetail(workspaceId, cycleId).then(
+      ({ stats }) => {
+        if (!current) return;
+        setRead({ id: cycleId, stats });
+        setFailed(null);
+      },
+      () => {
+        if (current) setFailed(cycleId);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [workspaceId, cycleId, version]);
+  const reload = useCallback(() => setVersion((count) => count + 1), []);
+  return {
+    stats: cycleId && read?.id === cycleId ? read.stats : null,
+    error: cycleId !== undefined && failed === cycleId,
+    reload,
   };
 }
 

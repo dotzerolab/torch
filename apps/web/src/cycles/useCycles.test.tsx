@@ -35,11 +35,13 @@ function local(rows: SyncedCycle[]) {
 
 const asked: { kind: string }[] = [];
 let rows: SyncedCycle[] = [];
+const request = vi.hoisted(() => vi.fn());
 vi.mock('../sync/snapshot-hooks.ts', () => ({
   useSnapshot: (key: { kind: string }) => {
     asked.push(key);
     return store.current;
   },
+  refresher: { request },
 }));
 const store: { current: ReturnType<typeof local> } = { current: undefined as never };
 
@@ -142,6 +144,7 @@ function Probe() {
 
 beforeEach(() => {
   asked.length = 0;
+  request.mockClear();
   apiFetch.mockReset();
   rows = [
     cycle(3, { started_at: '2027-03-13T00:00:00Z' }),
@@ -175,6 +178,15 @@ describe('useCycles', () => {
       expect(screen.getByTestId('out')).toHaveTextContent('ready|-|Europe/Rome|-'),
     );
     expect(apiFetch.mock.calls.some((call) => String(call[0]).includes('/cycles/'))).toBe(false);
+  });
+
+  it('reads the cycles again when the screen opens, whatever the age of the last read', async () => {
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId('out')).toHaveTextContent('ready'));
+    expect(request).toHaveBeenCalledWith(
+      { kind: 'cycles', workspaceId: 'w1', teamId: 't1' },
+      { now: true },
+    );
   });
 
   it('no live shape added: the screen reads the cycles snapshot and nothing else', async () => {
