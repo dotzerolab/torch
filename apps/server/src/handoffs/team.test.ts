@@ -1,7 +1,9 @@
 import { handoffRecipient, loginToken, member, session } from '@torch/shared/db/schema';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { createWorkspaceFixture } from '../test/fixtures.ts';
+import { createSessionsForMembers } from '../auth/sessions.ts';
+import { cleanupExpiredRows } from '../db/cleanup.ts';
+import { createWorkspaceFixture, withTempDatabase } from '../test/fixtures.ts';
 import { actorOf, type Who } from '../test/issue-helpers.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { getTeamLoad, listTeamPeople } from './team.ts';
@@ -43,38 +45,60 @@ describe.skipIf(!databaseUrl)('team list and team load', () => {
       }
     });
 
-    it('activated is false until the first sign-in', async () => {
+    const activatedOf = async (w: Awaited<ReturnType<typeof world>>, who: Who, orm = w.db.orm) =>
+      got(await listTeamPeople(orm, await w.who('owner'))).value.people.find(
+        (p) => p.id === w.f.members[who].id,
+      )?.activated;
+    const signIn = (w: Awaited<ReturnType<typeof world>>, who: Who, now: Date, orm = w.db.orm) =>
+      orm.transaction((tx) =>
+        createSessionsForMembers(
+          tx,
+          [{ workspaceId: w.f.workspaceId, memberId: w.f.members[who].id }],
+          { now, userAgent: null },
+        ),
+      );
+
+    it('activated is false until the first sign-in, true after it', async () => {
       const w = await world();
-      const find = async () =>
-        got(await listTeamPeople(w.db.orm, await w.who('owner'))).value.people.find(
-          (p) => p.id === w.f.members.member.id,
-        );
-      expect((await find())?.activated).toBe(false);
-      await w.db.orm.insert(session).values({
-        workspaceId: w.f.workspaceId,
-        memberId: w.f.members.member.id,
-        tokenHash: `hash-${Math.random()}`,
-        expiresAt: at(3600),
-      });
-      expect((await find())?.activated).toBe(true);
+      expect(await activatedOf(w, 'member')).toBe(false);
+      await signIn(w, 'member', at(0));
+      expect(await activatedOf(w, 'member')).toBe(true);
+      expect(await activatedOf(w, 'admin')).toBe(false);
     });
 
-    it('a consumed login token counts as a sign-in, an unused one does not', async () => {
+    it('a sign-in link that was never used does not activate anyone', async () => {
       const w = await world();
-      const row = (memberId: string, usedAt: Date | null) => ({
+      await w.db.orm.insert(loginToken).values({
         workspaceId: w.f.workspaceId,
-        memberId,
+        memberId: w.f.members.guest.id,
         tokenHash: `hash-${Math.random()}`,
         expiresAt: at(3600),
-        usedAt,
       });
-      await w.db.orm
-        .insert(loginToken)
-        .values([row(w.f.members.admin.id, at(1)), row(w.f.members.guest.id, null)]);
-      const { people } = got(await listTeamPeople(w.db.orm, await w.who('owner'))).value;
-      const activated = (id: string) => people.find((p) => p.id === id)?.activated;
-      expect(activated(w.f.members.admin.id)).toBe(true);
-      expect(activated(w.f.members.guest.id)).toBe(false);
+      expect(await activatedOf(w, 'guest')).toBe(false);
+    });
+
+    it('activation survives the cleanup of the session and the sign-in link that proved it', async () => {
+      await withTempDatabase(async (db) => {
+        const f = await createWorkspaceFixture(db.orm);
+        const w = { db, f, who: (name: Who) => actorOf(db, f, name) };
+        await signIn(w, 'member', new Date('2026-01-01T00:00:00Z'));
+        expect(await activatedOf(w, 'member')).toBe(true);
+        const swept = await cleanupExpiredRows(db.orm, new Date('2026-12-16T00:00:00Z'));
+        expect(swept.sessions).toBeGreaterThan(0);
+        expect(await db.orm.select().from(session)).toEqual([]);
+        expect(await activatedOf(w, 'member')).toBe(true);
+      });
+    });
+
+    it('a later sign-in keeps the time of the first one', async () => {
+      const w = await world();
+      await signIn(w, 'member', at(0));
+      await signIn(w, 'member', at(86400));
+      const [row] = await w.db.orm
+        .select({ activatedAt: member.activatedAt })
+        .from(member)
+        .where(eq(member.id, w.f.members.member.id));
+      expect(row?.activatedAt?.getTime()).toBe(at(0).getTime());
     });
 
     it('service accounts and deactivated people are not listed', async () => {

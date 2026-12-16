@@ -2,16 +2,9 @@
 // about handoff content: the load shows the title of an open handoff to any non-guest member (spec §6 as written, pinned
 // by a test) and never its body or its message. A guest has no team load; on the team list they see only the people
 // they can see (`canSeeMember`), never a failure.
-import {
-  handoff,
-  handoffRecipient,
-  loginToken,
-  member,
-  session,
-  teamMember,
-} from '@torch/shared/db/schema';
+import { handoff, handoffRecipient, member, teamMember } from '@torch/shared/db/schema';
 import { canSeeMember, canSeeTeamLoad } from '@torch/shared/permissions';
-import { and, asc, eq, exists, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import type { PersonRef } from './dto.ts';
@@ -34,8 +27,9 @@ const OPEN_STATUSES = ['new', 'downloaded', 'working'] as const;
 
 /**
  * The active people of the actor's workspace the actor can see, as `PersonRef`s with the one extra fact the list is for:
- * `activated`, whether the person has signed in at least once (a session of theirs exists, or one of their sign-in links
- * was used). Service accounts and deactivated people are not people to send to, so they are not listed. Name order.
+ * `activated`, whether the person has signed in at least once (`member.activated_at`, set at the first sign-in and kept
+ * when the session and the link that proved it are cleaned up). Service accounts and deactivated people are not people
+ * to send to, so they are not listed. Name order.
  */
 async function visiblePeople(
   orm: Orm,
@@ -46,23 +40,7 @@ async function visiblePeople(
       id: member.id,
       name: member.name,
       handle: member.handle,
-      activated: sql<boolean>`(${exists(
-        orm
-          .select({ one: session.id })
-          .from(session)
-          .where(and(eq(session.workspaceId, member.workspaceId), eq(session.memberId, member.id))),
-      )} or ${exists(
-        orm
-          .select({ one: loginToken.id })
-          .from(loginToken)
-          .where(
-            and(
-              eq(loginToken.workspaceId, member.workspaceId),
-              eq(loginToken.memberId, member.id),
-              isNotNull(loginToken.usedAt),
-            ),
-          ),
-      )})`.mapWith(Boolean),
+      activated: isNotNull(member.activatedAt).mapWith(Boolean),
     })
     .from(member)
     .where(

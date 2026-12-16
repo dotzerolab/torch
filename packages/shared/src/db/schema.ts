@@ -138,6 +138,8 @@ export const member = pgTable(
     locale: locale('locale').notNull().default('en'),
     timezone: text('timezone').notNull().default('UTC'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+    /** The first sign-in of this person. Kept here, not derived: sessions and sign-in links are cleaned up. */
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
