@@ -1471,6 +1471,27 @@ export const ENDPOINTS: EndpointCase[] = [
 
   ...HANDOFF_FILE_ENDPOINTS,
 
+  // The three read views over people and handoffs (P2): the team list (a guest sees the people they can see), the team
+  // load and the period report (not for a guest).
+  {
+    name: 'handoff views: team list',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/team`,
+    minRole: 'guest',
+  },
+  {
+    name: 'handoff views: team load',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/team-load`,
+    minRole: 'member',
+  },
+  {
+    name: 'handoff views: report',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/handoff-report`,
+    minRole: 'member',
+  },
+
   // Notifications (P2): a person's own, whatever the role. Foreign ids are ignored, never refused, so no case has a
   // 404 for a stranger: what a caller may not see is simply not in their answer.
   {

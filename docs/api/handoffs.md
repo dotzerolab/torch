@@ -47,6 +47,41 @@ in [permissions](../permissions.md#handoffs); the model is in [handoffs](../hand
 
 Lists take `limit` (1 to 100, default 50) and an opaque `cursor`; a page never repeats or skips a handoff.
 
+## People and reports
+
+Three read views, all session only (a service token is 401), `GET`, never cached, and without any handoff text: titles and
+numbers only, never a body, a message or a file name.
+
+| Call                       | What it answers                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /team`                | Who can receive a handoff: `{ people: [{ id, handle, name, activated }] }`, active people only (no service accounts). `activated` is true once the person has signed in. A guest gets only the people they can see, never an error. |
+| `GET /team-load`           | Who has what: `{ people: [{ id, handle, name, open: [{ handoffId, number, title, sender, createdAt, status }] }] }`. `open` lists released, not canceled handoffs the person has not finished (`new`, `downloaded`, `working`), oldest first; a person with none has `open: []`, which is who is free. The title is shown to every member who is not a guest, whether or not they are a party. A guest gets 403 `forbidden`. |
+| `GET /handoff-report`      | The report of a period: `{ report }`. A guest gets 403 `forbidden`.                                        |
+
+`/team` and `/team-load` take no query. `/handoff-report` takes one range:
+
+- `period=last_week` (the default) or `period=this_week`: Monday 00:00 to the next Monday 00:00 **in the caller's own time
+  zone** (the one of their profile), so a week is 167 or 169 hours across a clock change;
+- `period=days&days=N`: the last N days (1 to 366), from the same local time N days ago up to now;
+- `from=YYYY-MM-DD&until=YYYY-MM-DD`: local dates, `until` included, at most 366 days, `from` not after `until`.
+
+Anything else (an unknown parameter, a repeated one, a mix of the forms, a bad date or number) is 400 `invalid_input`.
+
+The report is `{ period: { from, until }, totals, perPerson, perProject, toLookAt, closed, sent }`; `until` is where the
+range ends, not included. A handoff is counted once, in the period it was **released**; a finish is counted in the period
+its `done_at` falls in, so a handoff sent last week and finished this week is in `sent` last week and in `done` this week.
+
+- `totals`: `sent` (released in the period, not canceled since), `recipientsReached` (their recipient rows), `done`
+  (recipient rows finished in the period, a close by the sender included), `closedBySender` (the part of `done` the sender
+  closed), `open` (recipient rows of the handoffs sent in the period that are not done now) and `canceled` (handoffs
+  canceled in the period).
+- `perPerson`: for each recipient, `received`, `done` and `open`. `perProject`: the same per project tag, handoffs with no
+  tag in one row with `project: null`.
+- `toLookAt`: a picture of now, not of the period. Each open recipient row appears once, with its strongest reason: `nudged`
+  (nudged 3 times or more), `stuck` (`working` with no change for 3 days) or `old` (released 7 days ago or more).
+- `closed` and `sent`: the rows behind the totals (a `closed` row is one recipient, a `sent` row one handoff with its
+  recipients), newest first, at most 200 each; the totals count everything.
+
 ## Files
 
 A handoff carries up to 1,000 files (a folder is a set of files with relative paths). Files may be of any type; they are
