@@ -58,7 +58,7 @@ function offsetAt(instantMs: number, timezone: string): number {
   return sign * ((Number(m[2]) * 60 + Number(m[3])) * MS_MINUTE + Number(m[4] ?? 0) * 1000);
 }
 
-function wallOf(
+export function wallOf(
   instant: Date,
   timezone: string,
 ): { year: number; month: number; day: number; minute: number } {

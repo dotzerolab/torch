@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { invite, session, workspace } from '@torch/shared/db/schema';
+import { invite, member, session, workspace } from '@torch/shared/db/schema';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
@@ -502,6 +502,11 @@ describe.skipIf(!databaseUrl)('invite routes (Postgres)', () => {
         .from(session)
         .where(eq(session.memberId, actor?.memberId ?? ''));
       expect(rows).toHaveLength(1);
+      const [joined] = await db.orm
+        .select({ at: member.activatedAt })
+        .from(member)
+        .where(eq(member.id, actor?.memberId ?? ''));
+      expect(joined?.at).not.toBeNull();
     });
 
     it('over https the cookie is __Host-sid and Secure', async () => {

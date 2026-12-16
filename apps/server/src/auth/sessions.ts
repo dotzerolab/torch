@@ -126,6 +126,17 @@ export async function createSessionsForMembers(
         userAgent,
       })),
     );
+    // The first sign-in is remembered on the member (sessions and sign-in links are cleaned up later); a later
+    // sign-in keeps the first time.
+    await tx
+      .update(member)
+      .set({ activatedAt: sql`coalesce(${member.activatedAt}, ${now.toISOString()}::timestamptz)` })
+      .where(
+        inArray(
+          member.id,
+          rows.map((row) => row.memberId),
+        ),
+      );
   }
   return token;
 }

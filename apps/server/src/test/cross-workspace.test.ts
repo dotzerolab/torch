@@ -137,6 +137,10 @@ const WITHOUT_OTHER_IDS = [
   'handoff files: init',
   'handoffs: inbox',
   'handoffs: sent',
+  // The people views name nothing of another workspace: no id in the path or the query to swap.
+  'handoff views: team list',
+  'handoff views: team load',
+  'handoff views: report',
   // A person's own notifications: there is no id of another workspace in the path to swap.
   'notifications: list',
   'notifications: count',

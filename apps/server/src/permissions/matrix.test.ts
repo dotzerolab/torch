@@ -1472,6 +1472,11 @@ const HTTP_ROWS: HttpRow[] = [
   http('handoffs: undo send (as sender)', 200, 200, 200, 200),
   http('handoffs: undo send (as recipient, not allowed)', 404, 404, 404, 404),
   http('handoffs: undo send (not a party)', 404, 404, 404, 404),
+  // The views over people and handoffs: the team list is open to every role (a guest gets fewer people), the team load
+  // and the report to everybody but a guest, who is refused.
+  http('handoff views: team list', 200, 200, 200, 200),
+  http('handoff views: team load', 200, 200, 200, 403),
+  http('handoff views: report', 200, 200, 200, 403),
   ...HANDOFF_FILE_HTTP_ROWS,
   ...CYCLE_HTTP_ROWS,
   ...PROJECT_HTTP_ROWS,

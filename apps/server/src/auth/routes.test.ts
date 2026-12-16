@@ -1014,6 +1014,29 @@ describe.skipIf(!databaseUrl)('rows written by sign-in', () => {
       expect(sess?.createdAt.getTime()).toBe(startedAt);
     });
   });
+
+  it('a sign-in link marks the member as activated at that moment, once', async () => {
+    await withTempDatabase(async (db) => {
+      const email = `owner-${unique()}@example.test`;
+      const f = await createWorkspaceFixture(db.orm, { email: { owner: email } });
+      const t = createAuthTestApp(db);
+      const activatedAt = async () =>
+        (
+          await db.orm
+            .select({ at: member.activatedAt })
+            .from(member)
+            .where(eq(member.id, f.members.owner.id))
+        )[0]?.at;
+      expect(await activatedAt()).toBeNull();
+      const first = t.clock.current.getTime();
+
+      await t.signIn(email);
+      expect((await activatedAt())?.getTime()).toBe(first);
+      t.clock.current = new Date(t.clock.current.getTime() + DAY);
+      await t.signIn(email);
+      expect((await activatedAt())?.getTime()).toBe(first);
+    });
+  });
 });
 
 describe.skipIf(!databaseUrl)('sign-out and sign-in end the open shape requests', () => {
