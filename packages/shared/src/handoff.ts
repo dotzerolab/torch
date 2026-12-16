@@ -10,6 +10,12 @@ export const UNDO_SEND_SECONDS = 60;
 /** A sender nudges one recipient of one handoff at most once in this many seconds. */
 export const NUDGE_INTERVAL_SECONDS = 3600;
 
+/**
+ * What the report puts under "to look at" (builder defaults): an open handoff older than `oldDays`, one nudged `nudges`
+ * times or more, and one that has sat in `working` for `stuckDays` without a change.
+ */
+export const ATTENTION = { oldDays: 7, nudges: 3, stuckDays: 3 } as const;
+
 /** Limits of a handoff, in characters (code points, as the database counts them). */
 export const HANDOFF_LIMITS = {
   title: 200,
