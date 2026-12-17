@@ -59,3 +59,15 @@ export async function fetchReport(workspaceId: string, query: string): Promise<H
   );
   return report;
 }
+
+export type Manifest = {
+  files: { id: string; path: string; size: number; url: string }[];
+  totalBytes: number;
+};
+
+/** One signed link per file, good for ten minutes; for a recipient it also moves their row from new to downloaded. */
+export function fetchManifest(workspaceId: string, handoffId: string): Promise<Manifest> {
+  return apiFetch<Manifest>(
+    `${base(workspaceId)}/handoffs/${encodeURIComponent(handoffId)}/manifest`,
+  );
+}

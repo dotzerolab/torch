@@ -1273,5 +1273,10 @@
   "settings.notifications.kind.subscribed_comment": "Commento su una issue che segui",
   "settings.notifications.desc.subscribed_comment": "Qualcuno commenta una issue che segui.",
   "settings.notifications.kind.subscribed_state": "Cambio di stato di una issue che segui",
-  "settings.notifications.desc.subscribed_state": "Una issue che segui passa a un altro stato."
+  "settings.notifications.desc.subscribed_state": "Una issue che segui passa a un altro stato.",
+  "handoff.download.all": "Scarica tutto in uno zip",
+  "handoff.download.busy": "Preparazione dello zip…",
+  "handoff.download.done": "Scaricato.",
+  "handoff.download.partial": "Questi file non sono stati aggiunti allo zip:",
+  "handoff.download.tooLarge": "È troppo grande per essere compresso nel browser. Scarica i file uno a uno (i link funzionano per 10 minuti):"
 }

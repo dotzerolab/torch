@@ -1273,5 +1273,10 @@
   "settings.notifications.kind.subscribed_comment": "Comment on an issue you follow",
   "settings.notifications.desc.subscribed_comment": "Someone comments on an issue you follow.",
   "settings.notifications.kind.subscribed_state": "State change on an issue you follow",
-  "settings.notifications.desc.subscribed_state": "An issue you follow moves to another state."
+  "settings.notifications.desc.subscribed_state": "An issue you follow moves to another state.",
+  "handoff.download.all": "Download all as a zip",
+  "handoff.download.busy": "Preparing the zip…",
+  "handoff.download.done": "Downloaded.",
+  "handoff.download.partial": "These files could not be added to the zip:",
+  "handoff.download.tooLarge": "This is too large to zip in the browser. Download the files one by one (the links work for 10 minutes):"
 }
