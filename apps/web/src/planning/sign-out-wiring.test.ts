@@ -23,6 +23,7 @@ vi.mock('../api.ts', () => ({
 
 const { projectsStore } = await import('./projects-store.ts');
 const { signOutWorkspaces } = await import('../sync/sign-out.ts');
+const { loadDraft, saveDraft } = await import('../handoffs/draft.ts');
 
 const assign = vi.fn();
 const realLocation = window.location;
@@ -48,5 +49,23 @@ describe('signing out', () => {
     expect(projectsStore.getSnapshot('w').projects).toEqual([]);
     expect(projectsStore.getSnapshot('w').ready).toBe(false);
     expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('sign-out removes the handoff draft of every workspace', async () => {
+    const draft = {
+      title: 'Private',
+      body: 'Secret text',
+      message: '',
+      project: '',
+      recipientIds: ['a'],
+    };
+    saveDraft('w', draft);
+    saveDraft('w2', draft);
+    saveDraft('not-mine', draft);
+    await expect(signOutWorkspaces(['w', 'w2'], async () => true)).resolves.toBe('signed-out');
+    expect(loadDraft('w')).toBeNull();
+    expect(loadDraft('w2')).toBeNull();
+    // Only the signed-out workspaces are wiped: this is a list, not a sweep of the whole storage.
+    expect(loadDraft('not-mine')).not.toBeNull();
   });
 });

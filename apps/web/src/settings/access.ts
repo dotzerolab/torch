@@ -72,6 +72,7 @@ export function canEditLabels(workspace: SessionWorkspace, team: { id: string } 
 
 export type SettingsSectionId =
   | 'profile'
+  | 'notifications'
   | 'teams'
   | 'workflow'
   | 'labels'
@@ -85,6 +86,7 @@ export type SettingsSectionId =
 export function settingsSections(workspace: SessionWorkspace): SettingsSectionId[] {
   return [
     'profile',
+    'notifications',
     'teams',
     ...(canSeeWorkflowSettings(workspace) ? (['workflow'] as const) : []),
     ...(canSeeLabelSettings(workspace) ? (['labels'] as const) : []),

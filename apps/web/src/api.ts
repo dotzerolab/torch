@@ -7,13 +7,22 @@ export class ApiError extends Error {
   readonly code: string;
   /** How long the server says to wait before asking again (a 429 with `Retry-After`, or `details.retryAfterSeconds`). */
   retryAfterSeconds?: number;
+  /** What the server added to the refusal (`details`), e.g. `{ maxBytes }`; never shown as it is. */
+  details?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string, retryAfterSeconds?: number) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfterSeconds?: number,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
+    if (details !== undefined) this.details = details;
   }
 }
 
@@ -45,7 +54,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const failure = (typeof body === 'object' && body !== null ? body : {}) as {
       error?: unknown;
       message?: unknown;
-      details?: { retryAfterSeconds?: unknown };
+      details?: Record<string, unknown>;
     };
     const header = Number(res.headers.get('retry-after'));
     const detail = failure.details?.retryAfterSeconds;
@@ -60,6 +69,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       typeof failure.error === 'string' ? failure.error : 'unknown',
       typeof failure.message === 'string' ? failure.message : res.statusText,
       wait,
+      typeof failure.details === 'object' && failure.details !== null ? failure.details : undefined,
     );
   }
   return body as T;

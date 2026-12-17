@@ -148,6 +148,23 @@ describe('parseRoute for the Inbox', () => {
     });
   });
 
+  it('knows Sent, the team load and the report', () => {
+    expect(parseRoute('/inbox/sent')).toEqual({ name: 'sent' });
+    expect(parseRoute('/inbox/sent/')).toEqual({ name: 'sent' });
+    expect(parseRoute('/team-load')).toEqual({ name: 'teamLoad' });
+    expect(parseRoute('/report')).toEqual({ name: 'report' });
+    for (const path of ['/team-load/x', '/report/x']) {
+      expect(parseRoute(path), path).toEqual({ name: 'home' });
+    }
+    expect(routeTeamKey(parseRoute('/team-load'))).toBeNull();
+  });
+
+  it('knows the composer', () => {
+    expect(parseRoute('/inbox/new')).toEqual({ name: 'compose' });
+    expect(parseRoute('/inbox/new/')).toEqual({ name: 'compose' });
+    expect(routeTeamKey(parseRoute('/inbox/new'))).toBeNull();
+  });
+
   it('falls to the Inbox for a bad handoff id or an address under it it does not know', () => {
     for (const path of [
       '/inbox/handoffs/not-a-guid',

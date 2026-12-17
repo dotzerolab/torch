@@ -77,6 +77,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('replying', () => {
+  it('a recipient can reply: the composer opens on this handoff', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByRole('heading', { name: 'Handoff h1' });
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(nav.navigate).toHaveBeenCalledWith('/inbox/new?replyTo=h1');
+  });
+
+  it('the sender has no Reply on their own handoff', async () => {
+    serve(sent());
+    show();
+    await screen.findByRole('heading', { name: 'Handoff h1' });
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
+  });
+});
+
 describe('opening a received handoff', () => {
   it('takes the handoff once, however often it is read again', async () => {
     show();

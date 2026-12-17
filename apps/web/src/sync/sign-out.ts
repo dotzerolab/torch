@@ -1,7 +1,9 @@
 // Signing out of a shared computer must leave nothing of the person's workspaces on the device: the synced rows in the
 // local store and the writes still waiting in the outbox. Writes that never reached the server would be lost, so the
 // person is told how many first and may stay signed in.
+
 import { signOut as endSession } from '../auth/useSession.ts';
+import { clearDraft } from '../handoffs/draft.ts';
 import { projectsStore } from '../planning/projects-store.ts';
 import { outbox } from './outbox.ts';
 import { closeAllStores, wipeWorkspaceStore } from './persistence.ts';
@@ -82,6 +84,8 @@ export function signOutWorkspaces(
     confirm,
     logout: () => endSession({ navigate: false }),
     wipeWorkspace: async (id) => {
+      // The handoff draft is private text: it goes first and cannot fail the rest.
+      clearDraft(id);
       await outbox.wipe(id);
       await wipeWorkspaceStore(id);
     },

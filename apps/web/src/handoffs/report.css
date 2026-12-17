@@ -1,0 +1,132 @@
+.report,
+.sent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 980px;
+  padding: var(--space-3) var(--space-4) var(--space-6, 32px);
+  overflow-y: auto;
+}
+.report__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.report__title,
+.sent__title {
+  margin: 0;
+  font-size: var(--text-lg, 1.25rem);
+}
+.report__print {
+  margin-left: auto;
+}
+.report__selector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.report__label,
+.report__note {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.report__note--error {
+  color: var(--danger, #b42318);
+}
+.report__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.report__heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-subtle);
+}
+.report__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.report__table th,
+.report__table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+.report__table thead th {
+  color: var(--fg-subtle);
+}
+.report__number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.teamload,
+.teamload__open {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.teamload__person {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.teamload__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.teamload__open {
+  padding-left: var(--space-4);
+}
+.sent__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.sent__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 6px);
+}
+.sent__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.sent__name {
+  font-weight: 600;
+}
+.sent__undo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.sent__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media print {
+  .shell__sidebar,
+  .report__print,
+  .report__selector select,
+  .skip-link,
+  .toast-viewport {
+    display: none;
+  }
+  .report {
+    max-width: none;
+    overflow: visible;
+  }
+}

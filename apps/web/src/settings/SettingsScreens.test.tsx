@@ -57,6 +57,7 @@ describe('SettingsLayout tabs for workflow and labels', () => {
   it.each(['owner', 'admin'] as const)('lists workflow and labels for %s', (role) => {
     expect(tabsOf(role)).toEqual([
       'Profile',
+      'Notifications',
       'Teams',
       'Workflow',
       'Labels',
@@ -66,11 +67,11 @@ describe('SettingsLayout tabs for workflow and labels', () => {
   });
 
   it('member sees Labels but not Workflow', () => {
-    expect(tabsOf('member')).toEqual(['Profile', 'Teams', 'Labels']);
+    expect(tabsOf('member')).toEqual(['Profile', 'Notifications', 'Teams', 'Labels']);
   });
 
   it('guest sees neither', () => {
-    expect(tabsOf('guest')).toEqual(['Profile', 'Teams']);
+    expect(tabsOf('guest')).toEqual(['Profile', 'Notifications', 'Teams']);
   });
 });
 

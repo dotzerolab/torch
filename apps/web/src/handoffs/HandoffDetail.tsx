@@ -29,6 +29,7 @@ import { useOnline } from '../inbox/useOnline.ts';
 import { usePolled } from '../inbox/usePolled.ts';
 import { useShortcut } from '../keys/useShortcut.ts';
 import { navigate } from '../navigation.ts';
+import { DownloadAllButton } from './DownloadAllButton.tsx';
 import { RecipientTable } from './RecipientTable.tsx';
 import { type SettableStatus, StatusControl } from './StatusControl.tsx';
 import { Thread } from './Thread.tsx';
@@ -295,6 +296,14 @@ export function HandoffDetail({
             onSet={(status) => void setMine(status)}
           />
         ) : null}
+        {!isSender && mine && released && !canceled ? (
+          <Button
+            size="sm"
+            onClick={() => navigate(`/inbox/new?replyTo=${encodeURIComponent(handoffId)}`)}
+          >
+            {t('handoff.reply')}
+          </Button>
+        ) : null}
         {isSender && !canceled ? (
           <>
             {unreleased && secondsLeft > 0 ? (
@@ -344,6 +353,18 @@ export function HandoffDetail({
               </li>
             ))}
           </ul>
+          {released && !canceled ? (
+            <DownloadAllButton
+              workspaceId={workspaceId}
+              handoffId={handoffId}
+              number={data.number}
+              disabled={!online}
+              onDownloaded={() => {
+                refreshInbox();
+                void refresh();
+              }}
+            />
+          ) : null}
         </section>
       ) : null}
 

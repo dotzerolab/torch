@@ -1,14 +1,17 @@
 import type { Brand } from '@torch/shared/brand';
 import {
+  FileBarChart,
   FolderKanban,
   Inbox,
   ListTodo,
   LogOut,
   Map as MapIcon,
   RefreshCcw,
+  Send,
   Settings,
   Target,
   UserRound,
+  Users,
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
@@ -93,7 +96,11 @@ export function Sidebar({
   const route = parseRoute(pathname);
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
-  const onInbox = route.name === 'inbox' || route.name === 'handoff';
+  const onInbox =
+    route.name === 'inbox' ||
+    route.name === 'handoff' ||
+    route.name === 'compose' ||
+    route.name === 'sent';
   const unread = useUnreadCount(workspace.id, workspace.memberId);
   const { counts: triageCounts } = useTriageCounts();
   const guest = workspace.role === 'guest';
@@ -155,6 +162,48 @@ export function Sidebar({
               </>
             ) : null}
           </NavLink>
+          <ul className="sidebar__sub" aria-label={t('shell.inbox')}>
+            <li>
+              <NavLink
+                className="sidebar__item sidebar__item--sub"
+                href="/inbox/sent"
+                icon={<Send size={14} aria-hidden="true" />}
+                current={route.name === 'sent'}
+                testId="nav-sent"
+                onNavigate={onNavigate}
+              >
+                {t('nav.sent')}
+              </NavLink>
+            </li>
+            {guest ? null : (
+              <>
+                <li>
+                  <NavLink
+                    className="sidebar__item sidebar__item--sub"
+                    href="/team-load"
+                    icon={<Users size={14} aria-hidden="true" />}
+                    current={route.name === 'teamLoad'}
+                    testId="nav-team-load"
+                    onNavigate={onNavigate}
+                  >
+                    {t('nav.teamLoad')}
+                  </NavLink>
+                </li>
+                <li>
+                  <NavLink
+                    className="sidebar__item sidebar__item--sub"
+                    href="/report"
+                    icon={<FileBarChart size={14} aria-hidden="true" />}
+                    current={route.name === 'report'}
+                    testId="nav-report"
+                    onNavigate={onNavigate}
+                  >
+                    {t('nav.report')}
+                  </NavLink>
+                </li>
+              </>
+            )}
+          </ul>
         </li>
       </ul>
       <p className="sidebar__group" id="sidebar-teams">

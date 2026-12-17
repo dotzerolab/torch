@@ -78,6 +78,7 @@ The design is in [docs/design.md](docs/design.md). Nothing below is usable yet.
 **Handoffs**
 
 - Send work to one or more people with Markdown text, files and whole folders
+- Send from an issue or on its own, take it back for 60 seconds, download a whole handoff as one zip
 - Inbox and sent views, a status per recipient (`new`, `downloaded`, `working`, `done`), nudges, cancel and close
 - Team load ("who is free") and a weekly report
 

@@ -14,6 +14,7 @@ describe('settingsSections', () => {
   it('lists the sections a role has a tab for, in the order of the tabs', () => {
     expect(settingsSections(as('owner'))).toEqual([
       'profile',
+      'notifications',
       'teams',
       'workflow',
       'labels',
@@ -22,14 +23,15 @@ describe('settingsSections', () => {
     ]);
     expect(settingsSections(as('admin'))).toEqual([
       'profile',
+      'notifications',
       'teams',
       'workflow',
       'labels',
       'templates',
       'members',
     ]);
-    expect(settingsSections(as('member'))).toEqual(['profile', 'teams', 'labels']);
-    expect(settingsSections(as('guest'))).toEqual(['profile', 'teams']);
+    expect(settingsSections(as('member'))).toEqual(['profile', 'notifications', 'teams', 'labels']);
+    expect(settingsSections(as('guest'))).toEqual(['profile', 'notifications', 'teams']);
   });
 });
 

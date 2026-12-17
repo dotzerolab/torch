@@ -97,6 +97,23 @@ describe('buildCommands', () => {
     expect(ids(buildCommands(context({ team: null })))).not.toContain('create-issue');
   });
 
+  it('offers "Hand off…" to every role, from the issue on screen when there is one', () => {
+    for (const role of ['owner', 'member', 'guest'] as const) {
+      const navigate = vi.fn();
+      const commands = buildCommands(context({ workspace: workspace('w1', role), navigate }));
+      const handoff = commands.find((command) => command.id === 'handoff');
+      expect(handoff, role).toMatchObject({ group: 'create', labelKey: 'handoff.compose.open' });
+      handoff?.run();
+      expect(navigate).toHaveBeenLastCalledWith('/inbox/new');
+    }
+    const navigate = vi.fn();
+    buildCommands(context({ navigate, issueIdentifier: 'ENG-12' }))
+      .find((command) => command.id === 'handoff')
+      ?.run();
+    expect(navigate).toHaveBeenCalledWith('/inbox/new?issue=ENG-12');
+    expect(labels(buildCommands(context()), 'it')).toContain('Passa un handoff…');
+  });
+
   it('goes to the roadmap, the projects and the initiatives', () => {
     const commands = buildCommands(context());
     const navigate = vi.fn();

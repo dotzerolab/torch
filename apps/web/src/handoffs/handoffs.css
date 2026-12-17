@@ -101,3 +101,21 @@
   gap: var(--space-1);
   justify-content: flex-end;
 }
+.handoff-download {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.handoff-download__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-subtle);
+}
+.handoff-download__note--error {
+  color: var(--danger, #b42318);
+}
+.handoff-download__note ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}

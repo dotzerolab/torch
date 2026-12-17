@@ -136,6 +136,14 @@ describe('AppShell on a desktop', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Inbox');
   });
 
+  it('g s goes to Sent, which is the Inbox page with no team marked', async () => {
+    renderShell();
+    await userEvent.keyboard('gs');
+    expect(window.location.pathname).toBe('/inbox/sent');
+    expect(screen.getByTestId('nav-inbox')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /Engineering/ })).not.toHaveAttribute('aria-current');
+  });
+
   it('My issues navigates and is the current page, with no team marked', async () => {
     renderShell();
     await userEvent.click(screen.getByTestId('nav-my-issues'));

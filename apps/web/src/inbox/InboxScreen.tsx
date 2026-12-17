@@ -224,6 +224,9 @@ export function InboxScreen() {
             </Button>
           ))}
         </fieldset>
+        <Button size="sm" variant="primary" onClick={() => navigate('/inbox/new')}>
+          {t('handoff.compose.new')}
+        </Button>
         <label className="inbox__closed">
           <input
             type="checkbox"

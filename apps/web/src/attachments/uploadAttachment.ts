@@ -48,10 +48,10 @@ export function describeFile(file: Pick<File, 'name' | 'type' | 'size'>) {
   return parsed.data;
 }
 
-const aborted = () => new DOMException('The upload was cancelled.', 'AbortError');
+export const aborted = () => new DOMException('The upload was cancelled.', 'AbortError');
 
 /** Sends the file to the presigned request. No cookie goes to the storage host. */
-function sendFile(
+export function sendFile(
   request: XMLHttpRequest,
   file: File,
   upload: UploadRequest,

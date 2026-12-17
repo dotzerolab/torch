@@ -103,6 +103,25 @@ describe('Sidebar planning entries', () => {
     expect(screen.getByRole('link', { name: /Engineering/ })).not.toHaveAttribute('aria-current');
   });
 
+  it('lists Sent for everyone and Team load and Report for everyone but a guest', () => {
+    const { unmount } = renderSidebar('member', [team('ENG')]);
+    expect(screen.getByRole('link', { name: 'Sent' })).toHaveAttribute('href', '/inbox/sent');
+    expect(screen.getByRole('link', { name: 'Team load' })).toHaveAttribute('href', '/team-load');
+    expect(screen.getByRole('link', { name: 'Report' })).toHaveAttribute('href', '/report');
+    unmount();
+    renderSidebar('guest', [team('ENG')]);
+    expect(screen.getByRole('link', { name: 'Sent' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Team load' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Report' })).toBeNull();
+  });
+
+  it('marks the screen it is on', () => {
+    window.history.replaceState({}, '', '/team-load');
+    renderSidebar('member', [team('ENG')], '');
+    expect(screen.getByRole('link', { name: 'Team load' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Report' })).not.toHaveAttribute('aria-current');
+  });
+
   it('links the Inbox, with no badge when nothing is unread', () => {
     renderSidebar('owner', [team('ENG')]);
 

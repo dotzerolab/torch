@@ -14,6 +14,14 @@ const CODES: ReadonlySet<string> = new Set([
   'nudge_too_soon',
   'rate_limited',
   'unauthenticated',
+  'invalid_input',
+  'invalid_recipient',
+  'invalid_attachment',
+  'idempotency_key_reused',
+  'file_too_large',
+  'file_rejected',
+  'storage_unavailable',
+  'too_many_attachments',
 ]);
 
 /** How many whole minutes to wait: rounded up, so the person is never told to try too early. */
