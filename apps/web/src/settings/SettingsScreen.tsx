@@ -5,6 +5,7 @@ import { TemplatesPage } from '../templates/TemplatesPage.tsx';
 import { canSeeLabelSettings, canSeeTemplateSettings, canSeeWorkflowSettings } from './access.ts';
 import { LabelsPage } from './LabelsPage.tsx';
 import { MembersPage } from './MembersPage.tsx';
+import { NotificationsPage } from './NotificationsPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
 import { SettingsLayout } from './SettingsLayout.tsx';
 import { TeamsPage } from './TeamsPage.tsx';
@@ -19,7 +20,12 @@ export function SettingsScreen() {
   const { workspace } = useShell();
   const pathname = usePathname().replace(/\/+$/, '');
   const known =
-    ['/settings/profile', '/settings/teams', '/settings/members'].includes(pathname) ||
+    [
+      '/settings/profile',
+      '/settings/notifications',
+      '/settings/teams',
+      '/settings/members',
+    ].includes(pathname) ||
     (pathname === '/settings/workflow' && canSeeWorkflowSettings(workspace)) ||
     (pathname === '/settings/labels' && canSeeLabelSettings(workspace)) ||
     (pathname === '/settings/templates' && canSeeTemplateSettings(workspace));
@@ -31,6 +37,7 @@ export function SettingsScreen() {
   return (
     <SettingsLayout workspace={workspace}>
       {pathname === '/settings/profile' ? <ProfilePage workspace={workspace} /> : null}
+      {pathname === '/settings/notifications' ? <NotificationsPage workspace={workspace} /> : null}
       {pathname === '/settings/teams' ? <TeamsPage workspace={workspace} /> : null}
       {pathname === '/settings/members' ? <MembersPage workspace={workspace} /> : null}
       {pathname === '/settings/workflow' ? <WorkflowPage workspace={workspace} /> : null}
