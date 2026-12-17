@@ -135,7 +135,8 @@ test('send -> take -> working -> done -> report', async ({ browser, baseURL }) =
 
   // (2) A opens "Hand off…" from an issue, adds a folder of 3 files (one nested), a message and a project tag, sends to B.
   await a.goto('/issues/ENG-1');
-  await a.getByRole('button', { name: 'More actions' }).click();
+  // The issue's own menu is the first one on the page (each comment has one too).
+  await a.getByRole('button', { name: 'More actions' }).first().click();
   await a.getByRole('menuitem', { name: 'Hand off…' }).click();
   await expect(a).toHaveURL(/\/inbox\/new\?issue=ENG-1$/);
   const title = a.getByRole('textbox', { name: 'Title' });
