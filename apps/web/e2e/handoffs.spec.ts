@@ -188,7 +188,13 @@ test('send -> take -> working -> done -> report', async ({ browser, baseURL }) =
   );
   expect(received).toHaveLength(1);
   const mail = received[0] as { subject: string; from: string; text: string };
-  expect(mail.from).toBe(brand.emailSenderName);
+  // The two e2e stacks share one database and each runs the email worker, so the mail may leave from either: the sender
+  // is the brand sender of one of them, never the person's own name or address.
+  const acme = JSON.parse(
+    readFileSync(fileURLToPath(new URL('./fixtures/brand.acme.json', import.meta.url)), 'utf8'),
+  ) as { emailSenderName: string };
+  expect([brand.emailSenderName, acme.emailSenderName]).toContain(mail.from);
+  expect(mail.from).not.toContain('Owner Example');
   expect(mail.subject).toContain(TITLE);
   expect(mail.text).toContain(TITLE);
   expect(mail.text).toContain(MESSAGE);
@@ -327,8 +333,16 @@ test('send -> take -> working -> done -> report', async ({ browser, baseURL }) =
   const feed = await fetch(`${baseURL}/api/v1/events?limit=200`, { headers: bearer });
   expect(feed.status).toBe(200);
   const feedText = await feed.text();
-  for (const word of [TITLE, BODY_MARK, MESSAGE, PROJECT, 'handoff']) {
+  // Nothing of this handoff, and nothing but issue events (an unrelated issue may well have the word in its own text).
+  for (const word of [TITLE, BODY_MARK, MESSAGE, PROJECT]) {
     expect(feedText.toLowerCase()).not.toContain(word.toLowerCase());
+  }
+  const events = (JSON.parse(feedText) as { events: { type: string; subject: { type: string } }[] })
+    .events;
+  expect(events.length).toBeGreaterThan(0);
+  for (const event of events) {
+    expect(event.type).toMatch(/^issue\./);
+    expect(event.subject.type).toBe('issue');
   }
   expect((await fetch(`${baseURL}/api/v1/handoffs`, { headers: bearer })).status).toBe(404);
 });
