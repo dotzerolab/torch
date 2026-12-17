@@ -31,6 +31,8 @@ export type ComposerIssue = {
   description: string | null;
 };
 
+/** Where Sent lives (the Inbox until the Sent screen exists). */
+const SENT_PATH = '/inbox';
 const EXCERPT_CHARS = 500;
 const codePoints = (value: string) => Array.from(value).length;
 
@@ -132,7 +134,7 @@ export function Composer({
     };
   }, [workspaceId, memberId, attempt]);
 
-  const { state, send } = useSendHandoff(workspaceId);
+  const { state, send, sendAsNew } = useSendHandoff(workspaceId);
   const uploads = useHandoffUploads(workspaceId);
 
   const title = oneLine(form.title);
@@ -157,7 +159,7 @@ export function Composer({
     people !== null &&
     !uploads.busy;
 
-  const submit = async () => {
+  const submit = async (asNew = false) => {
     if (!valid || !online) return;
     const input: SendInput = {
       title,
@@ -169,7 +171,7 @@ export function Composer({
       ...(issue && linked ? { issueId: issue.id } : {}),
       ...(uploads.readyIds.length > 0 ? { attachmentIds: uploads.readyIds } : {}),
     };
-    const handoff = await send(input);
+    const handoff = await (asNew ? sendAsNew(input) : send(input));
     if (!handoff) return;
     sent.current = true;
     uploads.forgetAll();
@@ -313,6 +315,16 @@ export function Composer({
       {failure ? (
         <p className="composer__error" role="alert">
           {handoffErrorMessage(locale, failure)}{' '}
+          {state.maybeSent ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => navigate(SENT_PATH)}>
+                {t('handoff.compose.checkSent')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void submit(true)}>
+                {t('handoff.compose.sendAsNew')}
+              </Button>
+            </>
+          ) : null}
           {canRetry ? (
             <Button size="sm" variant="ghost" onClick={() => void submit()}>
               {t('inbox.retry')}

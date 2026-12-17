@@ -39,6 +39,7 @@ beforeEach(() => {
   api.undoSend.mockReset().mockResolvedValue({ id: 'h1' });
   nav.navigate.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
   clearPending();
 });
 afterEach(() => {

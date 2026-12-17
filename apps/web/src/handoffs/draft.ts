@@ -1,6 +1,7 @@
-// The composer's draft, kept per workspace in the browser so a reload (or a slip of the finger) loses nothing. It is
-// wiped when the handoff is sent and put back by Undo. Storage may be missing or full (a private window): every access
-// is guarded and the composer works without it.
+// The composer's draft, kept per workspace in this tab's session storage so a reload (or a slip of the finger) loses
+// nothing, and closing the tab or signing out leaves nothing of a private text on a shared computer. It is wiped when
+// the handoff is sent and put back by Undo. Storage may be missing or full: every access is guarded and the composer
+// works without it.
 export type Draft = {
   title: string;
   body: string;
@@ -18,7 +19,7 @@ const isStrings = (value: unknown): value is string[] =>
 
 export function loadDraft(workspaceId: string): Draft | null {
   try {
-    const raw = localStorage.getItem(keyOf(workspaceId));
+    const raw = sessionStorage.getItem(keyOf(workspaceId));
     if (raw === null) return null;
     const value: unknown = JSON.parse(raw);
     if (typeof value !== 'object' || value === null) return null;
@@ -50,7 +51,7 @@ export function loadDraft(workspaceId: string): Draft | null {
 
 export function saveDraft(workspaceId: string, draft: Draft): void {
   try {
-    localStorage.setItem(keyOf(workspaceId), JSON.stringify(draft));
+    sessionStorage.setItem(keyOf(workspaceId), JSON.stringify(draft));
   } catch {
     // Not kept; the composer still works.
   }
@@ -58,7 +59,7 @@ export function saveDraft(workspaceId: string, draft: Draft): void {
 
 export function clearDraft(workspaceId: string): void {
   try {
-    localStorage.removeItem(keyOf(workspaceId));
+    sessionStorage.removeItem(keyOf(workspaceId));
   } catch {
     // Nothing to clear.
   }

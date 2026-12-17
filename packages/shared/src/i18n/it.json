@@ -1169,7 +1169,7 @@
   "handoff.error.invalid_input": "Qualcosa nell'handoff non è valido. Controlla titolo, testo ed etichetta.",
   "handoff.error.invalid_recipient": "Una delle persone non può ricevere questo handoff. Toglila e riprova.",
   "handoff.error.invalid_attachment": "Non è stato possibile allegare un file. Toglilo, aggiungilo di nuovo e riprova.",
-  "handoff.error.idempotency_key_reused": "Questo invio è già stato usato con un altro contenuto. Premi di nuovo Invia.",
+  "handoff.error.idempotency_key_reused": "Il tuo invio precedente potrebbe essere andato a buon fine. Controlla Inviati prima di inviare di nuovo.",
   "handoff.error.file_too_large": "Un file supera il limite.",
   "handoff.error.file_rejected": "Un file non è arrivato completo. Riprova.",
   "handoff.error.storage_unavailable": "L'archiviazione dei file non è configurata su questo server.",
@@ -1196,5 +1196,7 @@
   "handoff.upload.error.too_large_unknown": "Più grande del limite.",
   "handoff.upload.waiting": "L'invio aspetta che ogni file sia caricato.",
   "handoff.upload.failed.one": "{count} file non è stato caricato e non verrà inviato. Riprova o rimuovilo.",
-  "handoff.upload.failed.other": "{count} file non sono stati caricati e non verranno inviati. Riprova o rimuovili."
+  "handoff.upload.failed.other": "{count} file non sono stati caricati e non verranno inviati. Riprova o rimuovili.",
+  "handoff.compose.checkSent": "Controlla Inviati",
+  "handoff.compose.sendAsNew": "Invia come nuovo"
 }

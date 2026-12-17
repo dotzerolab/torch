@@ -68,6 +68,7 @@ beforeEach(() => {
   nav.navigate.mockReset();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   localStorage.clear();
+  sessionStorage.clear();
   clearPending();
 });
 afterEach(() => cleanup());
@@ -144,16 +145,73 @@ describe('the composer', () => {
     expect(pendingSends()).toHaveLength(1);
   });
 
-  it('an edit after a failed send gets a new key (the old one would be refused for other content)', async () => {
+  it('after a timeout an edited send reuses the key; the 422 reused answer shows the check-Sent message', async () => {
     const user = userEvent.setup();
     api.sendHandoff
       .mockRejectedValueOnce(new ApiError(0, 'network', 'down'))
-      .mockResolvedValueOnce(handoff('h1', { sender: ME }));
+      .mockRejectedValueOnce(new ApiError(422, 'idempotency_key_reused', 'reused'));
     show();
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByRole('alert');
     await user.type(screen.getByRole('textbox', { name: 'Title' }), ' now');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.sendHandoff).toHaveBeenCalledTimes(2));
+    expect(api.sendHandoff.mock.calls[1]?.[2]).toBe(api.sendHandoff.mock.calls[0]?.[2]);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Your earlier send may have gone through. Check Sent before sending again.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Check Sent' }));
+    expect(nav.navigate).toHaveBeenCalledWith('/inbox');
+  });
+
+  it('Send as new after that message takes a new key', async () => {
+    const user = userEvent.setup();
+    api.sendHandoff
+      .mockRejectedValueOnce(new ApiError(0, 'network', 'down'))
+      .mockRejectedValueOnce(new ApiError(422, 'idempotency_key_reused', 'reused'))
+      .mockResolvedValueOnce(handoff('h2', { sender: ME }));
+    show();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), ' now');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(await screen.findByRole('button', { name: 'Send as new' }));
+    await waitFor(() => expect(api.sendHandoff).toHaveBeenCalledTimes(3));
+    const keys = api.sendHandoff.mock.calls.map((call) => call[2]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(api.sendHandoff.mock.calls[2]?.[1]).toMatchObject({ title: 'Look at this now' });
+    await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith('/inbox'));
+  });
+
+  it('a 5xx keeps the key like a timeout', async () => {
+    const user = userEvent.setup();
+    api.sendHandoff
+      .mockRejectedValueOnce(new ApiError(503, 'unknown', 'busy'))
+      .mockResolvedValueOnce(handoff('h1', { sender: ME }));
+    show();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.sendHandoff).toHaveBeenCalledTimes(2));
+    expect(api.sendHandoff.mock.calls[1]?.[2]).toBe(api.sendHandoff.mock.calls[0]?.[2]);
+  });
+
+  it('a 400 refusal clears the key, so the corrected send gets a new one', async () => {
+    const user = userEvent.setup();
+    api.sendHandoff
+      .mockRejectedValueOnce(new ApiError(400, 'invalid_input', 'bad'))
+      .mockResolvedValueOnce(handoff('h1', { sender: ME }));
+    show();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), ' fixed');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(api.sendHandoff).toHaveBeenCalledTimes(2));
     expect(api.sendHandoff.mock.calls[1]?.[2]).not.toBe(api.sendHandoff.mock.calls[0]?.[2]);
@@ -223,8 +281,16 @@ describe('the composer', () => {
     clearDraft('other');
   });
 
+  it('the draft lives in sessionStorage only, never in localStorage', async () => {
+    const user = userEvent.setup();
+    show();
+    await fill(user, 'Private title');
+    expect(sessionStorage.getItem('handoff-draft.w')).toContain('Private title');
+    expect(localStorage.length).toBe(0);
+  });
+
   it('a draft of another workspace is not shown', async () => {
-    localStorage.setItem(
+    sessionStorage.setItem(
       'handoff-draft.other',
       JSON.stringify({ title: 'Not mine', body: '', message: '', project: '', recipientIds: [] }),
     );

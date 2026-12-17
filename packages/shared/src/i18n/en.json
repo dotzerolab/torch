@@ -1169,7 +1169,7 @@
   "handoff.error.invalid_input": "Something in the handoff is not valid. Check the title, the text and the tag.",
   "handoff.error.invalid_recipient": "One of the people cannot receive this handoff. Remove them and try again.",
   "handoff.error.invalid_attachment": "A file could not be attached. Remove it, add it again and retry.",
-  "handoff.error.idempotency_key_reused": "This send was already used with other content. Press Send again.",
+  "handoff.error.idempotency_key_reused": "Your earlier send may have gone through. Check Sent before sending again.",
   "handoff.error.file_too_large": "A file is larger than the limit.",
   "handoff.error.file_rejected": "A file did not arrive complete. Try it again.",
   "handoff.error.storage_unavailable": "File storage is not set up on this server.",
@@ -1196,5 +1196,7 @@
   "handoff.upload.error.too_large_unknown": "Larger than the limit.",
   "handoff.upload.waiting": "Send waits until every file is uploaded.",
   "handoff.upload.failed.one": "{count} file failed and will not be sent. Retry or remove it.",
-  "handoff.upload.failed.other": "{count} files failed and will not be sent. Retry or remove them."
+  "handoff.upload.failed.other": "{count} files failed and will not be sent. Retry or remove them.",
+  "handoff.compose.checkSent": "Check Sent",
+  "handoff.compose.sendAsNew": "Send as new"
 }
