@@ -73,6 +73,34 @@ archive in the browser, so the bytes never pass the server.
 - Paths are labels: `..`, absolute paths, backslashes, drive prefixes and control or bidirectional characters are refused,
   and two files cannot differ only in case.
 
+## In the web app
+
+- **Compose.** "New handoff" in the Inbox, "Hand off…" in the palette and in the menu of an issue (the text then starts
+  with the issue's link, state and the start of its description, all editable), and "Reply" on a received handoff (to its
+  sender, in the same thread). Nothing is sent until Send is pressed. The draft is kept in the tab's session storage, per
+  workspace: a reload keeps it, closing the tab or signing out removes it, and sending wipes it.
+- **One key per send.** Pressing Send twice sends once. After a network error, a timeout or a server error the same
+  `Idempotency-Key` is kept whatever is edited, so the first request cannot be doubled; if the content was edited, the
+  server answers that the key is known and the screen says the earlier send may have gone through, with "Check Sent"
+  and "Send as new". A refusal that proves nothing was created (a 4xx) drops the key.
+- **Undo.** After Send a toast counts down the 60 seconds (the server's own window, counted from when the answer arrived).
+  Undo takes the handoff back and puts the draft back in the composer; its files are deleted with it, so they are added
+  again. Sent shows the same countdown for anything still inside the window.
+- **Files.** Drop files or a folder, or use the two buttons. Every path is checked in the browser with the rules of the
+  server before any request (`..`, absolute paths, backslashes, drive prefixes, control characters, empty or duplicate
+  names ignoring case, more than 1,000 files); a refused file is listed and never sent. At most four files upload at a
+  time; Send waits for them, and a file that failed does not hold the others back but is named as not sent.
+- **Download all.** The zip is built in the browser from the manifest. Each manifest path is checked again and one that
+  fails is skipped and reported, never written; two paths that differ only in case get a numeric suffix
+  (`notes (2).txt`) instead of overwriting each other; a file that cannot be fetched is reported and the rest are zipped.
+  With the File System Access API the zip streams to the file the person picks; otherwise it is built in memory up to
+  500 MB, and larger sets are offered as links one by one. The links are signed and live ten minutes: they are kept in
+  memory only, never logged or stored.
+- **Screens.** Sent (`g s`), Team load and Report for everyone but guests (the addresses send a guest back to the Inbox).
+  The report is tables only; last week by default, this week, the last N days or two dates, in the person's own time zone.
+- **Notification settings.** One tab for every role: for each kind of notification, whether it reaches the person in the
+  app and by email, saved as soon as it is changed.
+
 ## Events
 
 Release, status changes, nudges, cancels and closes write events to the outbox with ids and numbers only, never a title,
