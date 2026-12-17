@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api.ts';
 import { Button } from '../design/components/Button.tsx';
 import { Input } from '../design/components/Input.tsx';
-import { useLocale, useT } from '../design/locale.tsx';
+import { useLocale, useT, useTn } from '../design/locale.tsx';
 import { MarkdownEditor } from '../editor/MarkdownEditor.tsx';
 import { handoffErrorMessage } from '../inbox/errors.ts';
 import { refreshInbox } from '../inbox/refresh.ts';
@@ -17,6 +17,8 @@ import { fetchTeam, type SendInput, type TeamPerson } from './api.ts';
 import { clearDraft, type Draft, isEmptyDraft, loadDraft, saveDraft } from './draft.ts';
 import { addPending } from './pending.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
+import { UploadZone } from './UploadZone.tsx';
+import { useHandoffUploads } from './useHandoffUploads.ts';
 import { useSendHandoff } from './useSendHandoff.ts';
 import './composer.css';
 
@@ -81,6 +83,7 @@ export function Composer({
   replyTo: HandoffDto | null;
 }) {
   const t = useT();
+  const tn = useTn();
   const locale = useLocale();
   const online = useOnline();
   const ids = useId();
@@ -130,6 +133,7 @@ export function Composer({
   }, [workspaceId, memberId, attempt]);
 
   const { state, send } = useSendHandoff(workspaceId);
+  const uploads = useHandoffUploads(workspaceId);
 
   const title = oneLine(form.title);
   const message = oneLine(form.message);
@@ -145,7 +149,13 @@ export function Composer({
   const projectOk = project === '' || HANDOFF_PROJECT.test(project);
   const messageOk = codePoints(message) <= HANDOFF_LIMITS.message;
   const titleOk = title !== '' && codePoints(title) <= HANDOFF_LIMITS.title;
-  const valid = titleOk && recipientIds.length > 0 && projectOk && messageOk && people !== null;
+  const valid =
+    titleOk &&
+    recipientIds.length > 0 &&
+    projectOk &&
+    messageOk &&
+    people !== null &&
+    !uploads.busy;
 
   const submit = async () => {
     if (!valid || !online) return;
@@ -157,10 +167,12 @@ export function Composer({
       ...(project === '' ? {} : { project }),
       ...(replyTo ? { replyToId: replyTo.id } : {}),
       ...(issue && linked ? { issueId: issue.id } : {}),
+      ...(uploads.readyIds.length > 0 ? { attachmentIds: uploads.readyIds } : {}),
     };
     const handoff = await send(input);
     if (!handoff) return;
     sent.current = true;
+    uploads.forgetAll();
     clearDraft(workspaceId);
     const windowMs = Date.parse(handoff.releaseAt) - Date.parse(handoff.createdAt);
     addPending({
@@ -287,6 +299,12 @@ export function Composer({
         )}
       </div>
 
+      <UploadZone uploads={uploads} disabled={state.sending} />
+      {uploads.busy ? <p className="composer__hint">{t('handoff.upload.waiting')}</p> : null}
+      {uploads.failedCount > 0 ? (
+        <p className="composer__error">{tn('handoff.upload.failed', uploads.failedCount)}</p>
+      ) : null}
+
       {!online ? (
         <p className="composer__hint" role="note">
           {t('handoff.compose.offline')}
@@ -312,7 +330,14 @@ export function Composer({
         >
           {t('handoff.compose.send')}
         </Button>
-        <Button variant="ghost" onClick={() => navigate('/inbox')} disabled={state.sending}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            uploads.discardAll();
+            navigate('/inbox');
+          }}
+          disabled={state.sending}
+        >
           {t('common.cancel')}
         </Button>
       </div>

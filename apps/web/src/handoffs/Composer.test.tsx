@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api.ts';
@@ -7,8 +7,18 @@ import { LocaleProvider } from '../design/locale.tsx';
 import { handoff, ME, OTHER } from '../inbox/testing.ts';
 import type { RecipientDto } from '../inbox/types.ts';
 
-const api = vi.hoisted(() => ({ fetchTeam: vi.fn(), sendHandoff: vi.fn() }));
+const api = vi.hoisted(() => ({
+  fetchTeam: vi.fn(),
+  sendHandoff: vi.fn(),
+  deleteStagedFile: vi.fn(),
+}));
 vi.mock('./api.ts', () => api);
+
+const net = vi.hoisted(() => ({ uploadHandoffFile: vi.fn() }));
+vi.mock('./uploads.ts', async (original) => ({
+  ...(await original<typeof import('./uploads.ts')>()),
+  uploadHandoffFile: net.uploadHandoffFile,
+}));
 
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('../navigation.ts', async (original) => ({
@@ -53,6 +63,8 @@ async function fill(user: ReturnType<typeof userEvent.setup>, title = 'Look at t
 beforeEach(() => {
   api.fetchTeam.mockReset().mockResolvedValue([MEMBER, ANN, BOB]);
   api.sendHandoff.mockReset().mockResolvedValue(handoff('h1', { sender: ME }));
+  api.deleteStagedFile.mockReset().mockResolvedValue(undefined);
+  net.uploadHandoffFile.mockReset();
   nav.navigate.mockReset();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   localStorage.clear();
@@ -288,5 +300,63 @@ describe('the composer', () => {
     expect(pending).toMatchObject({ workspaceId: 'w', handoffId: 'h9', count: 2 });
     expect(pending?.windowMs).toBe(60_000);
     expect(pending?.draft).toMatchObject({ title: 'Look at this', recipientIds: ['ann', 'bob'] });
+  });
+
+  it('Send waits for every upload to complete, then attaches the staged files', async () => {
+    const user = userEvent.setup();
+    const open: ((id: string) => void)[] = [];
+    net.uploadHandoffFile.mockImplementation(
+      () => new Promise((resolve) => open.push((id) => resolve({ id }))),
+    );
+    show();
+    await fill(user);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    await user.upload(screen.getByTestId('upload-folder'), [
+      new File(['a'], 'a.txt'),
+      new File(['b'], 'b.txt'),
+    ]);
+    await waitFor(() => expect(open).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByText(/Send waits until every file is uploaded/)).toBeTruthy();
+    await act(async () => open[0]?.('s1'));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => open[1]?.('s2'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.sendHandoff).toHaveBeenCalled());
+    expect(api.sendHandoff.mock.calls[0]?.[1]).toMatchObject({ attachmentIds: ['s1', 's2'] });
+  });
+
+  it('a failed file does not block Send; it is named as not sent', async () => {
+    const user = userEvent.setup();
+    net.uploadHandoffFile.mockImplementation(async (_w: string, c: { path: string }) => {
+      if (c.path === 'bad.txt') throw new ApiError(0, 'network', 'down');
+      return { id: `s-${c.path}` };
+    });
+    show();
+    await fill(user);
+    await user.upload(screen.getByTestId('upload-files'), [
+      new File(['a'], 'a.txt'),
+      new File(['b'], 'bad.txt'),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByText(/1 file failed and will not be sent/)).toBeTruthy(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.sendHandoff).toHaveBeenCalled());
+    expect(api.sendHandoff.mock.calls[0]?.[1]).toMatchObject({ attachmentIds: ['s-a.txt'] });
+  });
+
+  it('Cancel drops the staged files and leaves', async () => {
+    const user = userEvent.setup();
+    net.uploadHandoffFile.mockImplementation(async (_w: string, c: { path: string }) => ({
+      id: `s-${c.path}`,
+    }));
+    show();
+    await user.upload(screen.getByTestId('upload-files'), [new File(['a'], 'a.txt')]);
+    await screen.findByText('Uploaded');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.deleteStagedFile).toHaveBeenCalledWith('w', 's-a.txt');
+    expect(nav.navigate).toHaveBeenCalledWith('/inbox');
   });
 });

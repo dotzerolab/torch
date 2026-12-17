@@ -38,3 +38,10 @@ export async function sendHandoff(
   });
   return handoff;
 }
+
+/** Drops a staged file that was never sent (a file removed from the composer). 404 when it is gone already. */
+export async function deleteStagedFile(workspaceId: string, fileId: string): Promise<void> {
+  await apiFetch(`${base(workspaceId)}/handoff-files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+  });
+}
