@@ -34,6 +34,17 @@ export const fetchInbox = (
     'handoffs',
   );
 
+/** The handoffs I sent, unreleased ones (still inside the undo window) included; open ones unless `includeClosed`. */
+export const fetchSent = (
+  workspaceId: string,
+  options: { includeClosed?: boolean } = {},
+): Promise<HandoffDto[]> =>
+  readAll(
+    `${base(workspaceId)}/handoffs/sent`,
+    options.includeClosed ? '&includeClosed=true' : '',
+    'handoffs',
+  );
+
 export async function fetchHandoff(workspaceId: string, id: string): Promise<HandoffDto> {
   const { handoff } = await apiFetch<{ handoff: HandoffDto }>(
     `${base(workspaceId)}/handoffs/${encodeURIComponent(id)}`,

@@ -34,6 +34,8 @@ const PLANNING_SECTIONS: Partial<Record<Route['name'], string>> = {
   projects: 'nav.projects',
   project: 'nav.projects',
   roadmap: 'nav.roadmap',
+  teamLoad: 'nav.teamLoad',
+  report: 'nav.report',
   initiatives: 'nav.initiatives',
   initiative: 'nav.initiatives',
 };
@@ -64,7 +66,11 @@ function ShellFrame({
 
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
-  const onInbox = route.name === 'inbox' || route.name === 'handoff' || route.name === 'compose';
+  const onInbox =
+    route.name === 'inbox' ||
+    route.name === 'handoff' ||
+    route.name === 'compose' ||
+    route.name === 'sent';
   // The planning screens of the whole workspace: no team is on screen, and the header names the screen.
   const planningSection = PLANNING_SECTIONS[route.name];
   const requestedKey = routeTeamKey(route);
@@ -82,6 +88,9 @@ function ShellFrame({
 
   useShortcut({ id: 'shell.goInbox', keys: 'g i', labelKey: 'shortcuts.goInbox' }, () =>
     navigate('/inbox'),
+  );
+  useShortcut({ id: 'shell.goSent', keys: 'g s', labelKey: 'shortcuts.goSent' }, () =>
+    navigate('/inbox/sent'),
   );
   useShortcut({ id: 'shell.goProjects', keys: 'g p', labelKey: 'shortcuts.goProjects' }, () =>
     navigate('/projects'),

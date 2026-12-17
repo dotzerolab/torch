@@ -35,6 +35,15 @@ const InboxScreen = lazy(() =>
 const ComposeScreen = lazy(() =>
   import('./handoffs/ComposeScreen.tsx').then((m) => ({ default: m.ComposeScreen })),
 );
+const SentScreen = lazy(() =>
+  import('./handoffs/SentScreen.tsx').then((m) => ({ default: m.SentScreen })),
+);
+const TeamLoadScreen = lazy(() =>
+  import('./handoffs/TeamLoadScreen.tsx').then((m) => ({ default: m.TeamLoadScreen })),
+);
+const ReportScreen = lazy(() =>
+  import('./handoffs/ReportScreen.tsx').then((m) => ({ default: m.ReportScreen })),
+);
 const ProjectsScreen = lazy(() =>
   import('./projects/ProjectsScreen.tsx').then((m) => ({ default: m.ProjectsScreen })),
 );
@@ -51,13 +60,18 @@ const InitiativeScreen = lazy(() =>
   import('./initiatives/InitiativeScreen.tsx').then((m) => ({ default: m.InitiativeScreen })),
 );
 
-const PLANNING_SCREENS: Partial<Record<Route['name'], LazyExoticComponent<() => ReactElement>>> = {
+const PLANNING_SCREENS: Partial<
+  Record<Route['name'], LazyExoticComponent<() => ReactElement | null>>
+> = {
   cycles: CyclesScreen,
   cycle: CycleScreen,
   triage: TriageScreen,
   inbox: InboxScreen,
   handoff: InboxScreen,
   compose: ComposeScreen,
+  sent: SentScreen,
+  teamLoad: TeamLoadScreen,
+  report: ReportScreen,
   projects: ProjectsScreen,
   project: ProjectScreen,
   roadmap: RoadmapScreen,

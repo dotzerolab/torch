@@ -3,6 +3,7 @@
 // these is queued for later: an offline person is told so and nothing is kept.
 import { apiFetch } from '../api.ts';
 import type { HandoffDto, PersonRef } from '../inbox/types.ts';
+import type { HandoffReport, TeamLoadPerson } from './types.ts';
 
 const base = (workspaceId: string) => `/api/w/${workspaceId}`;
 
@@ -44,4 +45,17 @@ export async function deleteStagedFile(workspaceId: string, fileId: string): Pro
   await apiFetch(`${base(workspaceId)}/handoff-files/${encodeURIComponent(fileId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function fetchTeamLoad(workspaceId: string): Promise<TeamLoadPerson[]> {
+  const { people } = await apiFetch<{ people: TeamLoadPerson[] }>(`${base(workspaceId)}/team-load`);
+  return people;
+}
+
+/** The report of a period; `query` is built by `reportQuery` (`period=last_week`, `from=…&until=…`). */
+export async function fetchReport(workspaceId: string, query: string): Promise<HandoffReport> {
+  const { report } = await apiFetch<{ report: HandoffReport }>(
+    `${base(workspaceId)}/handoff-report?${query}`,
+  );
+  return report;
 }

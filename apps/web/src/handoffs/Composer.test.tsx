@@ -163,7 +163,7 @@ describe('the composer', () => {
       'Your earlier send may have gone through. Check Sent before sending again.',
     );
     await user.click(screen.getByRole('button', { name: 'Check Sent' }));
-    expect(nav.navigate).toHaveBeenCalledWith('/inbox');
+    expect(nav.navigate).toHaveBeenCalledWith('/inbox/sent');
   });
 
   it('Send as new after that message takes a new key', async () => {
@@ -184,7 +184,7 @@ describe('the composer', () => {
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
     expect(api.sendHandoff.mock.calls[2]?.[1]).toMatchObject({ title: 'Look at this now' });
-    await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith('/inbox'));
+    await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith('/inbox/sent'));
   });
 
   it('a 5xx keeps the key like a timeout', async () => {

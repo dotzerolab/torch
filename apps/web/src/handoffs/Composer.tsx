@@ -31,8 +31,8 @@ export type ComposerIssue = {
   description: string | null;
 };
 
-/** Where Sent lives (the Inbox until the Sent screen exists). */
-const SENT_PATH = '/inbox';
+/** Where Sent lives. */
+const SENT_PATH = '/inbox/sent';
 const EXCERPT_CHARS = 500;
 const codePoints = (value: string) => Array.from(value).length;
 
@@ -185,7 +185,7 @@ export function Composer({
       draft: { ...form, ...(context === '' ? {} : { context }) },
     });
     refreshInbox();
-    navigate('/inbox');
+    navigate(SENT_PATH);
   };
 
   const failure = state.error;
