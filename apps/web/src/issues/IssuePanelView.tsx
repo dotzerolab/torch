@@ -268,6 +268,12 @@ export function IssuePanelView({
                   },
                 ]),
             {
+              id: 'handoff',
+              label: t('handoff.compose.open'),
+              disabled: !row.identifier,
+              onSelect: () => navigate(`/inbox/new?issue=${encodeURIComponent(row.identifier)}`),
+            },
+            {
               id: 'copy-identifier',
               label: t('issue.copyIdentifier'),
               disabled: !row.identifier,

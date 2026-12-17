@@ -8,6 +8,7 @@ export type Route =
   | { name: 'issue'; identifier: string }
   | { name: 'myIssues' }
   | { name: 'inbox' }
+  | { name: 'compose' }
   | { name: 'handoff'; id: string }
   | { name: 'settings' }
   | { name: 'cycles'; key: string }
@@ -45,7 +46,8 @@ export function parseRoute(pathname: string): Route {
   if (first === 'settings') return { name: 'settings' };
   if (first === 'my-issues' && parts.length === 1) return { name: 'myIssues' };
   if (first === 'inbox') {
-    // One handoff of the Inbox; anything else under `/inbox` is the Inbox itself.
+    // The composer, or one handoff of the Inbox; anything else under `/inbox` is the Inbox itself.
+    if (parts.length === 2 && second === 'new') return { name: 'compose' };
     if (parts.length === 3 && second === 'handoffs' && third !== undefined && GUID.test(third)) {
       return { name: 'handoff', id: third.toLowerCase() };
     }

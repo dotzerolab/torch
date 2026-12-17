@@ -295,6 +295,14 @@ export function HandoffDetail({
             onSet={(status) => void setMine(status)}
           />
         ) : null}
+        {!isSender && mine && released && !canceled ? (
+          <Button
+            size="sm"
+            onClick={() => navigate(`/inbox/new?replyTo=${encodeURIComponent(handoffId)}`)}
+          >
+            {t('handoff.reply')}
+          </Button>
+        ) : null}
         {isSender && !canceled ? (
           <>
             {unreleased && secondsLeft > 0 ? (

@@ -86,6 +86,17 @@ async function ready() {
   await waitFor(() => expect(rows()).toHaveLength(3));
 }
 
+describe('the Inbox screen: new handoff', () => {
+  it('has a button that opens the composer', async () => {
+    api.fetchInbox.mockResolvedValue([]);
+    api.fetchNotifications.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<Screen />);
+    await user.click(await screen.findByRole('button', { name: 'New handoff' }));
+    expect(nav.navigate).toHaveBeenCalledWith('/inbox/new');
+  });
+});
+
 describe('the Inbox screen', () => {
   it('lists handoffs and notifications newest first, with who, what, state and nudges', async () => {
     await ready();

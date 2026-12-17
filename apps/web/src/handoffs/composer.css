@@ -1,0 +1,72 @@
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 760px;
+  padding: var(--space-3) var(--space-4) var(--space-6, 32px);
+  overflow-y: auto;
+}
+.composer__heading {
+  margin: 0;
+  font-size: var(--text-lg, 1.25rem);
+}
+.composer__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.composer__label {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.composer__hint,
+.composer__count,
+.composer__handle {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+}
+.composer__count {
+  align-self: flex-end;
+}
+.composer__error {
+  margin: 0;
+  color: var(--danger, #b42318);
+  font-size: var(--text-sm);
+}
+.composer__link {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-subtle);
+}
+.composer__people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.composer__list {
+  margin: 0;
+  padding: var(--space-1);
+  max-height: 200px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 6px);
+}
+.composer__person {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.composer__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.toast-viewport--undo {
+  bottom: calc(var(--space-4) + 3.5rem);
+}

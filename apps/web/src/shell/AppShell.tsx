@@ -7,6 +7,7 @@ import { ToastProvider } from '../design/components/Toast.tsx';
 import { LocaleProvider, useT } from '../design/locale.tsx';
 import { useTheme } from '../design/theme.ts';
 import { useMediaQuery } from '../design/useMediaQuery.ts';
+import { UndoToastHost } from '../handoffs/UndoToastHost.tsx';
 import { CreateIssueHost } from '../issues/CreateIssueHost.tsx';
 import { ShortcutHelp } from '../keys/ShortcutHelp.tsx';
 import { useShortcut } from '../keys/useShortcut.ts';
@@ -63,7 +64,7 @@ function ShellFrame({
 
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
-  const onInbox = route.name === 'inbox' || route.name === 'handoff';
+  const onInbox = route.name === 'inbox' || route.name === 'handoff' || route.name === 'compose';
   // The planning screens of the whole workspace: no team is on screen, and the header names the screen.
   const planningSection = PLANNING_SECTIONS[route.name];
   const requestedKey = routeTeamKey(route);
@@ -154,6 +155,7 @@ function ShellFrame({
         </Dialog>
       ) : null}
       <CreateIssueHost />
+      <UndoToastHost workspaceId={workspace.id} />
       <PaletteHost actions={{ workspaces, toggleSidebar, selectWorkspace: onSelectWorkspace }} />
       <ShortcutHelp />
     </ShellContext.Provider>

@@ -93,7 +93,7 @@ export function Sidebar({
   const route = parseRoute(pathname);
   const onSettings = route.name === 'settings';
   const onMyIssues = route.name === 'myIssues';
-  const onInbox = route.name === 'inbox' || route.name === 'handoff';
+  const onInbox = route.name === 'inbox' || route.name === 'handoff' || route.name === 'compose';
   const unread = useUnreadCount(workspace.id, workspace.memberId);
   const { counts: triageCounts } = useTriageCounts();
   const guest = workspace.role === 'guest';

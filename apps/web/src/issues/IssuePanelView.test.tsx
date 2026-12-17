@@ -126,6 +126,13 @@ describe('IssuePanelView', () => {
     expect(props.onSetArchived).toHaveBeenCalledWith(false);
   });
 
+  it('the menu hands the issue off: it opens the composer on that issue', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Hand off…' }));
+    expect(window.location.pathname + window.location.search).toBe('/inbox/new?issue=ENG-3');
+  });
+
   it('subscribe toggles', async () => {
     const first = setup();
     await first.user.click(screen.getByRole('button', { name: 'Subscribe' }));

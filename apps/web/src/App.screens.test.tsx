@@ -27,6 +27,9 @@ vi.mock('./roadmap/RoadmapScreen.tsx', () => ({ RoadmapScreen: () => <p>roadmap 
 // The Inbox reads the shell and the network: here it only needs to be told apart.
 vi.mock('./inbox/InboxScreen.tsx', () => ({ InboxScreen: () => <p>inbox screen</p> }));
 
+// The composer reads the shell, the network and the editor: here it only needs to be told apart.
+vi.mock('./handoffs/ComposeScreen.tsx', () => ({ ComposeScreen: () => <p>compose screen</p> }));
+
 const GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function at(path: string, locale: 'en' | 'it' = 'en') {
@@ -72,6 +75,12 @@ describe('RouteScreen', () => {
     cleanup();
     at(`/inbox/handoffs/${GUID}`);
     expect(await screen.findByText('inbox screen')).toBeInTheDocument();
+  });
+
+  it('/inbox/new opens the composer', async () => {
+    at('/inbox/new');
+    expect(await screen.findByText('compose screen')).toBeInTheDocument();
+    expect(screen.queryByText('inbox screen')).not.toBeInTheDocument();
   });
 
   it('/projects opens the projects list', async () => {

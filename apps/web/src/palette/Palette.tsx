@@ -62,6 +62,7 @@ export function Palette({
         workspaces: actions.workspaces,
         teams,
         team: teamOnScreen,
+        issueIdentifier: route.name === 'issue' ? route.identifier : null,
         createIssue: () => createDialog.open(),
         navigate,
         setTheme: setThemePreference,
@@ -69,7 +70,7 @@ export function Palette({
         openHelp: helpStore.open,
         selectWorkspace: actions.selectWorkspace,
       }),
-    [workspace, actions, teams, teamOnScreen],
+    [workspace, actions, teams, teamOnScreen, route],
   );
   // No text: every command. Some text: the issues found, then the commands that name it.
   const shownCommands = useMemo(() => matchCommands(commands, query, t), [commands, query, t]);

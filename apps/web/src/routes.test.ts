@@ -148,6 +148,12 @@ describe('parseRoute for the Inbox', () => {
     });
   });
 
+  it('knows the composer', () => {
+    expect(parseRoute('/inbox/new')).toEqual({ name: 'compose' });
+    expect(parseRoute('/inbox/new/')).toEqual({ name: 'compose' });
+    expect(routeTeamKey(parseRoute('/inbox/new'))).toBeNull();
+  });
+
   it('falls to the Inbox for a bad handoff id or an address under it it does not know', () => {
     for (const path of [
       '/inbox/handoffs/not-a-guid',

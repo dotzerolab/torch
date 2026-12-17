@@ -37,6 +37,8 @@ export type PaletteContext = {
   teams: SyncedTeam[];
   /** The team on screen; null on a screen that is about no team (Settings, My issues). */
   team: SyncedTeam | null;
+  /** The issue on screen (`ENG-12`), when the page is one: "Hand off…" starts from it. */
+  issueIdentifier?: string | null;
   createIssue(): void;
   navigate(path: string): void;
   setTheme(mode: ThemePreference): void;
@@ -61,6 +63,19 @@ export function buildCommands(context: PaletteContext): PaletteCommand[] {
       run: context.createIssue,
     });
   }
+
+  commands.push({
+    id: 'handoff',
+    labelKey: 'handoff.compose.open',
+    keywords: ['send', 'pass', 'give', 'delegate', 'inbox'],
+    group: 'create',
+    run: () =>
+      context.navigate(
+        context.issueIdentifier
+          ? `/inbox/new?issue=${encodeURIComponent(context.issueIdentifier)}`
+          : '/inbox/new',
+      ),
+  });
 
   for (const target of teams) {
     commands.push({
