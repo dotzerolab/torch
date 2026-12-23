@@ -16,3 +16,11 @@ id = "torch-service-token"
 description = "Torch service token"
 regex = '''trch_[A-Za-z0-9_-]{43}'''
 keywords = ["trch_"]
+
+# Secrets of a connected client (docs/permissions.md): `trchp_` personal token, `trcha_` access token, `trchr_` refresh
+# token, `trchc_` authorization code, each followed by 43 base64url characters.
+[[rules]]
+id = "torch-member-secret"
+description = "Torch personal token, access token, refresh token or authorization code"
+regex = '''trch[acpr]_[A-Za-z0-9_-]{43}'''
+keywords = ["trch"]

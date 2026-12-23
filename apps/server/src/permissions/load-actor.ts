@@ -16,7 +16,11 @@ import { isUuid } from '../util/uuid.ts';
  * server and imports get their own value when they exist), never read from a request header, and ends up on every
  * activity row and event the call writes.
  */
-export type ClientActor = Actor & { readonly client: ActivityClient };
+export type ClientActor = Actor & {
+  readonly client: ActivityClient;
+  /** For `client = 'mcp'`: the name of the connected client, as the person granted it. Written next to `client`. */
+  readonly clientName?: string;
+};
 
 /** Resolves who is calling for one workspace; the session layer implements it. */
 export type ActorResolver = {
