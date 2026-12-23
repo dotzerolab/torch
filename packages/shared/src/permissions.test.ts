@@ -256,6 +256,9 @@ describe('OBJECT_TYPES', () => {
       'project_update',
       'initiative',
       'triage',
+      'member_token',
+      'mcp_grant',
+      'mcp_call',
     ]);
   });
 });

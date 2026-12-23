@@ -234,6 +234,35 @@ they follow. It is **private to its recipient**.
   its recipients, and only once the handoff is released.
 - **Service tokens** reach no notification route.
 
+## Connected clients and personal tokens
+
+A person can let another program act as them in one workspace: an application that connects through the sign-in
+flow (a **connection**), or a script that holds a **personal token** they created in their settings. Either way the
+program is the person: it sees what they see, no more, and what it writes is recorded under their name with the name
+of the client next to it ("via Example client").
+
+- **Scopes.** A token or connection holds scopes: `read` (look things up), `write` (create and change issues,
+  comments and updates) and `handoffs` (send, take and follow the person's own handoffs). A fourth, `admin`, is reserved
+  and not offered. Scopes only narrow: a scope never lets a program do what the person could not do themselves, and
+  every action still runs the same permission check as in the app.
+- **The role caps the scopes at every call.** The scopes stored with a token are what was granted; each call uses the
+  granted scopes that the person's role allows at that moment. A person who is demoted, turned into a guest or
+  deactivated, or removed from the workspace, loses the effect at the next call, with no change to the token. A guest
+  may hold `read`, `write` and `handoffs`, and still sees only the teams they belong to and edits only what they created.
+- **Who sees and revokes what.** A person lists and revokes their own personal tokens and connections, and sees
+  their own call history. An owner or admin does the same for every member of the workspace (names, scopes, dates and
+  last use only: never a secret, never the content of a call). Nobody else's, and nothing of another workspace. A token
+  or connection that is not yours and that you may not manage answers 404, as if it did not exist.
+- **Personal tokens.** A token shows its secret once, when it is created; only a hash is stored. It lasts 30, 90 (the
+  default) or 365 days and never longer, and a person holds at most 20 live ones. The list shows the first characters
+  of each token so it can be recognised, never the rest.
+- **Handoffs stay private.** A token with the `handoffs` scope reaches the person's own handoffs, as the person does:
+  being an owner or admin gives no access to a handoff of someone else, through a token either.
+- **Service tokens are a different thing.** A service account's token (`trch_`) never works where a member's token does,
+  and the reverse; both are refused as an unknown token.
+- **The audit log** records when a personal token is created or revoked (scopes and lifetime, never the name) and when
+  a connection is made, revoked or its refresh credential is reused.
+
 ## Who sees email addresses
 
 Owners and admins, in the member list and the invitation list, and nobody else. The member profile that syncs to
@@ -266,7 +295,8 @@ action and its entry either both happen or neither does. Entries are recorded fo
 - cycles: completed early by a person (the cycle number and how many issues moved on);
 - service accounts: created, teams changed, deactivated; service tokens: created, revoked. Entries made by the
   operator command line have no acting member (empty), like a system action. No entry ever holds a token, a name or an
-  address.
+  address;
+- connected clients: personal token created and revoked, connection created and revoked, refresh credential reused.
 
 An entry holds the workspace id, the id of the person who acted (empty for a system action), the action, the kind and
 id of the thing it was done to, the time, and a small set of details made only of ids, roles, counts and yes/no flags:
