@@ -6,7 +6,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import { clearMailbox, waitForMessage } from './helpers/mailpit.ts';
-import { demoEmail, signInAs } from './helpers/sign-in.ts';
+import { openSessionAs } from './helpers/session.ts';
+import { demoEmail } from './helpers/sign-in.ts';
 
 const REMOTE = 'https://client.example.test/callback';
 
@@ -49,9 +50,13 @@ async function redirectedTo(page: Page, target: RegExp, action: () => Promise<un
 const back = (page: Page) => new URL(page.url());
 
 test.describe('the consent page', () => {
-  test('Allow lands on the redirect with a code, state and iss', async ({ page, request }) => {
+  test('Allow lands on the redirect with a code, state and iss', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
     const clientId = await register(request, [REMOTE]);
-    await signInAs(page, 'owner');
+    await openSessionAs(page.context(), baseURL, 'owner');
 
     await page.goto(authorizeUrl(clientId, REMOTE));
     await expect(page).toHaveURL(/\/oauth\/authorize\/continue\/[\w-]{22}$/);
@@ -67,9 +72,13 @@ test.describe('the consent page', () => {
     expect(allowed.searchParams.get('iss')).toBe('http://localhost:23200');
   });
 
-  test('Cancel lands on the redirect with access_denied and state', async ({ page, request }) => {
+  test('Cancel lands on the redirect with access_denied and state', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
     const clientId = await register(request, [REMOTE]);
-    await signInAs(page, 'owner');
+    await openSessionAs(page.context(), baseURL, 'owner');
     await page.goto(authorizeUrl(clientId, REMOTE));
     const denied = await redirectedTo(page, /^https:\/\/client\.example\.test\/callback\?/, () =>
       page.getByRole('button', { name: 'Cancel' }).click(),
@@ -79,9 +88,9 @@ test.describe('the consent page', () => {
     expect(denied.searchParams.get('code')).toBeNull();
   });
 
-  test('the consent page cannot be framed', async ({ page, request }) => {
+  test('the consent page cannot be framed', async ({ page, request, baseURL }) => {
     const clientId = await register(request, [REMOTE]);
-    await signInAs(page, 'owner');
+    await openSessionAs(page.context(), baseURL, 'owner');
     const url = authorizeUrl(clientId, REMOTE);
     await page.goto(url);
     const continuePath = new URL(page.url()).pathname;
@@ -113,9 +122,10 @@ test.describe('the consent page', () => {
     test('a loopback redirect: no host shown, Allow and Cancel reach the app', async ({
       page,
       request,
+      baseURL,
     }) => {
       const clientId = await register(request, ['http://127.0.0.1/cb']);
-      await signInAs(page, 'owner');
+      await openSessionAs(page.context(), baseURL, 'owner');
       const redirect = `http://127.0.0.1:${port}/cb`;
 
       await page.goto(authorizeUrl(clientId, redirect));
@@ -146,9 +156,10 @@ test.describe('the consent page', () => {
   test('a [::1] redirect: the form-action rule lets the redirect through', async ({
     page,
     request,
+    baseURL,
   }) => {
     const clientId = await register(request, ['http://[::1]/cb']);
-    await signInAs(page, 'owner');
+    await openSessionAs(page.context(), baseURL, 'owner');
     await page.goto(authorizeUrl(clientId, 'http://[::1]:5599/cb'));
     await expect(page.getByText('an app on this computer')).toBeVisible();
     const allowed = await redirectedTo(page, /^http:\/\/\[::1\]:5599\/cb\?/, () =>
@@ -176,7 +187,8 @@ test.describe('the consent page', () => {
     request,
   }) => {
     const clientId = await register(request, [REMOTE]);
-    const email = demoEmail('admin');
+    // The outsider: no other spec asks for a link for this address, and a person may ask for only five per quarter hour.
+    const email = demoEmail('outsider');
 
     await page.goto(authorizeUrl(clientId, REMOTE));
     await expect(page).toHaveURL(/\/oauth\/authorize\/continue\//);
@@ -210,7 +222,7 @@ test.describe('the consent page', () => {
   test('a way back that is not a continuation is ignored: sign-in ends on the home page', async ({
     page,
   }) => {
-    const email = demoEmail('member');
+    const email = demoEmail('outsider');
     await page.goto('/login?next=//evil.example.test');
     await clearMailbox(email);
     await page.getByTestId('login-email').fill(email);
