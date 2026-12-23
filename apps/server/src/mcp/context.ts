@@ -53,25 +53,26 @@ export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
   };
 }
 
+/** The Postgres code of a failure (`code` on the error or on the driver error Drizzle wraps); empty when there is none. */
+export function errorCode(error: unknown): string {
+  for (const candidate of [error, (error as { cause?: unknown } | undefined)?.cause]) {
+    const code = (candidate as { code?: unknown } | undefined)?.code;
+    if (typeof code === 'string') return code;
+  }
+  return '';
+}
+
 /**
- * What may be logged about an error: its class, its Postgres code when it has one (`code` on the error or on the
- * driver error that Drizzle wraps), and the frames of its stack. Never its message: a database error's message carries
- * the SQL and its parameters, and any error may carry what the person sent.
+ * What may be logged about an error: its class, its Postgres code when it has one, and the frames of its stack. Never
+ * its message: a database error's message carries the SQL and its parameters, and any error may carry what the person
+ * sent.
  */
 export function describeError(error: unknown): string {
   if (!(error instanceof Error)) return 'non-error thrown';
-  let code = '';
-  for (const candidate of [error, error.cause]) {
-    const value = (candidate as { code?: unknown } | undefined)?.code;
-    if (typeof value === 'string') {
-      code = value;
-      break;
-    }
-  }
   const frames = (error.stack ?? '')
     .split('\n')
     .filter((line) => /^\s+at /.test(line))
     .slice(0, 6)
     .join('\n');
-  return [error.name, code].filter(Boolean).join(' ') + (frames ? `\n${frames}` : '');
+  return [error.name, errorCode(error)].filter(Boolean).join(' ') + (frames ? `\n${frames}` : '');
 }

@@ -144,7 +144,6 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
     },
     {
       legacy: 'stateless',
-      responseMode: 'json',
       maxRequestBodySize: MAX_BODY_BYTES,
       onerror: (error) => console.error(`mcp transport error: ${describeError(error)}`),
     },

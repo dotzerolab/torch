@@ -12,6 +12,7 @@ import type { Orm } from '../db.ts';
 import { refuse, succeed } from '../util/refusal.ts';
 import type { ServiceResult } from '../util/result.ts';
 import { isUuid } from '../util/uuid.ts';
+import { errorCode } from './context.ts';
 
 export type McpCallOutcome = McpCallDto['outcome'];
 
@@ -25,15 +26,6 @@ export type McpCallRow = {
   outcome: McpCallOutcome;
   durationMs: number;
 };
-
-/** The pg error code of a failure, also through Drizzle's wrapper; empty when there is none. */
-function codeOf(error: unknown): string {
-  for (const candidate of [error, (error as { cause?: unknown } | undefined)?.cause]) {
-    const code = (candidate as { code?: unknown } | undefined)?.code;
-    if (typeof code === 'string') return code;
-  }
-  return '';
-}
 
 export async function recordMcpCall(orm: Orm, row: McpCallRow): Promise<void> {
   try {
@@ -49,7 +41,7 @@ export async function recordMcpCall(orm: Orm, row: McpCallRow): Promise<void> {
     });
   } catch (error) {
     const name = error instanceof Error ? error.name : 'non-error thrown';
-    console.error(`mcp call log failed: ${name} ${codeOf(error)}`.trimEnd());
+    console.error(`mcp call log failed: ${name} ${errorCode(error)}`.trimEnd());
   }
 }
 

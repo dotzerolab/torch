@@ -4,11 +4,13 @@ import type { BoundTool } from './context.ts';
 import { handoffTools } from './tools/handoffs.ts';
 import { inboxTools } from './tools/inbox.ts';
 import { issueTools } from './tools/issues.ts';
+import { meTools } from './tools/me.ts';
 import { planningTools } from './tools/planning.ts';
 import { teamTools } from './tools/team.ts';
 import { viewTools } from './tools/views.ts';
 
 export const TOOLS: readonly BoundTool[] = [
+  ...meTools,
   ...issueTools,
   ...viewTools,
   ...planningTools,
