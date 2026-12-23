@@ -131,7 +131,7 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
       expect(res.headers.getSetCookie()).toEqual([]);
     });
 
-    it('every answer carries the page headers: CSP, no framing, no referrer, no cache', async () => {
+    it('every answer carries the page headers: CSP, no framing, same-origin referrer, no cache', async () => {
       const { begin } = await setup();
       for (const answer of [
         await begin(),
@@ -143,7 +143,8 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
         expect(csp).toContain("base-uri 'none'");
         expect(csp).toContain("form-action 'self'");
         expect(answer.res.headers.get('x-frame-options')).toBe('DENY');
-        expect(answer.res.headers.get('referrer-policy')).toBe('no-referrer');
+        // `no-referrer` would make a browser post the consent form with `Origin: null`, which the POST refuses.
+        expect(answer.res.headers.get('referrer-policy')).toBe('same-origin');
         expect(answer.res.headers.get('cache-control')).toBe('no-store');
         expect(answer.res.headers.get('x-content-type-options')).toBe('nosniff');
       }
@@ -378,6 +379,7 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
       expect(csp).toContain("form-action 'self' https://client.example.test");
       expect(csp).not.toMatch(/script-src/);
       expect(res.headers.get('x-frame-options')).toBe('DENY');
+      expect(res.headers.get('referrer-policy')).toBe('same-origin');
       expect(res.headers.get('cache-control')).toBe('no-store');
     });
 

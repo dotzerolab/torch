@@ -122,7 +122,9 @@ export function createAuthorizeRoutes(deps: AuthorizeDeps): Hono {
       `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'${formAction}; frame-ancestors 'none'; base-uri 'none'`,
     );
     c.header('X-Frame-Options', 'DENY');
-    c.header('Referrer-Policy', 'no-referrer');
+    // Not `no-referrer`: with it a browser posts the consent form with `Origin: null`, which the POST refuses. `same-origin`
+    // sends the real origin to this site and nothing to any other.
+    c.header('Referrer-Policy', 'same-origin');
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
   }
