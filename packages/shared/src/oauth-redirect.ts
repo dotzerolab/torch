@@ -52,3 +52,10 @@ export function redirectMatches(registered: string, presented: string): boolean 
   if (!a || !b) return false;
   return a[1] === b[1] && (a[2] ?? '') === (b[2] ?? '') && (a[3] ?? '') === (b[3] ?? '');
 }
+
+/**
+ * Where sign-in may send a browser back to: the continuation of one authorization request, nothing else. The server
+ * checks it when it issues the sign-in link and the web page checks it again before it navigates, so no address that
+ * reaches this pattern can leave the site (no scheme, no host, no dot segment, no query).
+ */
+export const CONTINUE_PATH = /^\/oauth\/authorize\/continue\/[A-Za-z0-9_-]{20,200}$/;

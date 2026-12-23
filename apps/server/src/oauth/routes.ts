@@ -5,11 +5,18 @@
 // metadata documents and registration do not exist either (nothing they promise could be honoured), so a request gets
 // the same 404 as for any unknown path.
 import type { Brand } from '@torch/shared/brand';
+import type { McpScope } from '@torch/shared/mcp-scopes';
 import { Hono } from 'hono';
 import type { Orm } from '../db.ts';
+import { createAuthorizeRoutes } from './authorize.ts';
+import { fetchClientMetadata } from './cimd.ts';
+import { resolveClient } from './clients.ts';
 import type { McpConfig } from './config.ts';
+import { oauthCors } from './cors.ts';
 import { authorizationServerMetadata, protectedResourceMetadata } from './metadata.ts';
 import { createRegisterRoute } from './register.ts';
+import { createRevokeRoute } from './revoke.ts';
+import { createTokenRoute } from './token.ts';
 import { oauthUrls } from './urls.ts';
 
 export type OAuthRoutesDeps = {
@@ -19,6 +26,10 @@ export type OAuthRoutesDeps = {
   brand: Brand;
   trustProxy: boolean;
   now?: () => Date;
+  /** Fetches a client metadata document; tests replace it. */
+  cimd?: typeof fetchClientMetadata;
+  /** The scopes this instance offers; only a test passes anything but the default. */
+  offered?: readonly McpScope[];
 };
 
 // Public documents: any page or tool may read them, and they change only when the configuration does.
@@ -46,9 +57,56 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
     c.json(server, 200, PUBLIC_DOCUMENT_HEADERS),
   );
 
+  // The endpoints a web page of an allowed origin may call (and only those).
+  for (const path of ['/oauth/register', '/oauth/token', '/oauth/revoke']) {
+    app.use(path, oauthCors(deps.config.allowedOrigins));
+  }
+
   app.route(
     '/oauth',
     createRegisterRoute({ config: deps.config, trustProxy: deps.trustProxy, now: deps.now }),
+  );
+
+  const now = deps.now ?? (() => new Date());
+  const key = deps.config.signingKey;
+  const resolve = (clientId: string) =>
+    resolveClient(clientId, { key, cimd: deps.cimd ?? fetchClientMetadata, now });
+  app.route(
+    '/oauth',
+    createTokenRoute({
+      orm: deps.orm,
+      key,
+      urls,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: resolve,
+      offered: deps.offered,
+    }),
+  );
+  app.route(
+    '/oauth',
+    createRevokeRoute({
+      orm: deps.orm,
+      key,
+      urls,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: resolve,
+    }),
+  );
+  app.route(
+    '/oauth',
+    createAuthorizeRoutes({
+      orm: deps.orm,
+      key,
+      urls,
+      appUrl: deps.appUrl,
+      brand: deps.brand,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: resolve,
+      offered: deps.offered,
+    }),
   );
   return app;
 }

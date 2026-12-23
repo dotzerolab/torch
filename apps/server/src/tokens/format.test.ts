@@ -10,7 +10,10 @@ import {
   secretKindOf,
 } from './format.ts';
 
-const KINDS = Object.keys(MEMBER_TOKEN_PREFIXES) as SecretKind[];
+// The refresh token is made by oauth/refresh-token.ts (it names its connection and carries a MAC): its own tests.
+const KINDS = (Object.keys(MEMBER_TOKEN_PREFIXES) as SecretKind[]).filter(
+  (kind) => kind !== 'refresh',
+);
 
 describe('member secret format', () => {
   it('secrets have the prefix of their kind and 43 characters, and differ each time', () => {

@@ -19,14 +19,18 @@ const BODY = '[A-Za-z0-9_-]{43}';
 const SHAPES: Record<SecretKind, RegExp> = {
   personal: new RegExp(`^${MEMBER_TOKEN_PREFIXES.personal}${BODY}$`),
   access: new RegExp(`^${MEMBER_TOKEN_PREFIXES.access}${BODY}$`),
-  refresh: new RegExp(`^${MEMBER_TOKEN_PREFIXES.refresh}${BODY}$`),
+  // A refresh token also names its connection and carries a MAC (oauth/refresh-token.ts): 43 characters, a dot, 22, a dot, 22.
+  refresh: new RegExp(
+    `^${MEMBER_TOKEN_PREFIXES.refresh}${BODY}\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{22}$`,
+  ),
   code: new RegExp(`^${MEMBER_TOKEN_PREFIXES.code}${BODY}$`),
 };
 
 export type GeneratedSecret = { secret: string; hash: string; prefix: string };
 
 /** A new secret of `kind` with its stored hash and display prefix. The secret leaves the process once, to the person. */
-export function generateSecret(kind: SecretKind): GeneratedSecret {
+/** Refresh tokens are made by `issueRefreshToken` (they name their connection and need the signing key). */
+export function generateSecret(kind: Exclude<SecretKind, 'refresh'>): GeneratedSecret {
   const secret = `${MEMBER_TOKEN_PREFIXES[kind]}${generateToken()}`;
   return { secret, hash: hashToken(secret), prefix: secret.slice(0, DISPLAY_PREFIX_LENGTH) };
 }

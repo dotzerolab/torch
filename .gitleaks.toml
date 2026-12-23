@@ -18,7 +18,8 @@ regex = '''trch_[A-Za-z0-9_-]{43}'''
 keywords = ["trch_"]
 
 # Secrets of a connected client (docs/permissions.md): `trchp_` personal token, `trcha_` access token, `trchr_` refresh
-# token, `trchc_` authorization code, each followed by 43 base64url characters.
+# token, `trchc_` authorization code, each followed by 43 base64url characters (a refresh token goes on with a dot, the id
+# of its connection, a dot and a MAC; the rule matches its first part).
 [[rules]]
 id = "torch-member-secret"
 description = "Torch personal token, access token, refresh token or authorization code"

@@ -271,7 +271,17 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createServiceAccountRoutes({ orm: deps.db.orm, auth: deps.auth }));
-    app.route('/api', createMcpAccessRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
+    app.route(
+      '/api',
+      createMcpAccessRoutes({
+        orm: deps.db.orm,
+        auth: deps.auth,
+        now: deps.now,
+        mcp: deps.config
+          ? { config: deps.mcp ?? readMcpConfig({}), appUrl: deps.config.appUrl }
+          : undefined,
+      }),
+    );
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createPlanningRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
   }

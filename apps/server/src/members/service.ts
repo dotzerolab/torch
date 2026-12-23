@@ -18,6 +18,7 @@ import {
   mcpGrant,
   member,
   memberToken,
+  oauthCode,
   session,
   workspace,
 } from '@torch/shared/db/schema';
@@ -290,6 +291,18 @@ async function revokeMcpAccess(
       and(eq(mcpGrant.workspaceId, workspaceId), eq(mcpGrant.memberId, memberId), live(mcpGrant)),
     )
     .returning({ id: mcpGrant.id });
+  // A code the person allowed a moment ago is spent too: it must not become exchangeable again if they come back
+  // within its minute. The token endpoint also looks at the person when a code is exchanged; this closes the gap.
+  await tx
+    .update(oauthCode)
+    .set({ usedAt: sql`clock_timestamp()` })
+    .where(
+      and(
+        eq(oauthCode.workspaceId, workspaceId),
+        eq(oauthCode.memberId, memberId),
+        isNull(oauthCode.usedAt),
+      ),
+    );
   return { tokens: tokens.length, grants: grants.length };
 }
 

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test';
@@ -18,6 +19,8 @@ const stacks = {
 // The attachment bucket of the e2e stacks: its own, so the browser rules for the e2e origins (set in global setup) never
 // replace the ones of the bucket a development stack uses.
 const E2E_BUCKET = process.env.E2E_S3_BUCKET || 'e2e-attachments';
+// Seals the authorization requests of the stacks (the consent spec). Made for the run, never written down.
+const E2E_SIGNING_KEY = process.env.OAUTH_SIGNING_KEY || randomBytes(48).toString('base64url');
 const acmeBrandPath = fileURLToPath(new URL('./e2e/fixtures/brand.acme.json', import.meta.url));
 
 // `pnpm e2e:perf` runs only the 10,000-issue performance spec (it seeds a big workspace and takes minutes); `pnpm e2e`
@@ -39,6 +42,7 @@ function stackServers(
         PORT: String(stack.server),
         APP_URL: `http://localhost:${stack.web}`,
         S3_BUCKET: E2E_BUCKET,
+        OAUTH_SIGNING_KEY: E2E_SIGNING_KEY,
         ...env,
       },
       url: `http://localhost:${stack.server}/health`,

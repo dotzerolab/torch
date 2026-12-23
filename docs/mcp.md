@@ -31,7 +31,8 @@ Generic steps, for any client that supports remote servers with sign-in:
 2. The client discovers how to sign in by itself (`/.well-known/oauth-protected-resource`, then
    `/.well-known/oauth-authorization-server`) and opens the consent page of your instance in a browser.
 3. Sign in if you are not signed in, pick the workspace, read what the client asks for (its name, the address it
-   returns to, the scopes) and press **Allow**. **Cancel** sends the client back with an error.
+   returns to, the scopes) and press **Allow**. **Cancel** sends the client back with an error. A client that runs on
+   your computer is described as "an app on this computer" instead of a host.
 4. The client now holds an access token (valid one hour, renewed by itself) for that workspace. The connection is listed
    in your settings under connected clients, where you can revoke it.
 
@@ -47,7 +48,9 @@ Per client:
 - **MCP Inspector**: `npx @modelcontextprotocol/inspector --server-url https://tracker.example.test/mcp --transport http`.
 
 The sign-in opens in your browser and returns to the client on `localhost` (clients that run on your computer) or on
-the client's own `https` address. Redirects anywhere else are refused.
+the client's own `https` address. Redirects anywhere else are refused. If a client sends a request that cannot be
+completed before you have decided anything, the page says so and offers a link back to the client's address; only an app
+on your computer is sent back at once.
 
 ## Scopes and the role cap
 
@@ -147,9 +150,11 @@ Three settings (all in `.env.example`; see [deploy.md](deploy.md#connected-clien
   settings page says the operator turned connected clients off.
 - `OAUTH_SIGNING_KEY` (base64url, at least 32 bytes): without it `/oauth/*` and the metadata documents answer `404`,
   and `/mcp` still accepts personal tokens. Keep it in the secret store; rotating it ends the sign-in flows in flight and
-  invalidates dynamically registered client ids.
+  invalidates dynamically registered client ids (their connections fail at the next refresh); clients identified by a
+  metadata document keep working.
 - `MCP_ALLOWED_ORIGINS` (comma list, default empty): a request to `/mcp` that carries an `Origin` header is refused
-  (`403`) unless the origin is listed. Browser pages do not hold tokens by default; list an origin only for a web client
+  (`403`) unless the origin is listed. The same list decides which web pages may call `/oauth/register`, `/oauth/token`
+  and `/oauth/revoke` (CORS, `POST` only, no cookies); `/oauth/authorize` never answers CORS. Browser pages do not hold tokens by default; list an origin only for a web client
   you operate. Requests with no `Origin` header (every command-line or desktop client) are not affected.
 
 **Proxy paths.** Route `/mcp`, `/oauth/` and the documents `/.well-known/oauth-protected-resource` (with and without
@@ -162,8 +167,10 @@ Keep the `Authorization` header and the query strings of `/oauth/*` out of the a
   member's (names, scopes, dates and the prefix of a token, never a secret) and can revoke any.
 - Revocation takes effect at the very next call: nothing is cached between calls, and the person, their role and the
   token are read again each time.
-- A refresh token is replaced each time it is used; using an old one again revokes the whole connection. A connection
-  ends 365 days after consent at the latest.
+- A refresh token is replaced each time it is used; using an old one again, however many uses ago, revokes the whole
+  connection and is written to the audit log. A connection ends 365 days after consent at the latest.
+- A client can end a token it holds at `/oauth/revoke` (RFC 7009): a refresh token ends the connection, an access token
+  only itself.
 - Deactivating a member or removing them from the workspace ends their clients' access at the next call.
 
 ## What is logged

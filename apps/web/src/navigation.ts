@@ -10,6 +10,14 @@ export function navigate(to: string, options: { replace?: boolean } = {}) {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/**
+ * Leaves the app for another page of this site that the server renders (the consent page of a connecting app): a full
+ * navigation, not a route of the web app. The caller has checked the address; nothing here accepts a full URL.
+ */
+export function leaveTo(path: string) {
+  window.location.assign(path);
+}
+
 function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange);
   return () => window.removeEventListener('popstate', onChange);
