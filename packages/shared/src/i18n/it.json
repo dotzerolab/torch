@@ -172,7 +172,7 @@
   "oauth.scope.read": "Vedere le tue issue, i progetti, i cicli, i commenti e le notifiche",
   "oauth.scope.write": "Creare e modificare issue, commenti e progetti",
   "oauth.scope.handoffs": "Leggere, inviare e gestire i tuoi handoff",
-  "oauth.scope.admin": "Amministrare il workspace come amministratore",
+  "oauth.scope.admin": "Gestire il workspace come amministratore",
   "workspace.noTeams": "Non fai ancora parte di nessun team.",
   "workspace.noIssues": "Nessuna issue in questo team.",
   "workspace.loading": "Caricamento…",
