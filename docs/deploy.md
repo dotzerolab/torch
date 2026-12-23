@@ -74,6 +74,10 @@ subset of the data), PostgreSQL's memory and disk with the number of issues, and
   and a browser allows only six HTTP/1.1 connections per origin ([ADR 0001](adr/0001-sync-engine.md), consequence 4).
   The proxy must not buffer responses and must let a request stay open for a long time: live sync uses long polling.
 - Only the proxy is reachable from outside. PostgreSQL, the sync service and the storage console stay on a private network.
+- **Route these paths to the Torch server as well as `/api`:** `/mcp`, `/oauth/` and the two documents
+  `/.well-known/oauth-protected-resource` (with or without the `/mcp` suffix) and `/.well-known/oauth-authorization-server`.
+  The proxy must not buffer `/mcp` (long answers are streamed). Keep the `Authorization` header and the query strings of
+  `/oauth/*` out of the access log: an authorization request carries the client's identifiers and a one-time `state`.
 
 ## 5. Backups
 
@@ -205,6 +209,23 @@ sets up for it:
 - **Tokens are made through the administrative routes by an owner or admin, or from a shell with the `service-token`
   command** (see [service-tokens.md](service-tokens.md)); there is no settings screen for them yet.
   Nothing here needs a new environment variable.
+
+### Connected clients (`/mcp` and `/oauth`)
+
+Clients that speak the Model Context Protocol can connect to `<APP_URL>/mcp` and act as one person in one workspace.
+Three variables control it, all optional:
+
+- `MCP_ENABLED` (default `true`): `false` makes `/mcp`, `/oauth/*` and the two metadata documents answer 404.
+- `OAUTH_SIGNING_KEY`: base64url, at least 32 bytes (`openssl rand -base64 48 | tr '+/' '-_' | tr -d '='`). Without it
+  `/oauth/*` and the metadata documents answer 404, and `/mcp` still accepts personal tokens. Keep it in the secret
+  store, never in the repository.
+- `MCP_ALLOWED_ORIGINS` (default empty): comma-separated origins (`https://app.example.test`, no path). A request to `/mcp`
+  that carries an `Origin` header is refused unless the origin is listed; clients that are not web pages send none.
+
+**Rotating `OAUTH_SIGNING_KEY`** disconnects every client that registered dynamically: their client identifiers are sealed
+with the key and no longer resolve, so those connections fail at the next refresh and the people reconnect. Clients that
+publish a metadata document at an `https` address, and personal tokens, are not affected. Rotate at once if the key
+leaks; otherwise rotate when it suits you, and expect the reconnections.
 
 ## 10. Notification email
 
