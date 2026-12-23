@@ -31,7 +31,7 @@ Generic steps, for any client that supports remote servers with sign-in:
 2. The client discovers how to sign in by itself (`/.well-known/oauth-protected-resource`, then
    `/.well-known/oauth-authorization-server`) and opens the consent page of your instance in a browser.
 3. Sign in if you are not signed in, pick the workspace, read what the client asks for (its name, the address it
-   returns to, the scopes) and press **Allow**. **Deny** sends the client back with an error.
+   returns to, the scopes) and press **Allow**. **Cancel** sends the client back with an error.
 4. The client now holds an access token (valid one hour, renewed by itself) for that workspace. The connection is listed
    in your settings under connected clients, where you can revoke it.
 
