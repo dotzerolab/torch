@@ -3,17 +3,14 @@
 // addresses, no redirects, small, fast) and only its two limits are passed on: nothing a caller supplies can loosen
 // the guard.
 import { sanitizeClientName } from '@torch/shared/client-name';
-import { isAllowedRedirectUri, MAX_REDIRECT_URI_LENGTH } from '@torch/shared/oauth-redirect';
-import type { ResolvedClient } from './clients.ts';
+import { isAllowedRedirectUri } from '@torch/shared/oauth-redirect';
+import { MAX_CLIENT_ID_LENGTH, MAX_REDIRECT_URIS, type ResolvedClient } from './clients.ts';
 import { SafeFetchError, safeFetchJson } from './safe-fetch.ts';
 
 const FETCH_TIMEOUT_MS = 5000;
 const FETCH_MAX_BYTES = 64 * 1024;
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 500;
-const MAX_REDIRECT_URIS = 10;
-/** A client_id also travels in the authorize query and is stored in grants: same ceiling as a redirect address. */
-const MAX_CLIENT_ID_LENGTH = MAX_REDIRECT_URI_LENGTH;
 const DOT_SEGMENT = /(^|\/)(\.|\.\.|%2e|%2e\.|\.%2e|%2e%2e)(\/|$)/i;
 
 type CacheEntry = { client: ResolvedClient; expiresAt: number };
