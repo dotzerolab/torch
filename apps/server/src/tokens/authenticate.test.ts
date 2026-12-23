@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mcpGrant, member, memberToken, team } from '@torch/shared/db/schema';
 import { MCP_SCOPES } from '@torch/shared/mcp-scopes';
 import { canSeeTeam } from '@torch/shared/permissions';
@@ -5,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashToken } from '../auth/tokens.ts';
 import type { Orm } from '../db.ts';
+import { issueRefreshToken } from '../oauth/refresh-token.ts';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { makeConnection, makePersonalToken } from '../test/member-tokens.ts';
 import { makeServiceToken } from '../test/service-tokens.ts';
@@ -131,7 +133,10 @@ describe.skipIf(!databaseUrl)('bearer authentication of member tokens', () => {
       ['an empty bearer', request({ authorization: 'Bearer ' })],
       ['an unknown personal token', bearer(generateSecret('personal').secret)],
       ['an unknown access token', bearer(access)],
-      ['a refresh token', bearer(generateSecret('refresh').secret)],
+      [
+        'a refresh token',
+        bearer(issueRefreshToken(new Uint8Array(32).fill(7), randomUUID()).secret),
+      ],
       ['an authorization code', bearer(generateSecret('code').secret)],
       ['a revoked token', bearer(revoked.secret)],
       ['an expired token', bearer(expired.secret)],
@@ -156,7 +161,7 @@ describe.skipIf(!databaseUrl)('bearer authentication of member tokens', () => {
       undefined,
       'Bearer',
       'Bearer x',
-      `Bearer ${generateSecret('refresh').secret}`,
+      `Bearer ${issueRefreshToken(new Uint8Array(32).fill(7), randomUUID()).secret}`,
       `Bearer ${generateSecret('code').secret}`,
       `Bearer ${generateServiceToken().secret}`,
       'Basic abc',

@@ -15,7 +15,7 @@
 //
 // Secrets: the code, the verifier, the client secret, the refresh token and the access token are never logged and
 // never stored (the database gets their SHA-256).
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mcpGrant, member, memberToken, oauthCode } from '@torch/shared/db/schema';
 import {
   allowedScopes,
@@ -34,6 +34,7 @@ import { generateSecret, isWellFormedSecret } from '../tokens/format.ts';
 import { authenticateClient } from './client-auth.ts';
 import type { ResolvedClient } from './clients.ts';
 import { revokeGrant } from './grants.ts';
+import { issueRefreshToken, readRefreshToken } from './refresh-token.ts';
 import type { OAuthUrls } from './urls.ts';
 
 export type TokenDeps = {
@@ -246,11 +247,14 @@ export function createTokenRoute(deps: TokenDeps): Hono {
       const scopes = row.scopes.filter((scope) => allowed.has(scope));
       if (scopes.length === 0) return { kind: 'refused' };
 
-      const refresh = generateSecret('refresh');
+      // The refresh token carries the id of the connection it belongs to, so the id is chosen first.
+      const grantId = randomUUID();
+      const refresh = issueRefreshToken(deps.key, grantId);
       const grantEndsAt = new Date(at.getTime() + CONNECTION_TTL_MS);
       const [grant] = await tx
         .insert(mcpGrant)
         .values({
+          id: grantId,
           workspaceId: row.workspaceId,
           memberId: row.memberId,
           clientId: row.clientId,
@@ -328,16 +332,30 @@ export function createTokenRoute(deps: TokenDeps): Hono {
       requestedScope === undefined ? null : parseScopeString(requestedScope, offered);
     if (requestedScope !== undefined && requested === null)
       return oauthError(c, 400, 'invalid_scope');
-    if (!isWellFormedSecret('refresh', presented)) return oauthError(c, 400, 'invalid_grant');
+    // The token names its connection; whether this server's key vouches for the name is `macValid`.
+    const named = isWellFormedSecret('refresh', presented)
+      ? readRefreshToken(deps.key, presented)
+      : null;
+    if (!named) return oauthError(c, 400, 'invalid_grant');
 
     const at = deps.now();
     const hash = hashToken(presented);
-    const byHash = or(eq(mcpGrant.refreshHash, hash), eq(mcpGrant.previousRefreshHash, hash));
-    // Unlocked, only to learn whose connection it is: the person's lock has to come before the connection's.
-    const [found] = await deps.orm
-      .select({ id: mcpGrant.id, workspaceId: mcpGrant.workspaceId, memberId: mcpGrant.memberId })
+    const columns = {
+      id: mcpGrant.id,
+      workspaceId: mcpGrant.workspaceId,
+      memberId: mcpGrant.memberId,
+    };
+    // Unlocked, only to learn whose connection it is: the person's lock has to come before the connection's. First by
+    // hash (the current and the previous token, whatever the key), then, for a token the key vouches for, by the name
+    // it carries: an old token of any generation.
+    let [found] = await deps.orm
+      .select(columns)
       .from(mcpGrant)
-      .where(byHash);
+      .where(or(eq(mcpGrant.refreshHash, hash), eq(mcpGrant.previousRefreshHash, hash)));
+    if (!found && named.macValid) {
+      [found] = await deps.orm.select(columns).from(mcpGrant).where(eq(mcpGrant.id, named.grantId));
+    }
+    // A forged token, a token of a connection that does not exist: nothing is found and nothing happens.
     if (!found) return oauthError(c, 400, 'invalid_grant');
 
     type Outcome =
@@ -358,8 +376,14 @@ export function createTokenRoute(deps: TokenDeps): Hono {
         .for('update');
       if (!grant || grant.revokedAt !== null) return { kind: 'refused' };
 
-      // The previous token, presented again: it was stolen, or two clients share one. Either way the connection ends.
-      if (grant.previousRefreshHash === hash && grant.refreshHash !== hash) {
+      // An old token, presented again (the previous one, or one the key vouches for that names this connection, of any
+      // age): it was stolen, or two clients share one. Either way the connection ends. A token that is neither the
+      // current one, nor the previous one, nor vouched for, is a forgery and ends nothing.
+      const isCurrent = grant.refreshHash === hash;
+      const isOld =
+        !isCurrent &&
+        (grant.previousRefreshHash === hash || (named.macValid && named.grantId === grant.id));
+      if (isOld) {
         await revokeGrant(tx, {
           workspaceId: grant.workspaceId,
           grantId: grant.id,
@@ -369,7 +393,7 @@ export function createTokenRoute(deps: TokenDeps): Hono {
         });
         return { kind: 'refused' };
       }
-      if (grant.refreshHash !== hash) return { kind: 'refused' };
+      if (!isCurrent) return { kind: 'refused' };
       if (grant.clientId !== client.clientId) return { kind: 'refused' };
       if (
         grant.expiresAt <= at ||
@@ -388,7 +412,7 @@ export function createTokenRoute(deps: TokenDeps): Hono {
       const scopes = (requested ?? grant.scopes).filter((scope) => allowed.has(scope));
       if (scopes.length === 0) return { kind: 'refused' };
 
-      const refresh = generateSecret('refresh');
+      const refresh = issueRefreshToken(deps.key, grant.id);
       await tx
         .update(mcpGrant)
         .set({

@@ -47,7 +47,7 @@ export function createOAuthTestApp(db: Db, opts: TestOptions = {}) {
   const appUrl = opts.appUrl ?? 'http://app.example.test';
   const clock = { at: Date.now() };
   const now = () => new Date(clock.at);
-  const key = new Uint8Array(randomBytes(48));
+  const key = opts.config?.signingKey ?? new Uint8Array(randomBytes(48));
   const config: McpConfig = {
     enabled: true,
     signingKey: key,

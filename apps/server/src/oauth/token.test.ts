@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import { auditLog, mcpGrant, member, memberToken, oauthCode } from '@torch/shared/db/schema';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { useSharedDatabase } from '../test/shared-database.ts';
 import { createMemberTokenAuth } from '../tokens/authenticate.ts';
 import { generateSecret } from '../tokens/format.ts';
 import { clientSecretFor } from './clients.ts';
+import { issueRefreshToken } from './refresh-token.ts';
 import { createOAuthTestApp, pkcePair, type TestOptions, whileHolding } from './test-app.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -156,7 +158,9 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
         scope: 'read write handoffs',
       });
       expect(body.access_token).toMatch(/^trcha_[A-Za-z0-9_-]{43}$/);
-      expect(body.refresh_token).toMatch(/^trchr_[A-Za-z0-9_-]{43}$/);
+      expect(body.refresh_token).toMatch(
+        /^trchr_[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/,
+      );
 
       const caller = await s.bearer(body.access_token as string);
       expect(caller).toMatchObject({
@@ -254,7 +258,10 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
         [
           'not a code',
           async () =>
-            s.exchange({ code: generateSecret('refresh').secret, verifier: pkcePair().verifier }),
+            s.exchange({
+              code: issueRefreshToken(s.t.key, randomUUID()).secret,
+              verifier: pkcePair().verifier,
+            }),
         ],
       ];
       for (const [name, run] of cases) {
@@ -528,11 +535,6 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
       expect(again.status).toBe(200);
       const latest = (await again.json()) as { access_token: string; refresh_token: string };
 
-      // A token two rotations back is simply refused: the connection only remembers the one before the current.
-      const stale = await s.refresh(first.refresh_token);
-      expect((await stale.json()).error).toBe('invalid_grant');
-      expect((await s.grants())[0]?.revokedAt).toBeNull();
-
       // The one before the current is used again: the connection and every token under it end.
       const reuse = await s.refresh(body.refresh_token);
       expect(reuse.status).toBe(400);
@@ -696,7 +698,11 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
     it('a token that is not a refresh token, or unknown, is invalid_grant; a missing one invalid_request', async () => {
       const s = await setup();
       const first = await s.connect();
-      for (const value of [first.access_token, generateSecret('refresh').secret, 'x']) {
+      for (const value of [
+        first.access_token,
+        issueRefreshToken(s.t.key, randomUUID()).secret,
+        'x',
+      ]) {
         const res = await s.refresh(value);
         expect(res.status).toBe(400);
         expect((await res.json()).error).toBe('invalid_grant');
@@ -718,6 +724,127 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
       const body = await res.json();
       expect(body.scope).toBe('read');
       expect((await s.bearer(body.access_token as string))?.scopes).toEqual(['read']);
+    });
+  });
+
+  describe('a refresh token of any age names its connection', () => {
+    it('an old token revokes the connection, however many rotations back it is', async () => {
+      const s = await setup();
+      const first = await s.connect();
+      // A thief copies the first refresh token and the real client keeps going: three rotations later it is presented.
+      let current = first.refresh_token;
+      const seen: string[] = [current];
+      for (let n = 0; n < 3; n++) {
+        const res = await s.refresh(current);
+        expect(res.status).toBe(200);
+        current = (await res.json()).refresh_token as string;
+        seen.push(current);
+      }
+      expect((await s.grants())[0]?.revokedAt).toBeNull();
+
+      const res = await s.refresh(first.refresh_token);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('invalid_grant');
+      expect((await s.grants())[0]?.revokedAt).toBeInstanceOf(Date);
+      expect((await s.tokensOf(first.grantId)).every((row) => row.revokedAt !== null)).toBe(true);
+      const audit = (await s.audit()).filter(
+        (row) => row.action === 'mcp_grant.refresh_reuse_detected',
+      );
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ targetId: first.grantId });
+      // The current token of the revoked connection is refused too, and a second reuse writes no second row.
+      expect((await s.refresh(current)).status).toBe(400);
+      await s.refresh(seen[1] as string);
+      expect(
+        (await s.audit()).filter((row) => row.action === 'mcp_grant.refresh_reuse_detected'),
+      ).toHaveLength(1);
+    });
+
+    it('a thief who refreshes twice at once is caught when the real client comes back', async () => {
+      const s = await setup();
+      const first = await s.connect();
+      // The real client refreshes once; the thief, holding the first token, is turned away and tries the second.
+      const real = await s.refresh(first.refresh_token);
+      const realToken = (await real.json()).refresh_token as string;
+      // Whoever holds the newest token refreshes twice in a row (the thief that stole it).
+      const t1 = (await (await s.refresh(realToken)).json()).refresh_token as string;
+      expect((await s.refresh(t1)).status).toBe(200);
+      // The real client now presents the token it still has: two rotations back.
+      expect((await s.refresh(realToken)).status).toBe(400);
+      expect((await s.grants())[0]?.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it('a forged token never revokes anything: wrong mac, another key, another grant id, a made-up id', async () => {
+      const s = await setup();
+      const first = await s.connect();
+      const stranger = new Uint8Array(randomBytes(48));
+      const [body = '', gid = '', mac = ''] = first.refresh_token.split('.');
+      // Changes the first character: the last one of a 22-character value has bits that carry nothing.
+      const flip = (value: string) => `${value.startsWith('A') ? 'B' : 'A'}${value.slice(1)}`;
+      const otherGrant = issueRefreshToken(s.t.key, randomUUID()).secret.split('.')[1] ?? '';
+      const forged = [
+        `${body}.${gid}.${flip(mac)}`,
+        `${flip(body)}.${gid}.${mac}`,
+        `${body}.${otherGrant}.${mac}`,
+        issueRefreshToken(stranger, first.grantId).secret,
+        issueRefreshToken(s.t.key, randomUUID()).secret,
+      ];
+      for (const token of forged) {
+        const res = await s.refresh(token);
+        expect(res.status, token).toBe(400);
+        expect((await res.json()).error, token).toBe('invalid_grant');
+      }
+      expect((await s.grants())[0]?.revokedAt).toBeNull();
+      expect(
+        (await s.audit()).filter((row) => row.action === 'mcp_grant.refresh_reuse_detected'),
+      ).toEqual([]);
+      // The real token still works.
+      expect((await s.refresh(first.refresh_token)).status).toBe(200);
+    });
+
+    it('after the signing key changed, the current token still works and the previous one still revokes', async () => {
+      const cimdClient = {
+        clientId: 'https://client.example.test/metadata.json',
+        kind: 'cimd' as const,
+        name: 'Example client',
+        redirectUris: [CALLBACK],
+        authMethod: 'none' as const,
+      };
+      const cimd = async () => cimdClient;
+      const before = await setup({ cimd });
+      const make = async () => {
+        const c = await before.makeCode({ clientId: cimdClient.clientId, clientKind: 'cimd' });
+        const res = await before.exchange(c, { client_id: cimdClient.clientId });
+        return (await res.json()) as { refresh_token: string };
+      };
+      const first = await make();
+      const second = (await (
+        await before.refresh(first.refresh_token, { client_id: cimdClient.clientId })
+      ).json()) as {
+        refresh_token: string;
+      };
+
+      // The operator rotates OAUTH_SIGNING_KEY: a second app over the same database, a new key.
+      const after = createOAuthTestApp(before.db, {
+        cimd,
+        config: { signingKey: new Uint8Array(randomBytes(48)) },
+      });
+      const call = (token: string) =>
+        after.post('/oauth/token', {
+          origin: null,
+          form: {
+            grant_type: 'refresh_token',
+            refresh_token: token,
+            client_id: cimdClient.clientId,
+          },
+        });
+      // The current token cannot be checked by MAC any more, and works all the same (its hash is the current one).
+      const current = await call(second.refresh_token);
+      expect(current.status).toBe(200);
+      // A token made before the rotation and now a generation old is found by its hash and ends the connection.
+      const reused = await call(second.refresh_token);
+      expect(reused.status).toBe(400);
+      expect((await before.grants())[0]?.revokedAt).toBeInstanceOf(Date);
     });
   });
 
