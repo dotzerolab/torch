@@ -16,6 +16,8 @@
     "./mcp-access": "./src/mcp-access.ts",
     "./handoff": "./src/handoff.ts",
     "./handoff-period": "./src/handoff-period.ts",
+    "./oauth-redirect": "./src/oauth-redirect.ts",
+    "./client-name": "./src/client-name.ts",
     "./db/workflow-defaults": "./src/db/workflow-defaults.ts",
     "./mutations/issue": "./src/mutations/issue.ts",
     "./mutations/admin": "./src/mutations/admin.ts",
