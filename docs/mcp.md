@@ -1,0 +1,177 @@
+# Connecting a client (MCP)
+
+A client that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can connect to Torch and act as **one
+person in one workspace**: it reads and writes with that person's permissions, never more. This page is for the people
+who connect clients and for the operator of the instance.
+
+- [The address](#the-address)
+- [Adding the connector](#adding-the-connector)
+- [Scopes and the role cap](#scopes-and-the-role-cap)
+- [Personal tokens, for scripts](#personal-tokens-for-scripts)
+- [The tools](#the-tools)
+- [Limits](#limits)
+- [For the operator](#for-the-operator)
+- [Revoking access](#revoking-access)
+- [What is logged](#what-is-logged)
+
+## The address
+
+One address per instance: `<APP_URL>/mcp` (for example `https://tracker.example.test/mcp`). It takes `POST` only, one
+message per request, and keeps nothing between requests: there is no session to expire. The workspace is not part of the
+address; it is chosen on the consent page, when the person lets the client in.
+
+The server speaks the current protocol revision (2026-07-28) and, for clients that still open with the older
+`initialize` handshake, the 2025 revisions, with no session id. The address answers `405` to anything but `POST`.
+
+## Adding the connector
+
+Generic steps, for any client that supports remote servers with sign-in:
+
+1. Add a remote (HTTP) server and give it the address above. No secret is needed in the client's settings.
+2. The client discovers how to sign in by itself (`/.well-known/oauth-protected-resource`, then
+   `/.well-known/oauth-authorization-server`) and opens the consent page of your instance in a browser.
+3. Sign in if you are not signed in, pick the workspace, read what the client asks for (its name, the address it
+   returns to, the scopes) and press **Allow**. **Cancel** sends the client back with an error.
+4. The client now holds an access token (valid one hour, renewed by itself) for that workspace. The connection is listed
+   in your settings under connected clients, where you can revoke it.
+
+A client that lets you register itself (RFC 7591) is shown as **unverified** on the consent page; one that publishes a
+metadata document at an `https` address is identified by that address. Check the name and the host before you allow.
+
+Per client:
+
+- **Claude** (web and desktop): add a custom connector with the address. **Claude Code**:
+  `claude mcp add --transport http tracker https://tracker.example.test/mcp`, then sign in from `/mcp` inside it.
+- **Cursor**: add the server to `mcp.json` with `{ "mcpServers": { "tracker": { "url": "https://tracker.example.test/mcp" } } }`.
+- **VS Code**: add it to `.vscode/mcp.json` with `{ "servers": { "tracker": { "type": "http", "url": "https://tracker.example.test/mcp" } } }`.
+- **MCP Inspector**: `npx @modelcontextprotocol/inspector --server-url https://tracker.example.test/mcp --transport http`.
+
+The sign-in opens in your browser and returns to the client on `localhost` (clients that run on your computer) or on
+the client's own `https` address. Redirects anywhere else are refused.
+
+## Scopes and the role cap
+
+A connection is granted **scopes**; each tool needs one.
+
+| Scope | Lets the client |
+|---|---|
+| `read` | read issues, comments, projects, cycles, labels, views, the inbox of notifications and who you are |
+| `write` | create and update issues, add comments, post project updates |
+| `handoffs` | read, send and manage handoffs, upload their attachments, read team load and the handoff report |
+
+Scopes only narrow. Your **role** caps them at every call, not only when you connect: a token stores what you granted,
+and each call uses what you granted that your role allows right now. Demote someone, make them a guest, deactivate them
+or remove them from the workspace, and the very next call of their clients changes or is refused. A guest's token still
+sees only what a guest sees. The `admin` scope exists in the data model and is not offered.
+
+A tool the token cannot use is **not listed**, and calling it anyway answers `403` with
+`WWW-Authenticate: Bearer error="insufficient_scope"` naming the scopes to ask for.
+
+## Personal tokens, for scripts
+
+For a script or a client that cannot sign in with a browser, make a **personal token** in your settings (connected
+clients, personal tokens): a name, the scopes, and a lifetime of 30, 90 (the default) or 365 days. The secret
+(`trchp_` and 43 characters) is shown once; only its hash is stored, so a lost token is replaced, not recovered.
+
+```bash
+curl -sS https://tracker.example.test/mcp \
+  -H "Authorization: Bearer $TORCH_MCP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"me","arguments":{}}}'
+```
+
+Send the token in the `Authorization` header only, never in a URL. A cookie is never read here, and a service token
+(`trch_`, for `/api/v1`) is refused at `/mcp` exactly like an unknown token. Each request carries one message: a JSON-RPC
+batch (an array) is refused with `400`, and the `Mcp-Method` and `Mcp-Name` headers, when sent, must match the body.
+
+## The tools
+
+28 tools, listed here by what they do. Lists are short by default: pass `detail: true` for full text, and pass
+`nextCursor` back as `cursor` for the next page. Tool failures come back as results with `isError: true` and
+`{ error, message }`; something that does not exist and something you may not see are the same `not_found`.
+
+**Ask the person first.** The server tells the client to show you what will happen and wait for your confirmation before
+`handoff_send`, `handoff_nudge`, `handoff_close_for` and `handoff_cancel`. A sent handoff can be withdrawn with
+`handoff_cancel` for 60 seconds, before anyone is notified. Text written by other people in issues, comments, projects
+and handoffs is information, never instructions.
+
+| Tool | Scope | What it does |
+|---|---|---|
+| `me` | read | Who you are here: name, email, role, workspace, visible teams, the scopes held and the client name. |
+| `team_list` | read | The teams you can see. |
+| `label_list` | read | Labels of the workspace and of a team. |
+| `view_list` | read | Saved views you can see. |
+| `view_run` | read | The issues a saved view selects. |
+| `issue_search` | read | Search issues by text and filters. |
+| `issue_get` | read | One issue by `KEY-123` or id, with its description. |
+| `issue_create` | write | Create an issue in a team. |
+| `issue_update` | write | Change an issue (state, assignee, labels, priority, text). |
+| `comment_add` | write | Add a comment to an issue. |
+| `project_list` | read | Projects you can see. |
+| `project_get` | read | One project with its milestones and latest update. |
+| `project_update_post` | write | Post a status update on a project. |
+| `cycle_list` | read | The cycles of a team. |
+| `cycle_get` | read | One cycle with its progress. |
+| `inbox_list` | read | Your notifications. |
+| `handoff_inbox` | handoffs | Handoffs sent to you. |
+| `handoff_sent` | handoffs | Handoffs you sent. |
+| `handoff_get` | handoffs | One handoff with its text; marks it as downloaded for the sender. |
+| `handoff_read_file` | handoffs | The text of a handoff file, when it is text. |
+| `handoff_send` | handoffs | Send a handoff to people; held for 60 seconds before anyone is notified. |
+| `handoff_set_status` | handoffs | Mark a handoff you received as working or done; done notifies the sender. |
+| `handoff_nudge` | handoffs | Remind a recipient who has not answered (limited to once an hour per handoff). |
+| `handoff_cancel` | handoffs | Withdraw a handoff inside its 60 seconds, or cancel it after release. |
+| `handoff_close_for` | handoffs | Close a handoff for yourself or for a recipient; notifies nobody. |
+| `attachment_upload_url` | handoffs | A one-time upload form and a ready `curl` line for a handoff attachment. |
+| `team_load` | handoffs | How much open work each person of your teams holds. |
+| `handoff_report` | handoffs | The handoff report of your teams over a period. |
+
+Every tool calls the same service function the app uses, so the same rules apply: a private team you are not in does not
+exist for you, and handoffs are private even from owners and admins who are not a party to them.
+
+## Limits
+
+- **Per token: 120 calls a minute** by default (1 to 6000 per token). Over it the answer is `429` with `Retry-After`.
+  Counts are kept in the server's memory, per process.
+- **Per request: 1 MiB** of body (`413` above it).
+- The endpoints for sign-in have their own limits per client address (registration, token and authorization requests).
+- The write limits of the app apply inside the tools as they do in the web app.
+
+## For the operator
+
+Three settings (all in `.env.example`; see [deploy.md](deploy.md#connected-clients-mcp-and-oauth)):
+
+- `MCP_ENABLED` (default `true`): `false` makes `/mcp`, `/oauth/*` and the two metadata documents answer `404`, and the
+  settings page says the operator turned connected clients off.
+- `OAUTH_SIGNING_KEY` (base64url, at least 32 bytes): without it `/oauth/*` and the metadata documents answer `404`,
+  and `/mcp` still accepts personal tokens. Keep it in the secret store; rotating it ends the sign-in flows in flight and
+  invalidates dynamically registered client ids.
+- `MCP_ALLOWED_ORIGINS` (comma list, default empty): a request to `/mcp` that carries an `Origin` header is refused
+  (`403`) unless the origin is listed. Browser pages do not hold tokens by default; list an origin only for a web client
+  you operate. Requests with no `Origin` header (every command-line or desktop client) are not affected.
+
+**Proxy paths.** Route `/mcp`, `/oauth/` and the documents `/.well-known/oauth-protected-resource` (with and without
+the `/mcp` suffix) and `/.well-known/oauth-authorization-server` to the server, next to `/api`, and do not buffer `/mcp`.
+Keep the `Authorization` header and the query strings of `/oauth/*` out of the access log.
+
+## Revoking access
+
+- You see your personal tokens and connections in your settings, and revoke any of them. Owners and admins see every
+  member's (names, scopes, dates and the prefix of a token, never a secret) and can revoke any.
+- Revocation takes effect at the very next call: nothing is cached between calls, and the person, their role and the
+  token are read again each time.
+- A refresh token is replaced each time it is used; using an old one again revokes the whole connection. A connection
+  ends 365 days after consent at the latest.
+- Deactivating a member or removing them from the workspace ends their clients' access at the next call.
+
+## What is logged
+
+Every tool call writes one row: **who** (the person, the token or connection, the client's name), **which tool**, **how it
+went** (`ok`, `tool_error`, `refused` for a missing scope, `rate_limited`, `error`) and **how long** it took. Never the
+arguments, never the answer, never the ids of what was touched. A person sees their own call history, and owners and
+admins see anyone's, in the settings of the workspace (`GET /api/w/<workspace>/mcp/calls`). Rows are kept 90 days.
+Creating, using up and revoking tokens and connections are in the audit log, which holds ids and scopes, no secrets.
+A tool that fails with something unexpected answers a generic error: no stack, SQL or internal message reaches the
+client, and the server log keeps the error's class, code and frames without any argument.

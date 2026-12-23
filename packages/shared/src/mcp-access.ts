@@ -60,3 +60,17 @@ export type McpGrantDto = {
   lastUsedAt: string | null;
   revokedAt: string | null;
 };
+
+/**
+ * One call a connected client made, as the history shows it: who, with which client, which tool, how it went and how
+ * long it took. Never what the call carried (arguments) or answered (results).
+ */
+export type McpCallDto = {
+  id: string;
+  memberId: string;
+  clientName: string;
+  tool: string;
+  outcome: 'ok' | 'tool_error' | 'refused' | 'rate_limited' | 'error';
+  durationMs: number;
+  createdAt: string;
+};
