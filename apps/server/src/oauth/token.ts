@@ -16,7 +16,7 @@
 // Secrets: the code, the verifier, the client secret, the refresh token and the access token are never logged and
 // never stored (the database gets their SHA-256).
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mcpGrant, member, memberToken, oauthCode } from '@torch/shared/db/schema';
+import { mcpGrant, memberToken, oauthCode } from '@torch/shared/db/schema';
 import {
   allowedScopes,
   type McpScope,
@@ -33,7 +33,7 @@ import type { Orm } from '../db.ts';
 import { generateSecret, isWellFormedSecret } from '../tokens/format.ts';
 import { authenticateClient } from './client-auth.ts';
 import type { ResolvedClient } from './clients.ts';
-import { revokeGrant } from './grants.ts';
+import { lockPerson, revokeGrant } from './grants.ts';
 import { issueRefreshToken, readRefreshToken } from './refresh-token.ts';
 import type { OAuthUrls } from './urls.ts';
 
@@ -198,7 +198,11 @@ export function createTokenRoute(deps: TokenDeps): Hono {
 
     // A code that was spent: whoever presents it, the connection made from it is suspect. Revoke it, then refuse.
     if (row.usedAt !== null) {
-      await deps.orm.transaction((tx) => revokeSpentCode(tx, row, at));
+      await deps.orm.transaction(async (tx) => {
+        // The person's row first, as everywhere: a deactivation updates tokens, then grants.
+        await lockPerson(tx, row.workspaceId, row.memberId);
+        await revokeSpentCode(tx, row, at);
+      });
       return oauthError(c, 400, 'invalid_grant');
     }
     if (row.expiresAt <= at) return oauthError(c, 400, 'invalid_grant');
@@ -213,11 +217,7 @@ export function createTokenRoute(deps: TokenDeps): Hono {
       | { kind: 'issued'; tokens: IssuedTokens };
     const outcome = await deps.orm.transaction(async (tx): Promise<Outcome> => {
       // The person first, as every writer of their credentials does.
-      const [person] = await tx
-        .select({ role: member.role, kind: member.kind, deactivatedAt: member.deactivatedAt })
-        .from(member)
-        .where(and(eq(member.workspaceId, row.workspaceId), eq(member.id, row.memberId)))
-        .for('no key update');
+      const person = await lockPerson(tx, row.workspaceId, row.memberId);
       if (person?.kind !== 'person' || person.deactivatedAt !== null) return { kind: 'refused' };
 
       // ONE conditional update spends the code: of any number of exchanges at once, exactly one gets a row back.
@@ -363,11 +363,7 @@ export function createTokenRoute(deps: TokenDeps): Hono {
       | { kind: 'issued'; tokens: IssuedTokens }
       | { kind: 'scope' };
     const outcome = await deps.orm.transaction(async (tx): Promise<Outcome> => {
-      const [person] = await tx
-        .select({ role: member.role, kind: member.kind, deactivatedAt: member.deactivatedAt })
-        .from(member)
-        .where(and(eq(member.workspaceId, found.workspaceId), eq(member.id, found.memberId)))
-        .for('no key update');
+      const person = await lockPerson(tx, found.workspaceId, found.memberId);
       // Then the connection, read again under its own lock: what the first read saw may be a rotation ago.
       const [grant] = await tx
         .select()

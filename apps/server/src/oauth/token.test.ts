@@ -343,6 +343,25 @@ describe.skipIf(!databaseUrl)('POST /oauth/token', () => {
       expect(revoked[0]?.metadata).toMatchObject({ reason: 'code_replay' });
     });
 
+    it("a replay takes the person's row before it revokes: it waits behind a holder of that row", async () => {
+      // Deactivation updates tokens, then grants; revoking in the other order without the person's row can deadlock.
+      const s = await setup();
+      const first = await s.connect();
+      let revokedWhileHeld: Date | null | undefined;
+      const res = await whileHolding(
+        s.db,
+        { workspaceId: s.f.workspaceId, memberId: s.f.members.member.id },
+        async () => {},
+        () => s.exchange(first.code),
+        async () => {
+          revokedWhileHeld = (await s.grants())[0]?.revokedAt;
+        },
+      );
+      expect(revokedWhileHeld).toBeNull();
+      expect((await res.json()).error).toBe('invalid_grant');
+      expect((await s.grants())[0]?.revokedAt).toBeInstanceOf(Date);
+    });
+
     it('a replay by someone who is not the client revokes nothing', async () => {
       const s = await setup();
       const first = await s.connect();

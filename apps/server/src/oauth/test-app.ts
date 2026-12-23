@@ -150,6 +150,8 @@ export async function whileHolding<T>(
   person: { workspaceId: string; memberId: string },
   work: (tx: Parameters<Parameters<Db['orm']['transaction']>[0]>[0]) => Promise<void>,
   during: () => Promise<T>,
+  /** Runs while `during` is waiting for the lock, before the holder lets go. */
+  midway?: () => Promise<void>,
 ): Promise<T> {
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -172,6 +174,7 @@ export async function whileHolding<T>(
   await held;
   const pending = during();
   await new Promise((resolve) => setTimeout(resolve, 200));
+  await midway?.();
   release();
   await holder;
   return pending;

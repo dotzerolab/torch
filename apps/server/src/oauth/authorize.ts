@@ -118,7 +118,13 @@ export function createAuthorizeRoutes(deps: AuthorizeDeps): Hono {
   // --- responses: every one of them carries the same headers ---------------------------------------------------
 
   function pageHeaders(c: Context, formOrigin?: string) {
-    const formAction = formOrigin && SOURCE.test(formOrigin) ? ` ${formOrigin}` : '';
+    // Browsers do not match an IPv6 literal in a source list: for an app on `[::1]` the scheme source is what lets the
+    // redirect after Allow or Cancel through (it stays local: that is all `http:` is accepted for here).
+    const formAction = formOrigin?.startsWith('http://[')
+      ? ' http:'
+      : formOrigin && SOURCE.test(formOrigin)
+        ? ` ${formOrigin}`
+        : '';
     c.header(
       'Content-Security-Policy',
       `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'${formAction}; frame-ancestors 'none'; base-uri 'none'`,

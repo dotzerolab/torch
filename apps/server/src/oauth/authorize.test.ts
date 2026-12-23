@@ -439,6 +439,25 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
       expect(res.headers.get('cache-control')).toBe('no-store');
     });
 
+    it('a [::1] redirect is allowed to be posted to with the scheme source, since browsers ignore IPv6 literals there', async () => {
+      const s = await setup({ redirectUris: ['http://[::1]/cb'] });
+      const { path, cookie } = await s.begin({ redirect_uri: 'http://[::1]:53211/cb' });
+      const opened = await s.asMember();
+      const res = await s.t.get(path, { cookie: `${cookie}; ${opened.cookie}` });
+      const csp = res.headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("form-action 'self' http:;");
+      expect(csp).not.toContain('[::1]');
+      // Other loopback and https redirects keep their exact origin.
+      const local = await setup({ redirectUris: ['http://127.0.0.1/cb'] });
+      const l = await local.begin({ redirect_uri: 'http://127.0.0.1:53211/cb' });
+      const lo = await local.asMember();
+      const lcsp =
+        (await local.t.get(l.path, { cookie: `${l.cookie}; ${lo.cookie}` })).headers.get(
+          'content-security-policy',
+        ) ?? '';
+      expect(lcsp).toContain("form-action 'self' http://127.0.0.1:53211;");
+    });
+
     it('offers only the workspaces where this cookie has a live session of an active person (7)', async () => {
       const { t, begin, db, f } = await setup();
       // The same person in two more workspaces: one with a live session, one with a revoked one.
