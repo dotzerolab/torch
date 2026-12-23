@@ -7,6 +7,10 @@ import {
   invite,
   inviteTeam,
   loginToken,
+  mcpCall,
+  mcpGrant,
+  memberToken,
+  oauthCode,
   session,
 } from '@torch/shared/db/schema';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +22,7 @@ import {
   type WorkspaceFixture,
   withTempDatabase,
 } from '../test/fixtures.ts';
-import { cleanupExpiredRows, startCleanupSchedule } from './cleanup.ts';
+import { cleanupExpiredRows, cleanupMcpAccess, startCleanupSchedule } from './cleanup.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -218,6 +222,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingAttachments: 0,
         pendingHandoffFiles: 0,
         events: 0,
+        mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
       });
       expect(second).toEqual({
         loginTokens: 0,
@@ -227,6 +232,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingAttachments: 0,
         pendingHandoffFiles: 0,
         events: 0,
+        mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
       });
     });
   });
@@ -255,6 +261,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingAttachments: 0,
         pendingHandoffFiles: 0,
         events: 0,
+        mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
       });
     });
   });
@@ -601,5 +608,263 @@ describe.skipIf(!databaseUrl)('startCleanupSchedule', () => {
     const handle = interval.mock.results[0]?.value as NodeJS.Timeout;
     expect(handle.hasRef()).toBe(false);
     stop();
+  });
+});
+
+describe.skipIf(!databaseUrl)('cleanup of connected-client rows', () => {
+  const HOUR = 60 * MINUTE;
+
+  /** One row of each kind, with the times given; every row is the member's of the fixture. */
+  async function fixture(db: { orm: Orm }) {
+    const f = await createWorkspaceFixture(db.orm);
+    const base = { workspaceId: f.workspaceId, memberId: f.members.member.id };
+    const grant = async (over: Partial<typeof mcpGrant.$inferInsert> = {}) => {
+      const [row] = await db.orm
+        .insert(mcpGrant)
+        .values({
+          ...base,
+          clientId: `https://${unique()}.client.example.test/m.json`,
+          clientKind: 'cimd',
+          clientName: 'Example client',
+          redirectHost: 'client.example.test',
+          scopes: ['read'],
+          createdAt: ago(400 * DAY),
+          expiresAt: later(100 * DAY),
+          ...over,
+        })
+        .returning({ id: mcpGrant.id });
+      return (row as { id: string }).id;
+    };
+    const token = async (over: Partial<typeof memberToken.$inferInsert> = {}) => {
+      const [row] = await db.orm
+        .insert(memberToken)
+        .values({
+          ...base,
+          kind: 'personal',
+          name: 'Laptop',
+          prefix: 'trchp_AbCdE',
+          tokenHash: hash(),
+          scopes: ['read'],
+          createdAt: ago(400 * DAY),
+          expiresAt: later(100 * DAY),
+          ...over,
+        })
+        .returning({ id: memberToken.id });
+      return (row as { id: string }).id;
+    };
+    const code = async (expiresAt: Date) => {
+      const codeHash = hash();
+      await db.orm.insert(oauthCode).values({
+        codeHash,
+        ...base,
+        clientId: 'https://client.example.test/m.json',
+        clientKind: 'cimd',
+        clientName: 'Example client',
+        redirectUri: 'https://client.example.test/callback',
+        codeChallenge: 'c'.repeat(43),
+        scopes: ['read'],
+        resource: 'https://torch.example.test/mcp',
+        createdAt: ago(3 * DAY),
+        expiresAt,
+      });
+      return codeHash;
+    };
+    const call = async (createdAt: Date) => {
+      const [row] = await db.orm
+        .insert(mcpCall)
+        .values({
+          ...base,
+          tokenId: crypto.randomUUID(),
+          clientName: 'Example client',
+          tool: 'issue_get',
+          outcome: 'ok',
+          durationMs: 4,
+          createdAt,
+        })
+        .returning({ id: mcpCall.id });
+      return (row as { id: string }).id;
+    };
+    const left = async () => ({
+      codes: (await db.orm.select({ id: oauthCode.codeHash }).from(oauthCode)).map((r) => r.id),
+      calls: (await db.orm.select({ id: mcpCall.id }).from(mcpCall)).map((r) => r.id),
+      tokens: (await db.orm.select({ id: memberToken.id }).from(memberToken)).map((r) => r.id),
+      grants: (await db.orm.select({ id: mcpGrant.id }).from(mcpGrant)).map((r) => r.id),
+    });
+    return { f, grant, token, code, call, left };
+  }
+
+  it('authorization codes go an hour after they expired (59 minutes: kept, 61: removed)', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const kept = await x.code(ago(59 * MINUTE));
+      const live = await x.code(later(MINUTE));
+      const removed = await x.code(ago(61 * MINUTE));
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toEqual({ codes: 1, calls: 0, tokens: 0, grants: 0 });
+      expect((await x.left()).codes.sort()).toEqual([kept, live].sort());
+      expect((await x.left()).codes).not.toContain(removed);
+    });
+  });
+
+  it('call rows go after 90 days (89 days: kept, 91: removed)', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const recent = await x.call(ago(89 * DAY));
+      const old = await x.call(ago(91 * DAY));
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toEqual({ codes: 0, calls: 1, tokens: 0, grants: 0 });
+      expect((await x.left()).calls).toEqual([recent]);
+      expect((await x.left()).calls).not.toContain(old);
+    });
+  });
+
+  it('access tokens go a day after they expired (23 hours 59 minutes: kept, 24 hours 1 minute: removed)', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const grant = await x.grant();
+      const oauth = (expiresAt: Date) =>
+        x.token({
+          kind: 'oauth',
+          name: null,
+          grantId: grant,
+          prefix: 'trcha_AbCdE',
+          createdAt: ago(3 * DAY),
+          expiresAt,
+        });
+      const recent = await oauth(ago(DAY - MINUTE));
+      const old = await oauth(ago(DAY + MINUTE));
+      const live = await oauth(later(HOUR));
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toEqual({ codes: 0, calls: 0, tokens: 1, grants: 0 });
+      expect((await x.left()).tokens.sort()).toEqual([recent, live].sort());
+      expect((await x.left()).tokens).not.toContain(old);
+      expect((await x.left()).grants).toEqual([grant]);
+    });
+  });
+
+  it('personal tokens go 90 days after they were revoked or expired (89 days: kept, 91: removed)', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const revoked89 = await x.token({ revokedAt: ago(89 * DAY), expiresAt: later(100 * DAY) });
+      const revoked91 = await x.token({ revokedAt: ago(91 * DAY), expiresAt: later(100 * DAY) });
+      const expired89 = await x.token({ expiresAt: ago(89 * DAY) });
+      const expired91 = await x.token({ expiresAt: ago(91 * DAY) });
+      // Revoked a long time after it expired, or expired a long time after it was revoked: the earlier end counts.
+      const expiredThenRevoked = await x.token({
+        expiresAt: ago(95 * DAY),
+        revokedAt: ago(10 * DAY),
+      });
+      const revokedThenExpired = await x.token({
+        revokedAt: ago(5 * DAY),
+        expiresAt: ago(1 * DAY),
+      });
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toEqual({ codes: 0, calls: 0, tokens: 3, grants: 0 });
+      expect((await x.left()).tokens.sort()).toEqual(
+        [revoked89, expired89, revokedThenExpired].sort(),
+      );
+      for (const gone of [revoked91, expired91, expiredThenRevoked]) {
+        expect((await x.left()).tokens).not.toContain(gone);
+      }
+    });
+  });
+
+  it('grants go 90 days after they were revoked or expired, with their tokens and codes', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const revoked89 = await x.grant({ revokedAt: ago(89 * DAY) });
+      const revoked91 = await x.grant({ revokedAt: ago(91 * DAY) });
+      const expired89 = await x.grant({ expiresAt: ago(89 * DAY), createdAt: ago(500 * DAY) });
+      const expired91 = await x.grant({ expiresAt: ago(91 * DAY), createdAt: ago(500 * DAY) });
+      // An access token of a removed grant goes with it, though it is not counted as a token of its own.
+      const child = await x.token({
+        kind: 'oauth',
+        name: null,
+        grantId: revoked91,
+        prefix: 'trcha_AbCdE',
+        createdAt: ago(400 * DAY),
+        expiresAt: later(1 * DAY),
+      });
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toMatchObject({ grants: 2, tokens: 0 });
+      expect((await x.left()).grants.sort()).toEqual([revoked89, expired89].sort());
+      expect((await x.left()).grants).not.toContain(expired91);
+      expect((await x.left()).tokens).not.toContain(child);
+    });
+  });
+
+  it('a live token and a live grant are never removed, whatever else goes', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      const liveGrant = await x.grant();
+      const liveToken = await x.token();
+      const liveAccess = await x.token({
+        kind: 'oauth',
+        name: null,
+        grantId: liveGrant,
+        prefix: 'trcha_AbCdE',
+        createdAt: ago(10 * MINUTE),
+        expiresAt: later(50 * MINUTE),
+      });
+      const liveCode = await x.code(later(30_000));
+      const liveCall = await x.call(ago(MINUTE));
+      // And the ones that should go, to show the run did something.
+      await x.token({ expiresAt: ago(200 * DAY) });
+      await x.grant({ revokedAt: ago(200 * DAY) });
+      await x.code(ago(DAY));
+      await x.call(ago(200 * DAY));
+
+      const counts = await cleanupMcpAccess(db.orm, NOW);
+
+      expect(counts).toEqual({ codes: 1, calls: 1, tokens: 1, grants: 1 });
+      const left = await x.left();
+      expect(left.grants).toEqual([liveGrant]);
+      expect(left.tokens.sort()).toEqual([liveToken, liveAccess].sort());
+      expect(left.codes).toEqual([liveCode]);
+      expect(left.calls).toEqual([liveCall]);
+    });
+  });
+
+  it('running again at the same time deletes nothing, and the 6-hour run reports the counts', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      await x.token({ expiresAt: ago(200 * DAY) });
+      await x.call(ago(200 * DAY));
+
+      const first = await cleanupExpiredRows(db.orm, NOW);
+      const second = await cleanupExpiredRows(db.orm, NOW);
+
+      expect(first.mcpAccess).toEqual({ codes: 0, calls: 1, tokens: 1, grants: 0 });
+      expect(second.mcpAccess).toEqual({ codes: 0, calls: 0, tokens: 0, grants: 0 });
+    });
+  });
+
+  it('the schedule logs the four counts and nothing else about these rows', async () => {
+    await withTempDatabase(async (db) => {
+      const x = await fixture(db);
+      await x.token({ name: 'Private laptop name', expiresAt: ago(200 * DAY) });
+      const lines: string[] = [];
+
+      const stop = startCleanupSchedule(db.orm, {
+        now: () => NOW,
+        log: (line) => lines.push(line),
+      });
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      stop();
+
+      expect(lines[0]).toContain('mcp codes: 0, calls: 0, tokens: 1, grants: 0');
+      expect(lines[0]).not.toContain('Private laptop name');
+      expect(lines[0]).not.toContain('trch');
+    });
   });
 });
