@@ -47,13 +47,23 @@ describe.skipIf(!databaseUrl)('the authorization flow, end to end', () => {
     const db = getDb();
     const pkce = pkcePair();
 
-    // Discover: where the endpoints are, which scopes there are.
-    const resourceDoc = (await (
-      await t.get('/.well-known/oauth-protected-resource/mcp')
-    ).json()) as Json;
+    // Discover, as a client does: ask `/mcp` without a token, and follow the challenge to the documents.
+    const probe = await t.post('/mcp', {
+      origin: null,
+      raw: { body: '{}', type: 'application/json' },
+    });
+    expect(probe.status).toBe(401);
+    const challenge = probe.headers.get('www-authenticate') ?? '';
+    const documentUrl = /resource_metadata="([^"]+)"/.exec(challenge)?.[1] ?? '';
+    expect(documentUrl).toBe(t.urls.protectedResourceMetadata);
+    expect(challenge).toContain('scope="read write handoffs"');
+    const resourceDoc = (await (await t.get(documentUrl.slice(t.origin.length))).json()) as Json;
     expect(resourceDoc.resource).toBe(t.urls.resource);
+    expect(resourceDoc.authorization_servers).toEqual([t.urls.issuer]);
     const issuer = (await (await t.get('/.well-known/oauth-authorization-server')).json()) as Json;
     expect(issuer.authorization_endpoint).toBe(t.urls.authorize);
+    expect(issuer.token_endpoint).toBe(t.urls.token);
+    expect(issuer.revocation_endpoint).toBe(t.urls.revoke);
     expect(issuer.code_challenge_methods_supported).toEqual(['S256']);
 
     // Authorize: the person's browser is sent here.
@@ -118,6 +128,21 @@ describe.skipIf(!databaseUrl)('the authorization flow, end to end', () => {
         new Request(t.urls.resource, { headers: { authorization: `Bearer ${access}` } }),
       );
     expect((await caller(tokens.access_token))?.scopes).toEqual(['read', 'handoffs']);
+    // The endpoint the token is for accepts it, and a revoked one is the challenge again.
+    const listTools = (access: string) =>
+      t.post('/mcp', {
+        origin: null,
+        headers: {
+          authorization: `Bearer ${access}`,
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+        },
+        raw: {
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+          type: 'application/json',
+        },
+      });
+    expect((await listTools(tokens.access_token)).status).toBe(200);
 
     // Refresh.
     const refreshForm = (refresh: string) => ({
@@ -150,6 +175,9 @@ describe.skipIf(!databaseUrl)('the authorization flow, end to end', () => {
     expect(((await after.json()) as Json).error).toBe('invalid_grant');
     expect(await caller(refreshed.access_token)).toBeNull();
     expect(await caller(tokens.access_token)).toBeNull();
+    const refused = await listTools(refreshed.access_token);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('www-authenticate')).toContain('resource_metadata=');
     return { page, tokens };
   }
 

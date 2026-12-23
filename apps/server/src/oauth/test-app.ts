@@ -8,6 +8,9 @@ import type { McpScope } from '@torch/shared/mcp-scopes';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Db } from '../db.ts';
+import { readHandoffLimits } from '../handoffs/files/limits.ts';
+import { TOOLS } from '../mcp/registry.ts';
+import { createMcpRoutes } from '../mcp/route.ts';
 import { testBrand } from '../test/auth-app.ts';
 import type { fetchClientMetadata } from './cimd.ts';
 import { type AuthMethod, createDcrClientId } from './clients.ts';
@@ -66,6 +69,20 @@ export function createOAuthTestApp(db: Db, opts: TestOptions = {}) {
       now,
       cimd: opts.cimd,
       offered: opts.offered,
+    }),
+  );
+  // The resource the tokens are for, so a flow can begin where a real client does: at the challenge of `/mcp`.
+  app.route(
+    '/',
+    createMcpRoutes({
+      orm: db.orm,
+      config,
+      appUrl,
+      brand: opts.brand ?? testBrand,
+      storage: undefined,
+      handoffLimits: readHandoffLimits({}),
+      tools: TOOLS,
+      now,
     }),
   );
   const urls = oauthUrls(appUrl);
