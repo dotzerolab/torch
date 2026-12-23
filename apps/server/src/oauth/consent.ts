@@ -60,6 +60,7 @@ header img{height:28px;width:auto;max-width:120px}
 h1{font-size:1.2rem;line-height:1.3;margin:0 0 12px}
 p{margin:0 0 12px}
 .muted{color:var(--muted);font-size:.9rem}
+.signed{margin:16px 0 0}
 ul{margin:0 0 12px;padding-left:1.2rem}
 li{margin-bottom:4px}
 label{display:block;font-weight:600;margin-bottom:4px}
@@ -258,7 +259,7 @@ export function renderConsentPage(input: ConsentInput): string {
   );
   parts.push(form.join('\n'));
   parts.push(
-    `<p class="muted">${escapeHtml(t(locale, 'oauth.consent.signedInAs', { email: input.email }))}</p>`,
+    `<p class="muted signed">${escapeHtml(t(locale, 'oauth.consent.signedInAs', { email: input.email }))}</p>`,
   );
 
   return page(brand, locale, parts.join('\n'));
