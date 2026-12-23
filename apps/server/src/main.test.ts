@@ -100,13 +100,16 @@ describe('server startup', () => {
     expect(result.stderr).not.toContain('secret-for-the-test');
   });
 
-  it('stops with a message that names the variable, never the value, when MCP settings are wrong', () => {
-    const tooShort = 'c2hvcnQtc2lnbmluZy1rZXk';
-    for (const [name, value] of [
-      ['OAUTH_SIGNING_KEY', tooShort],
-      ['MCP_ENABLED', 'maybe'],
-      ['MCP_ALLOWED_ORIGINS', 'https://app.example.test/path'],
-    ] as const) {
+  // One case per variable, each with its own time: a case starts a server process (up to the 15 s of its `spawnSync`),
+  // and three in one case ran past the default 5 s on a busy runner.
+  const tooShort = 'c2hvcnQtc2lnbmluZy1rZXk';
+  it.each([
+    ['OAUTH_SIGNING_KEY', tooShort],
+    ['MCP_ENABLED', 'maybe'],
+    ['MCP_ALLOWED_ORIGINS', 'https://app.example.test/path'],
+  ] as const)(
+    'stops with a message that names %s, never the value, when it is wrong',
+    (name, value) => {
       const result = spawnSync(process.execPath, [mainPath], {
         env: {
           ...process.env,
@@ -121,6 +124,7 @@ describe('server startup', () => {
       expect(result.status, name).not.toBe(0);
       expect(result.stderr, name).toContain(name);
       expect(result.stderr, name).not.toContain(tooShort);
-    }
-  });
+    },
+    25_000,
+  );
 });
