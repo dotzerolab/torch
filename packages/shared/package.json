@@ -12,6 +12,7 @@
     "./i18n": "./src/i18n/index.ts",
     "./db/schema": "./src/db/schema.ts",
     "./permissions": "./src/permissions.ts",
+    "./mcp-scopes": "./src/mcp-scopes.ts",
     "./handoff": "./src/handoff.ts",
     "./handoff-period": "./src/handoff-period.ts",
     "./db/workflow-defaults": "./src/db/workflow-defaults.ts",
