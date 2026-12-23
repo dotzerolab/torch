@@ -258,6 +258,8 @@ of the client next to it ("via Example client").
   of each token so it can be recognised, never the rest.
 - **Handoffs stay private.** A token with the `handoffs` scope reaches the person's own handoffs, as the person does:
   being an owner or admin gives no access to a handoff of someone else, through a token either.
+- **Deactivating a person ends their tokens and connections** in the same step as their sessions, so reactivating them
+  (or an accepted invitation) never brings one back; the audit entry says how many were ended.
 - **Service tokens are a different thing.** A service account's token (`trch_`) never works where a member's token does,
   and the reverse; both are refused as an unknown token.
 - **The audit log** records when a personal token is created or revoked (scopes and lifetime, never the name) and when
