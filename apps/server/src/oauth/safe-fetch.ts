@@ -238,8 +238,8 @@ export function safeFetchJson(url: string, opts: SafeFetchOptions): Promise<unkn
             port,
             path: `${target.pathname}${target.search}`,
             method: 'GET',
-            headers: { accept: 'application/json', 'user-agent': 'torch-client-metadata/1' },
-            // No shared agent: one socket, one pinned answer, nothing reused for another host.
+            headers: { accept: 'application/json', 'user-agent': 'client-metadata-fetch/1' },
+            // No shared connection pool: one socket, one pinned answer, nothing reused for another host.
             agent: false,
             lookup: pinnedLookup(addresses),
             minVersion: 'TLSv1.2',

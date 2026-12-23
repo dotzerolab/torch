@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export function makeSelfSignedCertificate(hostnames: string[]): { key: string; cert: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'torch-tls-'));
+  const dir = mkdtempSync(join(tmpdir(), 'oauth-tls-'));
   try {
     const keyFile = join(dir, 'key.pem');
     const certFile = join(dir, 'cert.pem');
