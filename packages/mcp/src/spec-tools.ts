@@ -1,0 +1,33 @@
+// The tools of the specification: exactly these names, nothing more (the final check of the tool groups makes the
+// catalogue equal to this list).
+export const SPEC_TOOL_NAMES = [
+  'handoff_send',
+  'handoff_inbox',
+  'handoff_sent',
+  'handoff_get',
+  'handoff_set_status',
+  'handoff_nudge',
+  'handoff_cancel',
+  'handoff_close_for',
+  'handoff_read_file',
+  'team_list',
+  'team_load',
+  'handoff_report',
+  'attachment_upload_url',
+  'issue_search',
+  'issue_get',
+  'issue_create',
+  'issue_update',
+  'comment_add',
+  'project_list',
+  'project_get',
+  'project_update_post',
+  'cycle_list',
+  'cycle_get',
+  'label_list',
+  'view_list',
+  'view_run',
+  'inbox_list',
+  'me',
+] as const;
+export type SpecToolName = (typeof SPEC_TOOL_NAMES)[number];
