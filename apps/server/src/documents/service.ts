@@ -28,7 +28,7 @@ import { type Failure, refuse } from '../issues/update-issue.ts';
 import { claimIdempotency, requestHashOf, storeIdempotent } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { loadVisibleProject, visibleTeamIds } from '../projects/visible.ts';
 import { isUuid } from '../util/uuid.ts';
 
@@ -127,7 +127,7 @@ async function writeOnDocument<T>(
       if (!row) throw refusal('not_found', 404);
       const fresh = await currentActor(tx, requested);
       if (!fresh) throw refusal('unauthenticated', 401);
-      const actor: ClientActor = { ...fresh, client: requested.client };
+      const actor: ClientActor = withClientOf(fresh, requested);
       const access = await teamAccess(tx, actor.workspaceId, row.teamId);
       if (!access || !canSeeTeam(actor, access)) throw refusal('not_found', 404);
       const value = await run({ tx, actor, access, row });
@@ -168,7 +168,7 @@ export async function createDocument(
 
       const fresh = await currentActor(tx, requested);
       if (!fresh) throw refusal('unauthenticated', 401);
-      const actor: ClientActor = { ...fresh, client: requested.client };
+      const actor: ClientActor = withClientOf(fresh, requested);
       const access = await teamAccess(tx, actor.workspaceId, data.teamId);
       if (!access || !canSeeTeam(actor, access)) throw refusal('not_found', 404);
       if (!canEditDocuments(actor, access)) throw refusal('forbidden', 403);

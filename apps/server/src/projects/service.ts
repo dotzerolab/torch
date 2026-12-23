@@ -38,7 +38,7 @@ import { type Failure, refuse } from '../issues/update-issue.ts';
 import { claimIdempotency, requestHashOf, storeIdempotent } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { ProjectDto } from './dto.ts';
 import {
@@ -98,7 +98,7 @@ export async function projectChange<Ids extends object, V>(
           : await claimIdempotency(tx, requested, key, requestHashOf(opts.request));
       const fresh = await currentActor(tx, requested);
       if (!fresh) throw refusal('unauthenticated', 401);
-      const context: WriteContext = { tx, actor: { ...fresh, client: requested.client } };
+      const context: WriteContext = { tx, actor: withClientOf(fresh, requested) };
       if (claim && 'replay' in claim) {
         const stored = (claim.replay.response ?? {}) as { txid?: unknown; ids?: unknown };
         if (typeof stored.txid !== 'number' || typeof stored.ids !== 'object' || !stored.ids) {

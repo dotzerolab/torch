@@ -22,6 +22,25 @@ export type ClientActor = Actor & {
   readonly clientName?: string;
 };
 
+/**
+ * The name to write next to `client` on an activity row or an event: only a connected client has one. A call that did
+ * not authenticate as `mcp` writes null, whatever the actor object carries.
+ */
+export const clientNameOf = (actor: {
+  readonly client: ActivityClient;
+  readonly clientName?: string;
+}): string | null => (actor.client === 'mcp' ? (actor.clientName ?? null) : null);
+
+/**
+ * The actor as the database says it now (`fresh`), carrying how the request authenticated (`requested`): the client
+ * and, for a connected client, its name. Services re-read the actor inside their transaction and must not lose either.
+ */
+export const withClientOf = (fresh: Actor, requested: ClientActor): ClientActor => ({
+  ...fresh,
+  client: requested.client,
+  ...(requested.clientName === undefined ? {} : { clientName: requested.clientName }),
+});
+
 /** Resolves who is calling for one workspace; the session layer implements it. */
 export type ActorResolver = {
   resolveActor(req: Request, workspaceId: string): Promise<ClientActor | null>;

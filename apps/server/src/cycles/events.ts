@@ -64,6 +64,7 @@ export async function recordCycleEvent(
     occurredAt: sql`clock_timestamp()`,
     actorId: null,
     client: 'system',
+    clientName: null,
     subjectType: 'cycle',
     subjectId: cycle.id,
     data: body,

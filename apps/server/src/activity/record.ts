@@ -19,7 +19,7 @@ import {
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../db.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, clientNameOf } from '../permissions/load-actor.ts';
 
 /**
  * Who a change is attributed to when no person made it (the cycle scheduler, an import step): no member, and the client
@@ -141,6 +141,7 @@ function changeRows(
     issueId,
     actorId: actor.memberId,
     client: actor.client satisfies ActivityClient,
+    clientName: clientNameOf(actor),
     type,
     field,
     fromValue: fromValue ?? null,
@@ -155,6 +156,7 @@ function changeRows(
     occurredAt: sql`clock_timestamp()`,
     actorId: actor.memberId,
     client: actor.client,
+    clientName: clientNameOf(actor),
     subjectType: 'issue',
     subjectId: issueId,
     data: { identifier, number: subject.number, ...data, externalRefs },

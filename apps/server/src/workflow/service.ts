@@ -25,7 +25,7 @@ import {
 } from '../issues/update-issue.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { isUuid } from '../util/uuid.ts';
 
@@ -55,7 +55,7 @@ export const toStateDto = (row: WorkflowStateRow): WorkflowStateDto => ({
 
 async function freshActor(tx: Tx, requested: ClientActor): Promise<ClientActor | Failure> {
   const fresh = await currentActor(tx, requested);
-  return fresh ? { ...fresh, client: requested.client } : refuse('unauthenticated', 401);
+  return fresh ? withClientOf(fresh, requested) : refuse('unauthenticated', 401);
 }
 
 /** The team's states in workflow order. Anyone who can see the team reads them; archived ones only on request. */
