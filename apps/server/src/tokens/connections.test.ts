@@ -2,6 +2,7 @@ import { auditLog, mcpGrant, member, memberToken } from '@torch/shared/db/schema
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { McpConfig } from '../oauth/config.ts';
+import { whileHolding } from '../oauth/test-app.ts';
 import { actorOf, openSession } from '../test/admin-helpers.ts';
 import { createAuthTestApp } from '../test/auth-app.ts';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
@@ -88,6 +89,32 @@ describe.skipIf(!databaseUrl)('revoking a connection', () => {
       actorMemberId: f.members.admin.id,
       metadata: { reason: 'admin_revoked' },
     });
+  });
+
+  it("takes the person's row before it revokes: it waits behind a holder of that row", async () => {
+    const { db, f } = await setup();
+    const c = await makeConnection(db, f);
+    const actor = await actorOf(db, f.workspaceId, f.members.member.id);
+    const grantRow = async () =>
+      (
+        await db.orm
+          .select()
+          .from(mcpGrant)
+          .where(eq(mcpGrant.id, c.grantId as string))
+      )[0];
+    let whileHeld: Date | null | undefined;
+    const result = await whileHolding(
+      db,
+      { workspaceId: f.workspaceId, memberId: f.members.member.id },
+      async () => {},
+      () => revokeConnection(db.orm, actor, c.grantId as string),
+      async () => {
+        whileHeld = (await grantRow())?.revokedAt;
+      },
+    );
+    expect(whileHeld).toBeNull();
+    expect(result.ok).toBe(true);
+    expect((await grantRow())?.revokedAt).toBeInstanceOf(Date);
   });
 
   it('an unknown id, a malformed one and one of another workspace are all 404', async () => {
