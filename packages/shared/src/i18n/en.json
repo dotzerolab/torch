@@ -172,6 +172,7 @@
   "oauth.scope.read": "See your issues, projects, cycles, comments and notifications",
   "oauth.scope.write": "Create and change issues, comments and projects",
   "oauth.scope.handoffs": "Read, send and manage your handoffs",
+  "oauth.scope.admin": "Manage the workspace as an administrator",
   "workspace.noTeams": "You are not in any team yet.",
   "workspace.noIssues": "No issues in this team.",
   "workspace.loading": "Loading…",
