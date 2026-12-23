@@ -11,6 +11,13 @@ const FETCH_TIMEOUT_MS = 5000;
 const FETCH_MAX_BYTES = 64 * 1024;
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 500;
+/**
+ * The most metadata fetches running at once in this process, whatever asked for them. Resolving an `https` client_id
+ * is an outbound request that a stranger can trigger from an address-only URL, so a flood of distinct addresses cannot
+ * open more than this many connections: the rest count as unresolved (the page says the client is unknown).
+ */
+export const MAX_FETCHES_IN_FLIGHT = 20;
+let fetchesInFlight = 0;
 const FORBIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\s\\]/u;
 const DOT_SEGMENT = /(^|\/)(\.|\.\.|%2e|%2e\.|\.%2e|%2e%2e)(\/|$)/i;
 
@@ -103,8 +110,10 @@ export async function fetchClientMetadata(
 
   const running = cache.inflight.get(clientId);
   if (running) return running;
+  if (fetchesInFlight >= MAX_FETCHES_IN_FLIGHT) return null;
 
   const fetch = deps.fetch ?? safeFetchJson;
+  fetchesInFlight += 1;
   const work = (async () => {
     let document: unknown;
     try {
@@ -112,6 +121,8 @@ export async function fetchClientMetadata(
     } catch (error) {
       if (error instanceof SafeFetchError) return null;
       throw error;
+    } finally {
+      fetchesInFlight -= 1;
     }
     const client = toClient(clientId, document);
     if (client) {

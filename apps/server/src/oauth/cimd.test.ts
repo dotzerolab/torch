@@ -279,3 +279,93 @@ describe('fetchClientMetadata', () => {
     });
   });
 });
+
+describe('fetches in flight', () => {
+  const idOf = (n: number) => `https://client${n}.example.test/oauth/metadata.json`;
+  const docOf = (n: number) => ({
+    client_id: idOf(n),
+    client_name: `Client ${n}`,
+    redirect_uris: [`https://client${n}.example.test/callback`],
+  });
+
+  /** A fetch that stays open until `release(n)` is called for its address. */
+  function slowFetch() {
+    const waiting = new Map<string, () => void>();
+    const started: string[] = [];
+    const fetch = vi.fn(
+      (url: string) =>
+        new Promise((resolve) => {
+          started.push(url);
+          waiting.set(url, () => resolve(docOf(Number(/client(\d+)\./.exec(url)?.[1]))));
+        }),
+    ) as unknown as typeof safeFetchJson;
+    return {
+      fetch,
+      started,
+      release: (n: number) => waiting.get(idOf(n))?.(),
+      releaseAll: () => {
+        for (const resolve of waiting.values()) resolve();
+      },
+    };
+  }
+
+  it('more than 20 at once: the 21st counts as unresolved and is not fetched', async () => {
+    const slow = slowFetch();
+    const running = Array.from({ length: 20 }, (_, n) =>
+      fetchClientMetadata(idOf(n), deps(slow.fetch)),
+    );
+    expect(slow.started).toHaveLength(20);
+
+    expect(await fetchClientMetadata(idOf(20), deps(slow.fetch))).toBeNull();
+    expect(slow.started).toHaveLength(20);
+
+    slow.releaseAll();
+    for (const client of await Promise.all(running)) expect(client?.kind).toBe('cimd');
+  });
+
+  it('a finished fetch frees its place, a failed one too', async () => {
+    const slow = slowFetch();
+    const running = Array.from({ length: 20 }, (_, n) =>
+      fetchClientMetadata(idOf(n), deps(slow.fetch)),
+    );
+    expect(await fetchClientMetadata(idOf(20), deps(slow.fetch))).toBeNull();
+
+    slow.release(0);
+    expect((await running[0])?.name).toBe('Client 0');
+    const next = fetchClientMetadata(idOf(21), deps(slow.fetch));
+    expect(slow.started).toContain(idOf(21));
+    slow.releaseAll();
+    expect((await next)?.name).toBe('Client 21');
+    await Promise.all(running);
+
+    // A fetch that throws gives its place back as well: 25 failures in a row never fill it.
+    const failing = vi.fn(async () => {
+      throw new SafeFetchError('address', 'no');
+    }) as unknown as typeof safeFetchJson;
+    for (let n = 0; n < 25; n++) {
+      expect(await fetchClientMetadata(idOf(100 + n), deps(failing))).toBeNull();
+    }
+    expect(failing).toHaveBeenCalledTimes(25);
+  });
+
+  it('a cache hit and a second asker of the same address take no place', async () => {
+    const slow = slowFetch();
+    const shared = createClientMetadataCache();
+    const make = { fetch: slow.fetch, now: () => T0, cache: shared };
+    const first = fetchClientMetadata(idOf(0), make);
+    const again = fetchClientMetadata(idOf(0), make);
+    expect(slow.started).toHaveLength(1);
+    slow.release(0);
+    await Promise.all([first, again]);
+
+    const others = Array.from({ length: 19 }, (_, n) =>
+      fetchClientMetadata(idOf(n + 1), deps(slow.fetch)),
+    );
+    // 19 in flight, the cached one answers without a fetch, and one more still fits.
+    expect((await fetchClientMetadata(idOf(0), make))?.name).toBe('Client 0');
+    const last = fetchClientMetadata(idOf(50), deps(slow.fetch));
+    expect(slow.started).toContain(idOf(50));
+    slow.releaseAll();
+    await Promise.all([...others, last]);
+  });
+});
