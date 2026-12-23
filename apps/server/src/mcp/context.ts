@@ -1,0 +1,77 @@
+// What a tool handler is given and what it answers. A handler is bound to its definition once (`bindTool`) and is
+// called by the endpoint with the person's own context: it never sees a request, a header or a token.
+import type { ToolDefinition } from '@torch/mcp';
+import type { z } from 'zod';
+import type { Orm } from '../db.ts';
+import type { FileStorage } from '../files/storage.ts';
+import type { HandoffLimits } from '../handoffs/files/limits.ts';
+import type { McpCaller } from '../tokens/authenticate.ts';
+
+export type ToolContext = {
+  orm: Orm;
+  /** The person, as the database says right now, with client `mcp` and the name of the connected client. */
+  actor: McpCaller['actor'];
+  caller: McpCaller;
+  /** Absent when the server runs without object storage (S3_ENDPOINT): tools that need it say so. */
+  storage: FileStorage | undefined;
+  handoffLimits: HandoffLimits;
+  appUrl: string;
+  now: () => Date;
+};
+
+/** A tool's answer: data for `structuredContent`, or a failure the client can read (`isError`), never a throw. */
+export type ToolOutcome =
+  | { ok: true; data: unknown }
+  | { ok: false; error: string; message: string };
+
+export type BoundTool = {
+  def: ToolDefinition;
+  /** Validates the input against the definition, runs the handler and checks the answer against the output schema. */
+  run(ctx: ToolContext, input: unknown): Promise<ToolOutcome>;
+};
+
+export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
+  def: ToolDefinition<I, O>,
+  handler: (ctx: ToolContext, input: z.output<I>) => Promise<ToolOutcome>,
+): BoundTool {
+  return {
+    def,
+    async run(ctx, input) {
+      const parsed = def.input.safeParse(input);
+      if (!parsed.success) {
+        return { ok: false, error: 'invalid_input', message: 'The arguments are not valid.' };
+      }
+      const outcome = await handler(ctx, parsed.data);
+      if (!outcome.ok) return outcome;
+      // Only what the schema names leaves the server: a field a service added by accident is cut here, and an answer
+      // that does not fit the schema is a bug that throws (the endpoint answers a generic error), never a leak.
+      const checked = def.output.safeParse(outcome.data);
+      if (!checked.success)
+        throw new Error(`the answer of ${def.name} does not match its output schema`);
+      return { ok: true, data: checked.data };
+    },
+  };
+}
+
+/**
+ * What may be logged about an error: its class, its Postgres code when it has one (`code` on the error or on the
+ * driver error that Drizzle wraps), and the frames of its stack. Never its message: a database error's message carries
+ * the SQL and its parameters, and any error may carry what the person sent.
+ */
+export function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'non-error thrown';
+  let code = '';
+  for (const candidate of [error, error.cause]) {
+    const value = (candidate as { code?: unknown } | undefined)?.code;
+    if (typeof value === 'string') {
+      code = value;
+      break;
+    }
+  }
+  const frames = (error.stack ?? '')
+    .split('\n')
+    .filter((line) => /^\s+at /.test(line))
+    .slice(0, 6)
+    .join('\n');
+  return [error.name, code].filter(Boolean).join(' ') + (frames ? `\n${frames}` : '');
+}

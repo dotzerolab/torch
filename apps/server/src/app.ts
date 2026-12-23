@@ -20,6 +20,8 @@ import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
 import type { Mailer } from './mail/mailer.ts';
+import { TOOLS } from './mcp/registry.ts';
+import { createMcpRoutes } from './mcp/route.ts';
 import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import { createNotificationRoutes } from './notifications/routes.ts';
@@ -202,6 +204,23 @@ export function createApp(deps: AppDeps): App {
         appUrl: deps.config.appUrl,
         brand: deps.brand,
         trustProxy: deps.config.trustProxy,
+        now: deps.now,
+      }),
+    );
+  }
+
+  // The connected clients' endpoint: `/mcp`, bearer tokens only, outside the cookie API (no CSRF guard, no session).
+  if (deps.db?.orm && deps.config) {
+    app.route(
+      '/',
+      createMcpRoutes({
+        orm: deps.db.orm,
+        config: deps.mcp ?? readMcpConfig({}),
+        appUrl: deps.config.appUrl,
+        brand: deps.brand,
+        storage: deps.files,
+        handoffLimits: deps.handoffLimits ?? readHandoffLimits({}),
+        tools: TOOLS,
         now: deps.now,
       }),
     );
