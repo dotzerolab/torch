@@ -7,7 +7,12 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import type { fetchClientMetadata } from './cimd.ts';
-import { clientSecretFor, resolveClient, verifyClientSecret } from './clients.ts';
+import {
+  clientSecretFor,
+  MAX_CLIENT_ID_LENGTH,
+  resolveClient,
+  verifyClientSecret,
+} from './clients.ts';
 import type { McpConfig } from './config.ts';
 import { createRegisterRoute, MAX_REGISTRATION_BYTES } from './register.ts';
 
@@ -334,6 +339,10 @@ describe('registration stores nothing', () => {
   it('no table changes: the row counts of every table are equal before and after', async () => {
     const before = await rowCounts();
     expect(Object.keys(before).length).toBeGreaterThan(20);
+    // The tables of connected clients are among the ones compared.
+    for (const table of ['member_token', 'mcp_grant', 'oauth_code', 'mcp_call']) {
+      expect(before, table).toHaveProperty(table);
+    }
     const { post } = setup();
     for (let i = 0; i < 5; i++) {
       expect(
@@ -342,6 +351,14 @@ describe('registration stores nothing', () => {
     }
     expect((await post({ redirect_uris: ['javascript:alert(1)'] })).status).toBe(400);
     expect(await rowCounts()).toEqual(before);
+  });
+
+  it('MAX_CLIENT_ID_LENGTH equals the length check of the stored grant', async () => {
+    const result = await getDb().pool.query(
+      `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'mcp_grant_client_id_length'`,
+    );
+    const limit = /<=\s*(\d+)/.exec(result.rows[0]?.def ?? '')?.[1];
+    expect(Number(limit)).toBe(MAX_CLIENT_ID_LENGTH);
   });
 
   it('the registration code has no way to write: it imports no database module and takes no orm', () => {
