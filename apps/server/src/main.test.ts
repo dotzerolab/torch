@@ -99,4 +99,28 @@ describe('server startup', () => {
     expect(result.stderr).toContain('S3_BUCKET');
     expect(result.stderr).not.toContain('secret-for-the-test');
   });
+
+  it('stops with a message that names the variable, never the value, when MCP settings are wrong', () => {
+    const tooShort = 'c2hvcnQtc2lnbmluZy1rZXk';
+    for (const [name, value] of [
+      ['OAUTH_SIGNING_KEY', tooShort],
+      ['MCP_ENABLED', 'maybe'],
+      ['MCP_ALLOWED_ORIGINS', 'https://app.example.test/path'],
+    ] as const) {
+      const result = spawnSync(process.execPath, [mainPath], {
+        env: {
+          ...process.env,
+          PORT: '43905',
+          BRAND_CONFIG_PATH: '',
+          DATABASE_URL: '',
+          [name]: value,
+        },
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      expect(result.status, name).not.toBe(0);
+      expect(result.stderr, name).toContain(name);
+      expect(result.stderr, name).not.toContain(tooShort);
+    }
+  });
 });

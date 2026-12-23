@@ -12,6 +12,7 @@ import { readHandoffLimits } from './handoffs/files/limits.ts';
 import { startHandoffRelease } from './handoffs/release.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
 import { startNotificationConsumer } from './notifications/schedule.ts';
+import { McpConfigError, readMcpConfig } from './oauth/config.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -53,6 +54,16 @@ try {
   process.exit(1);
 }
 
+// Connected clients (MCP and OAuth): the kill switch, the signing key and the allowed browser origins.
+let mcp: ReturnType<typeof readMcpConfig>;
+try {
+  mcp = readMcpConfig(process.env);
+} catch (error) {
+  if (!(error instanceof McpConfigError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
+
 // Attachments need object storage. Without S3_ENDPOINT the server runs without them and says so.
 let storageConfig: ReturnType<typeof readStorageConfig>;
 try {
@@ -85,7 +96,7 @@ if (db && !mailer)
 const auth =
   db && config ? createSessionActorResolver({ orm: db.orm, appUrl: config.appUrl }) : undefined;
 // The same resolver feeds the sync proxy and the mutation routes: one session decides what a request may see and change.
-const app = createApp({ brand, db, config, mailer, auth, electric, files, handoffLimits });
+const app = createApp({ brand, db, config, mailer, auth, electric, files, handoffLimits, mcp });
 const server = serve({ fetch: app.fetch, port });
 
 console.info(`server listening on port ${port}`);

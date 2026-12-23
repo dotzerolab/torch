@@ -23,6 +23,8 @@ import type { Mailer } from './mail/mailer.ts';
 import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import { createNotificationRoutes } from './notifications/routes.ts';
+import { type McpConfig, readMcpConfig } from './oauth/config.ts';
+import { createOAuthRoutes } from './oauth/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createPlanningRoutes } from './planning/routes.ts';
 import { createSearchRoutes } from './search/routes.ts';
@@ -55,6 +57,8 @@ export type AppDeps = {
   files?: FileStorage;
   /** Size limits of handoff files (HANDOFF_MAX_FILE_BYTES, HANDOFF_MAX_TOTAL_BYTES); the defaults when absent. */
   handoffLimits?: HandoffLimits;
+  /** MCP and OAuth settings (MCP_ENABLED, OAUTH_SIGNING_KEY, MCP_ALLOWED_ORIGINS). Absent: the defaults, which leave `/oauth` off (no key). */
+  mcp?: McpConfig;
   /** Replaces `fetch` towards Electric in tests. */
   fetchUpstream?: typeof fetch;
   /** Clock for sessions and tokens; tests move it. */
@@ -184,6 +188,21 @@ export function createApp(deps: AppDeps): App {
         trustProxy: deps.config.trustProxy,
         now: deps.now,
         accessBus,
+      }),
+    );
+  }
+
+  // Connected clients: OAuth metadata and registration. Absent unless MCP is on and OAUTH_SIGNING_KEY is set.
+  if (deps.db?.orm && deps.config) {
+    app.route(
+      '/',
+      createOAuthRoutes({
+        orm: deps.db.orm,
+        config: deps.mcp ?? readMcpConfig({}),
+        appUrl: deps.config.appUrl,
+        brand: deps.brand,
+        trustProxy: deps.config.trustProxy,
+        now: deps.now,
       }),
     );
   }
