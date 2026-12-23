@@ -152,6 +152,8 @@
   "oauth.error.tooLarge": "Questa richiesta è troppo grande per proseguire. Ricomincia dalla tua app.",
   "oauth.error.rateLimited": "Troppe richieste. Riprova tra un minuto.",
   "oauth.error.badRequest": "Non è stato possibile verificare questo modulo. Torna all'app e ricomincia.",
+  "oauth.error.invalidRequest": "L'app ha inviato una richiesta che non può essere completata. Non è stato condiviso nulla.",
+  "oauth.error.back": "Torna a {host}",
   "oauth.signin.heading": "Accedi per continuare",
   "oauth.signin.intro": "{client} vuole usare il tuo account {brand}. Accedi per vedere cosa chiede.",
   "oauth.signin.button": "Accedi con l'email",

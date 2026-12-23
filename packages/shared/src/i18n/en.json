@@ -152,6 +152,8 @@
   "oauth.error.tooLarge": "This request is too large to continue. Start again from your app.",
   "oauth.error.rateLimited": "Too many requests. Try again in a minute.",
   "oauth.error.badRequest": "This form could not be verified. Go back to the app and start again.",
+  "oauth.error.invalidRequest": "The app sent a request that cannot be completed. Nothing was shared.",
+  "oauth.error.back": "Back to {host}",
   "oauth.signin.heading": "Sign in to continue",
   "oauth.signin.intro": "{client} wants to use your {brand} account. Sign in to see what it asks for.",
   "oauth.signin.button": "Sign in with email",

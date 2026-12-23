@@ -119,16 +119,72 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
       expect(html).not.toContain('evil.example.test');
     });
 
-    it('any other error goes back to the client, with error, state and iss, and sets no cookie', async () => {
+    it('an error found before the person acted is a page with a link back, not a redirect, for an address that is not local', async () => {
       const { begin } = await setup();
       const { res, location } = await begin({ code_challenge_method: 'plain' });
-      expect(res.status).toBe(302);
-      const url = new URL(location);
+      expect(res.status).toBe(400);
+      expect(location).toBe('');
+      expect(res.headers.getSetCookie()).toEqual([]);
+      const html = await res.text();
+      expect(html).toContain('Back to client.example.test');
+      const href = /href="([^"]+)"/.exec(html)?.[1]?.replaceAll('&amp;', '&') ?? '';
+      const url = new URL(href);
       expect(`${url.origin}${url.pathname}`).toBe(CALLBACK);
       expect(url.searchParams.get('error')).toBe('invalid_request');
       expect(url.searchParams.get('state')).toBe('state-value-1');
       expect(url.searchParams.get('iss')).toBe('http://app.example.test');
+    });
+
+    it('the link back carries a hostile state as text, never as markup', async () => {
+      const { begin } = await setup();
+      const { res } = await begin({ response_type: 'token', state: '"><script>alert(1)</script>' });
+      const html = await res.text();
+      expect(html).not.toContain('<script>alert(1)');
+      // It travels percent-encoded inside the address, and what is left is escaped.
+      expect(html).toContain('%3Cscript%3E');
+    });
+
+    it('a loopback redirect still gets the error at once: that is an app on this computer', async () => {
+      const { begin } = await setup({ redirectUris: ['http://127.0.0.1/cb'] });
+      const { res, location } = await begin({
+        redirect_uri: 'http://127.0.0.1:53211/cb',
+        code_challenge_method: 'plain',
+      });
+      expect(res.status).toBe(302);
+      const url = new URL(location);
+      expect(`${url.origin}${url.pathname}`).toBe('http://127.0.0.1:53211/cb');
+      expect(url.searchParams.get('error')).toBe('invalid_request');
+      expect(url.searchParams.get('state')).toBe('state-value-1');
+      expect(url.searchParams.get('iss')).toBe('http://app.example.test');
       expect(res.headers.getSetCookie()).toEqual([]);
+    });
+
+    it('self-registration makes no open redirector: no error ever redirects to a registered https address', async () => {
+      const { t, pkce } = await setup();
+      const evil = t.dcr({
+        name: 'Admin console',
+        redirectUris: ['https://evil.example.test/steal'],
+      });
+      const bad: Record<string, string>[] = [
+        { response_type: 'x' },
+        { scope: 'nope' },
+        { resource: 'https://other.example.test' },
+        { code_challenge_method: 'plain' },
+      ];
+      for (const extra of bad) {
+        const res = await t.get(
+          `/oauth/authorize?${new URLSearchParams({
+            response_type: 'code',
+            client_id: evil,
+            redirect_uri: 'https://evil.example.test/steal',
+            code_challenge: pkce.challenge,
+            code_challenge_method: 'S256',
+            ...extra,
+          })}`,
+        );
+        expect(res.status, JSON.stringify(extra)).toBe(400);
+        expect(res.headers.get('location')).toBeNull();
+      }
     });
 
     it('every answer carries the page headers: CSP, no framing, same-origin referrer, no cache', async () => {

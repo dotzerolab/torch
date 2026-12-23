@@ -136,6 +136,30 @@ export function renderErrorPage(input: { brand: Brand; locale: Locale; kind: Err
   );
 }
 
+/**
+ * An error found before the person has acted, for a client whose address is not local: shown, not followed. Self
+ * registration is open to anybody, so redirecting at once would make every instance an open redirector (RFC 9700
+ * 4.11.2). The person sees which host the app wants to send them to and chooses to go there.
+ */
+export function renderBackPage(input: {
+  brand: Brand;
+  locale: Locale;
+  host: string;
+  /** The redirect address with `error`, `state` and `iss` in its query. */
+  href: string;
+}): string {
+  const { brand, locale } = input;
+  return page(
+    brand,
+    locale,
+    [
+      `<h1>${escapeHtml(t(locale, 'oauth.error.heading'))}</h1>`,
+      `<p>${escapeHtml(t(locale, 'oauth.error.invalidRequest'))}</p>`,
+      `<p><a class="button" href="${escapeHtml(input.href)}" rel="noopener noreferrer">${escapeHtml(t(locale, 'oauth.error.back', { host: input.host }))}</a></p>`,
+    ].join('\n'),
+  );
+}
+
 /** The page of a person who is not signed in: who asks, and a link that signs in and comes back. */
 export function renderSignInPage(input: {
   brand: Brand;

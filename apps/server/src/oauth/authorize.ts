@@ -30,6 +30,8 @@ import type { ResolvedClient } from './clients.ts';
 import {
   type ConsentWorkspace,
   type ErrorPage,
+  isLoopbackAddress,
+  renderBackPage,
   renderConsentPage,
   renderErrorPage,
   renderSignInPage,
@@ -229,7 +231,21 @@ export function createAuthorizeRoutes(deps: AuthorizeDeps): Hono {
       offered,
     });
     if (!parsed.ok) {
-      if ('redirect' in parsed) return redirect(c, parsed.redirect);
+      if ('redirect' in parsed) {
+        // The person has not acted yet. An app on this computer gets its error at once; anything else is shown with a
+        // link, so that registering an address (open to anybody) never lets a link on this site send a visitor there.
+        if (isLoopbackAddress(parsed.redirect)) return redirect(c, parsed.redirect);
+        return html(
+          c,
+          400,
+          renderBackPage({
+            brand: deps.brand,
+            locale: localeOf(c),
+            host: new URL(parsed.redirect).host,
+            href: parsed.redirect,
+          }),
+        );
+      }
       return errorPage(c, 400, parsed.page);
     }
 
