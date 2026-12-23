@@ -3,7 +3,7 @@
 // in the query (an error there would make this server an open redirector), so the answer is a page. From then on every
 // error goes back to the client's redirect address with `error`, `state` and `iss` (RFC 9207).
 import { randomBytes } from 'node:crypto';
-import { type McpScope, parseScopeString } from '@torch/shared/mcp-scopes';
+import { type McpScope, OFFERED_SCOPES, parseScopeString } from '@torch/shared/mcp-scopes';
 import { redirectMatches } from '@torch/shared/oauth-redirect';
 import type { ResolvedClient } from './clients.ts';
 import type { OAuthUrls } from './urls.ts';
@@ -31,6 +31,8 @@ export type ParsedAuthorizeQuery =
 export type AuthorizeQueryDeps = {
   resolveClient(clientId: string): Promise<ResolvedClient | null>;
   urls: OAuthUrls;
+  /** The scopes this instance offers; only a test passes anything but the default. */
+  offered?: readonly McpScope[];
 };
 
 export const MAX_STATE_LENGTH = 500;
@@ -121,7 +123,7 @@ export async function parseAuthorizeQuery(
     return fail('invalid_request', state, 'code_challenge must be 43 base64url characters');
   }
 
-  const scopes = parseScopeString(query.get('scope') ?? undefined);
+  const scopes = parseScopeString(query.get('scope') ?? undefined, deps.offered ?? OFFERED_SCOPES);
   if (scopes === null) return fail('invalid_scope', state);
 
   const resource = query.get('resource');

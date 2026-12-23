@@ -5,8 +5,12 @@
 // metadata documents and registration do not exist either (nothing they promise could be honoured), so a request gets
 // the same 404 as for any unknown path.
 import type { Brand } from '@torch/shared/brand';
+import type { McpScope } from '@torch/shared/mcp-scopes';
 import { Hono } from 'hono';
 import type { Orm } from '../db.ts';
+import { createAuthorizeRoutes } from './authorize.ts';
+import { fetchClientMetadata } from './cimd.ts';
+import { resolveClient } from './clients.ts';
 import type { McpConfig } from './config.ts';
 import { authorizationServerMetadata, protectedResourceMetadata } from './metadata.ts';
 import { createRegisterRoute } from './register.ts';
@@ -19,6 +23,10 @@ export type OAuthRoutesDeps = {
   brand: Brand;
   trustProxy: boolean;
   now?: () => Date;
+  /** Fetches a client metadata document; tests replace it. */
+  cimd?: typeof fetchClientMetadata;
+  /** The scopes this instance offers; only a test passes anything but the default. */
+  offered?: readonly McpScope[];
 };
 
 // Public documents: any page or tool may read them, and they change only when the configuration does.
@@ -49,6 +57,24 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
   app.route(
     '/oauth',
     createRegisterRoute({ config: deps.config, trustProxy: deps.trustProxy, now: deps.now }),
+  );
+
+  const now = deps.now ?? (() => new Date());
+  const key = deps.config.signingKey;
+  app.route(
+    '/oauth',
+    createAuthorizeRoutes({
+      orm: deps.orm,
+      key,
+      urls,
+      appUrl: deps.appUrl,
+      brand: deps.brand,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: (clientId) =>
+        resolveClient(clientId, { key, cimd: deps.cimd ?? fetchClientMetadata, now }),
+      offered: deps.offered,
+    }),
   );
   return app;
 }

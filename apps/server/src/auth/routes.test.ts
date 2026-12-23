@@ -88,6 +88,70 @@ describe.skipIf(!databaseUrl)('POST /api/auth/magic-link', () => {
     });
   });
 
+  it('next: a continuation of an authorization request rides in the link fragment, encoded', async () => {
+    await withTempDatabase(async (db) => {
+      const email = `owner-${unique()}@example.test`;
+      await createWorkspaceFixture(db.orm, { email: { owner: email } });
+      const t = createAuthTestApp(db);
+      const next = '/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv';
+
+      await t.post('/api/auth/magic-link', { email, next });
+      await t.waitForMail(1);
+
+      const mail = t.mailer.sent[0];
+      const link = /https?:\/\/\S+\/auth\/verify#\S+/.exec(mail?.text ?? '')?.[0] ?? '';
+      const fragment = new URLSearchParams(link.split('#')[1]);
+      expect(fragment.get('token')).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(fragment.get('next')).toBe(next);
+      expect(link).toContain(`next=${encodeURIComponent(next)}`);
+      expect(mail?.html).toContain(`next=${encodeURIComponent(next)}`);
+      expect(link.split('#')[0]).not.toContain('next');
+    });
+  });
+
+  it('next: anything outside the pattern is dropped silently and the mail is the usual one', async () => {
+    await withTempDatabase(async (db) => {
+      const email = `owner-${unique()}@example.test`;
+      await createWorkspaceFixture(db.orm, { email: { owner: email } });
+      const t = createAuthTestApp(db);
+      const attempts: unknown[] = [
+        '//evil.test',
+        '//evil.test/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv',
+        '/oauth/authorize/continue/../../x',
+        '/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv/../x',
+        'https://evil.test/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv',
+        '/oauth/authorize/continue/short',
+        '/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv?x=1',
+        '/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv\n',
+        '/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv#x',
+        `/oauth/authorize/continue/${'a'.repeat(201)}`,
+        '/login',
+        '',
+        42,
+        null,
+        ['/oauth/authorize/continue/AbCdEfGhIjKlMnOpQrStUv'],
+      ];
+      for (const [n, next] of attempts.entries()) {
+        const before = t.mailer.sent.length;
+        // Each mail would otherwise hit the five-per-email limit: a new member address per attempt.
+        const other = `owner-${unique()}@example.test`;
+        await createWorkspaceFixture(db.orm, { email: { owner: other } });
+        const res = await t.post(
+          '/api/auth/magic-link',
+          { email: other, next },
+          { ip: `10.0.1.${n}` },
+        );
+        expect(res.status).toBe(202);
+        await t.waitForMail(before + 1);
+        const mail = t.mailer.sent[before];
+        expect(mail?.text, JSON.stringify(next)).not.toContain('next=');
+        expect(mail?.html, JSON.stringify(next)).not.toContain('next=');
+        expect(mail?.text).toContain(`${t.appUrl}/auth/verify#token=`);
+      }
+      expect(email).toBeTruthy();
+    });
+  });
+
   it('answers with the language of the member, whatever the request says', async () => {
     await withTempDatabase(async (db) => {
       const email = `owner-${unique()}@example.test`;

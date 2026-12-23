@@ -3,8 +3,8 @@ import type { Locale } from '@torch/shared/i18n';
 import { t } from '@torch/shared/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../api.ts';
-import { navigate } from '../navigation.ts';
-import { readLinkToken } from './link-token.ts';
+import { leaveTo, navigate } from '../navigation.ts';
+import { readLinkNext, readLinkToken } from './link-token.ts';
 
 type State =
   | { phase: 'reading' }
@@ -25,12 +25,15 @@ export function VerifyPage({ brand, locale }: { brand: Brand; locale: Locale }) 
   const [state, setState] = useState<State>({ phase: 'reading' });
   // The token lives in memory only; it is never put back in the URL.
   const token = useRef<string | null>(null);
+  // Where to go once signed in, when the link came from a connecting app's consent page (checked against one pattern).
+  const next = useRef<string | null>(null);
   // Counts the links taken from the address bar, so the answer of an older check never overwrites a newer one.
   const generation = useRef(0);
 
   useEffect(() => {
     async function take() {
       const found = readLinkToken(window.location.hash);
+      const way = readLinkNext(window.location.hash);
       if (window.location.hash !== '') {
         window.history.replaceState(null, '', window.location.pathname);
       }
@@ -41,6 +44,7 @@ export function VerifyPage({ brand, locale }: { brand: Brand; locale: Locale }) 
         return;
       }
       token.current = found;
+      next.current = way;
       generation.current += 1;
       const mine = generation.current;
       setState({ phase: 'checking' });
@@ -80,7 +84,11 @@ export function VerifyPage({ brand, locale }: { brand: Brand; locale: Locale }) 
         body: JSON.stringify({ token: token.current }),
       });
       token.current = null;
-      navigate('/', { replace: true });
+      if (next.current !== null) {
+        leaveTo(next.current);
+      } else {
+        navigate('/', { replace: true });
+      }
     } catch (error) {
       setState({
         phase: error instanceof ApiError && error.status === 400 ? 'invalid' : 'unavailable',

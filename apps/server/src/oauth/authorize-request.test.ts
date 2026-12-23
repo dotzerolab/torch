@@ -214,6 +214,18 @@ describe('parseAuthorizeQuery', () => {
     expect(none.request.scopes).toEqual(['read', 'write', 'handoffs']);
   });
 
+  it("the offered scopes are the instance's: a widened offer lets `admin` through", async () => {
+    const resolveClient = vi.fn(async () => CLIENT);
+    const query = new URLSearchParams({ ...valid, scope: 'read admin' });
+    const answer = await parseAuthorizeQuery(query, {
+      resolveClient,
+      urls,
+      offered: ['read', 'write', 'handoffs', 'admin'],
+    });
+    if (!answer.ok || !('request' in answer)) throw new Error('not ok');
+    expect(answer.request.scopes).toEqual(['read', 'admin']);
+  });
+
   it('resource with a trailing slash is accepted, absent means the resource', async () => {
     const { parse } = setup();
     for (const resource of ['https://app.example.test/mcp', 'https://app.example.test/mcp/']) {

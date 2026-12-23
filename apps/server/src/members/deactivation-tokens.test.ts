@@ -1,6 +1,6 @@
 // Deactivating a member ends every credential of a connected client in the same transaction, as it ends their
 // sessions: a reactivation (or an accepted invitation) must never bring one back.
-import { mcpGrant, member, memberToken } from '@torch/shared/db/schema';
+import { mcpGrant, member, memberToken, oauthCode } from '@torch/shared/db/schema';
 import { and, eq, isNull } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { acceptInvite, createInvite } from '../invites/service.ts';
@@ -9,6 +9,7 @@ import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { makeConnection, makePersonalToken } from '../test/member-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createMemberTokenAuth } from '../tokens/authenticate.ts';
+import { generateSecret } from '../tokens/format.ts';
 import { createPersonalToken } from '../tokens/personal.ts';
 import { setMemberActive } from './service.ts';
 
@@ -118,6 +119,37 @@ describe.skipIf(!databaseUrl)('deactivation revokes tokens and connections', () 
       .from(memberToken)
       .where(and(eq(memberToken.memberId, f.members.member.id), isNull(memberToken.revokedAt)));
     expect(live).toEqual([]);
+  });
+
+  it('a code issued before the deactivation is spent by it, and a reactivation does not bring it back', async () => {
+    const { db, f, owner } = await setup();
+    const code = async (memberId: string) => {
+      const made = generateSecret('code');
+      await db.orm.insert(oauthCode).values({
+        codeHash: made.hash,
+        workspaceId: f.workspaceId,
+        memberId,
+        clientId: 'https://client.example.test/metadata.json',
+        clientKind: 'cimd',
+        clientName: 'Example client',
+        redirectUri: 'https://client.example.test/callback',
+        codeChallenge: 'a'.repeat(43),
+        scopes: ['read'],
+        resource: 'http://app.example.test/mcp',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      return made.hash;
+    };
+    const mine = await code(f.members.member.id);
+    const theirs = await code(f.members.guest.id);
+
+    txidOf(await setMemberActive(db.orm, owner, f.members.member.id, false));
+    txidOf(await setMemberActive(db.orm, owner, f.members.member.id, true));
+
+    const [spent] = await db.orm.select().from(oauthCode).where(eq(oauthCode.codeHash, mine));
+    const [other] = await db.orm.select().from(oauthCode).where(eq(oauthCode.codeHash, theirs));
+    expect(spent?.usedAt).toBeInstanceOf(Date);
+    expect(other?.usedAt).toBeNull();
   });
 
   it("another member's tokens and connections stay live", async () => {

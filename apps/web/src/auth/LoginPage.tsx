@@ -2,6 +2,7 @@ import type { Locale } from '@torch/shared/i18n';
 import { t } from '@torch/shared/i18n';
 import { type FormEvent, useState } from 'react';
 import { ApiError, apiFetch } from '../api.ts';
+import { readLoginNext } from './link-token.ts';
 
 type State =
   | { status: 'idle' }
@@ -27,7 +28,12 @@ export function LoginPage({ locale }: { locale: Locale }) {
     try {
       await apiFetch<{ status: 'sent' }>('/api/auth/magic-link', {
         method: 'POST',
-        body: JSON.stringify({ email, locale }),
+        // Where a connecting app sent the person from: kept only when it is the way back to that app's consent page.
+        body: JSON.stringify({
+          email,
+          locale,
+          next: readLoginNext(window.location.search) ?? undefined,
+        }),
       });
       setState({ status: 'sent', email: email.trim() });
     } catch (error) {

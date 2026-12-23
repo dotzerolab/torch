@@ -1,5 +1,6 @@
 // /api/auth: request a sign-in link, exchange it for a session, read the session, sign out.
 import type { Brand } from '@torch/shared/brand';
+import { CONTINUE_PATH } from '@torch/shared/oauth-redirect';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { deleteCookie } from 'hono/cookie';
@@ -111,7 +112,12 @@ export function createAuthRoutes(deps: AuthDeps) {
     if (issued) {
       // The token sits in the fragment: a browser never sends it to a server, so it stays out of access logs,
       // proxy logs and the Referer header. The page reads it from `location.hash` and removes it.
-      const link = `${baseUrl}/auth/verify#token=${issued.token}`;
+      // A sign-in that began at a connecting app may carry the way back to its consent page. Only the continuation of
+      // an authorization request qualifies (one fixed shape, no host, no query); anything else is dropped without a
+      // word, so the link is the usual one and nobody learns what was refused.
+      const next =
+        typeof body.next === 'string' && CONTINUE_PATH.test(body.next) ? body.next : null;
+      const link = `${baseUrl}/auth/verify#token=${issued.token}${next === null ? '' : `&next=${encodeURIComponent(next)}`}`;
       const message = {
         to: email,
         ...renderMagicLinkEmail({
