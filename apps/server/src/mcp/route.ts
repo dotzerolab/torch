@@ -28,7 +28,7 @@ import type { McpConfig } from '../oauth/config.ts';
 import { oauthUrls } from '../oauth/urls.ts';
 import { createMemberTokenAuth, type McpCaller } from '../tokens/authenticate.ts';
 import { createTokenLimiter } from '../v1/rate-limit.ts';
-import type { McpCallRow } from './calls.ts';
+import { createRateLimitedLogGate, type McpCallRow, recordMcpCall } from './calls.ts';
 import { type BoundTool, describeError, type ToolContext } from './context.ts';
 import { createToolServer, type RecordCall } from './server.ts';
 
@@ -106,7 +106,8 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
   const allowedOrigins = new Set(deps.config.allowedOrigins);
   const auth = createMemberTokenAuth({ orm: deps.orm, now });
   const limit = createTokenLimiter({ now: () => now().getTime() });
-  const recordCall: RecordCall = deps.recordCall ?? (async () => undefined);
+  const recordCall: RecordCall = deps.recordCall ?? ((row) => recordMcpCall(deps.orm, row));
+  const logRateLimited = createRateLimitedLogGate(now);
   const known = new Map(deps.tools.map((tool) => [tool.def.name, tool]));
 
   // The caller of each request, handed to the factory through the `authInfo` object the SDK passes along. Nothing
@@ -220,6 +221,8 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
     // 5: rate limit, per token.
     const limited = limit(caller);
     if (!limited.allowed) {
+      // The body is not read for a call that is turned away, so the tool is not known: one row a minute says so.
+      if (logRateLimited(caller.tokenId)) await recordCall(callRow(caller, '-', 'rate_limited'));
       return withCors(
         new Response(JSON.stringify({ error: 'rate_limited', message: 'Too many requests.' }), {
           status: 429,
@@ -303,6 +306,17 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
             },
           ),
         );
+      }
+    }
+
+    // A call the SDK will turn away (an unknown tool, arguments the schema refuses) never reaches the tool wrapper, so it
+    // is logged here. An unknown tool is logged as "unknown": the name is whatever the client typed.
+    if (toolName !== null) {
+      const tool = known.get(toolName);
+      if (!tool) {
+        await recordCall(callRow(caller, 'unknown', 'tool_error'));
+      } else if (!tool.def.input.safeParse(parsed.params.arguments ?? {}).success) {
+        await recordCall(callRow(caller, tool.def.name, 'tool_error'));
       }
     }
 

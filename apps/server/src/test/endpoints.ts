@@ -723,6 +723,12 @@ export const ENDPOINTS: EndpointCase[] = [
     minRole: 'guest',
   },
   {
+    name: 'mcp calls: list (own history)',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/mcp/calls`,
+    minRole: 'guest',
+  },
+  {
     name: "mcp tokens: revoke (another member's)",
     method: 'DELETE',
     path: (ids) => `${api(ids)}/mcp/tokens/${ids.otherPersonalTokenId}`,

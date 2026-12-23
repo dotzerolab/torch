@@ -7,6 +7,7 @@
 import { createPersonalTokenInput } from '@torch/shared/mcp-access';
 import { Hono } from 'hono';
 import type { Orm } from '../db.ts';
+import { listMcpCalls } from '../mcp/calls.ts';
 import type { ActorResolver } from '../permissions/load-actor.ts';
 import {
   actorOfRequest,
@@ -22,7 +23,8 @@ export type McpAccessRouteDeps = { orm: Orm; auth: ActorResolver; now?: () => Da
 /**
  * `GET /w/:ws/mcp/access` (`?all=1` for every member's, owners and admins) -> `{ tokens, connections }`;
  * `POST /w/:ws/mcp/tokens` `{ name, scopes, expiresInDays? }` -> 201 `{ token, secret }`;
- * `DELETE /w/:ws/mcp/tokens/:tokenId` -> 204. Refusals are `{ error, message }`.
+ * `DELETE /w/:ws/mcp/tokens/:tokenId` -> 204;
+ * `GET /w/:ws/mcp/calls?member=&cursor=&limit=` -> `{ items, nextCursor }`. Refusals are `{ error, message }`.
  */
 export function createMcpAccessRoutes(deps: McpAccessRouteDeps): Hono {
   const routes = new Hono();
@@ -59,6 +61,21 @@ export function createMcpAccessRoutes(deps: McpAccessRouteDeps): Hono {
     const result = await revokePersonalToken(deps.orm, actor, c.req.param('tokenId'), env);
     if (!result.ok) return adminFailure(result.code, result.status);
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  });
+
+  // The call history (metadata only): the actor's own, or `?member=` for an owner or admin; pages of `limit` (1-100).
+  routes.get(`${base}/calls`, async (c) => {
+    const actor = await actorOfRequest(c, deps.auth);
+    if (actor instanceof Response) return actor;
+    const limit = c.req.query('limit');
+    return respond(
+      await listMcpCalls(deps.orm, actor, {
+        memberId: c.req.query('member'),
+        cursor: c.req.query('cursor'),
+        ...(limit === undefined ? {} : { limit: /^\d+$/.test(limit) ? Number(limit) : Number.NaN }),
+      }),
+      (value) => value,
+    );
   });
 
   return routes;
