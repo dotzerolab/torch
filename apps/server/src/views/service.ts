@@ -25,7 +25,7 @@ import type { Orm, Tx } from '../db.ts';
 import { visibleTeam } from '../issues/references.ts';
 import { type Failure, refuse } from '../issues/update-issue.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { isUuid } from '../util/uuid.ts';
 
 export type ViewResult<T> = { ok: true; value: T } | Failure;
@@ -46,7 +46,7 @@ export const toViewDto = (row: SavedViewRow & { teamId: string }): SavedViewDto 
 /** The actor as the database says now, or the 401 for a member who is gone. */
 async function freshActor(tx: Tx, requested: ClientActor): Promise<ClientActor | Failure> {
   const fresh = await currentActor(tx, requested);
-  return fresh ? { ...fresh, client: requested.client } : refuse('unauthenticated', 401);
+  return fresh ? withClientOf(fresh, requested) : refuse('unauthenticated', 401);
 }
 
 const hasTeam = (row: SavedViewRow): row is SavedViewRow & { teamId: string } =>

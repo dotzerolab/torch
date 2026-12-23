@@ -15,7 +15,9 @@
 import {
   type MemberLocale,
   type MemberRole,
+  mcpGrant,
   member,
+  memberToken,
   session,
   workspace,
 } from '@torch/shared/db/schema';
@@ -32,6 +34,7 @@ import {
   wouldLeaveNoOwner,
 } from '@torch/shared/permissions';
 import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { recordAudit } from '../audit/log.ts';
 import type { Orm, Tx } from '../db.ts';
 import { currentTxid } from '../mutations/txid.ts';
@@ -224,6 +227,8 @@ export async function setMemberActive(
         .update(member)
         .set({ deactivatedAt: active ? null : sql`clock_timestamp()` })
         .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.id, target.id)));
+      // What a deactivation ended, so the audit entry can say it. A reactivation ends nothing.
+      let ended = { tokens: 0, grants: 0 };
       if (!active) {
         await tx
           .update(session)
@@ -235,6 +240,7 @@ export async function setMemberActive(
               isNull(session.revokedAt),
             ),
           );
+        ended = await revokeMcpAccess(tx, actor.workspaceId, target.id);
       }
       await recordAudit(tx, {
         workspaceId: actor.workspaceId,
@@ -242,7 +248,7 @@ export async function setMemberActive(
         action: active ? 'member.reactivated' : 'member.deactivated',
         targetType: 'member',
         targetId: target.id,
-        metadata: { role: target.role },
+        metadata: active ? { role: target.role } : { role: target.role, ...ended },
       });
       changed = true;
     }
@@ -251,6 +257,40 @@ export async function setMemberActive(
   // After the commit: a deactivated member's open requests end (their sessions are revoked, the next one is 401).
   if (result.ok && changed) accessBus?.accessChanged(actor.workspaceId, [memberId]);
   return result;
+}
+
+/**
+ * Ends every live token and connection of a member that is being deactivated, in the deactivation's transaction (the
+ * member row is locked there, and `createPersonalToken` locks it too, so a token made at the same time is either
+ * revoked here or refused there). Like sessions, they are revoked and not merely hidden by the deactivated flag, so a
+ * reactivation or an accepted invitation never brings one back. Returns how many of each it ended.
+ */
+async function revokeMcpAccess(
+  tx: Tx,
+  workspaceId: string,
+  memberId: string,
+): Promise<{ tokens: number; grants: number }> {
+  const live = <T extends { revokedAt: AnyPgColumn; expiresAt: AnyPgColumn }>(table: T) =>
+    sql`${table.revokedAt} is null and ${table.expiresAt} > clock_timestamp()`;
+  const tokens = await tx
+    .update(memberToken)
+    .set({ revokedAt: sql`clock_timestamp()` })
+    .where(
+      and(
+        eq(memberToken.workspaceId, workspaceId),
+        eq(memberToken.memberId, memberId),
+        live(memberToken),
+      ),
+    )
+    .returning({ id: memberToken.id });
+  const grants = await tx
+    .update(mcpGrant)
+    .set({ revokedAt: sql`clock_timestamp()` })
+    .where(
+      and(eq(mcpGrant.workspaceId, workspaceId), eq(mcpGrant.memberId, memberId), live(mcpGrant)),
+    )
+    .returning({ id: mcpGrant.id });
+  return { tokens: tokens.length, grants: grants.length };
 }
 
 /** The caller edits their own name, handle, language or time zone. Nothing else about a member is a profile field. */

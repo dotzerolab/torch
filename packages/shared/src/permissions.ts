@@ -42,6 +42,9 @@ export const OBJECT_TYPES = [
   'project_update',
   'initiative',
   'triage',
+  'member_token',
+  'mcp_grant',
+  'mcp_call',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -574,4 +577,37 @@ export function canManageInitiative(actor: Actor, initiative: { ownerId: string 
     isOwnerOrAdmin(actor) ||
     (actor.role !== 'guest' && initiative.ownerId !== null && initiative.ownerId === actor.memberId)
   );
+}
+
+// ---- Connected clients ----
+// A person sees and revokes their own tokens, connections and call history. An owner or admin sees and revokes
+// those of every member of the workspace (metadata only: never a secret, never what a call carried). Nobody else's,
+// and nothing of another workspace, whatever the role. What a token may do is a different question
+// (`effectiveScopes`, packages/shared/src/mcp-scopes.ts): scopes only narrow what the person can already do.
+
+/** The owner of a token, a connection or a call row: the only fields the rules read. */
+export type McpAccessRow = { workspaceId: string; memberId: string };
+
+const canManageMcpAccess = (actor: Actor, row: McpAccessRow): boolean =>
+  actor.workspaceId === row.workspaceId &&
+  (actor.memberId === row.memberId || isOwnerOrAdmin(actor));
+
+/** List or revoke a personal token: its member, or an owner or admin of the same workspace. */
+export function canManageMemberToken(actor: Actor, row: McpAccessRow): boolean {
+  return canManageMcpAccess(actor, row);
+}
+
+/** List the tokens and connections of every member of the workspace, not only one's own: owners and admins. */
+export function canSeeAllMcpAccess(actor: Actor): boolean {
+  return isOwnerOrAdmin(actor);
+}
+
+/** List or revoke a connection (an OAuth grant): the same rule as for a token. */
+export function canManageMcpGrant(actor: Actor, row: McpAccessRow): boolean {
+  return canManageMcpAccess(actor, row);
+}
+
+/** See the call history of a member: the same rule as for a token. */
+export function canSeeMcpCalls(actor: Actor, row: McpAccessRow): boolean {
+  return canManageMcpAccess(actor, row);
 }

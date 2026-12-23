@@ -7,14 +7,19 @@ import {
   idempotencyKey,
   invite,
   loginToken,
+  mcpCall,
+  mcpGrant,
+  memberToken,
+  oauthCode,
   session,
 } from '@torch/shared/db/schema';
-import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import { pruneEvents } from '../events/retention.ts';
 import { stagingKeyOf } from '../files/keys.ts';
 import type { FileStorage } from '../files/storage.ts';
 
+const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RUN_EVERY_MS = 6 * 60 * 60 * 1000;
 
@@ -26,7 +31,11 @@ export type CleanupCounts = {
   pendingAttachments: number;
   pendingHandoffFiles: number;
   events: number;
+  /** Rows of connected clients that ended: see `cleanupMcpAccess`. */
+  mcpAccess: McpAccessCounts;
 };
+
+export type McpAccessCounts = { codes: number; calls: number; tokens: number; grants: number };
 
 /** How long an upload may stay unfinished before the row and any object are removed. */
 export const PENDING_UPLOAD_MAX_AGE_MS = DAY_MS;
@@ -65,6 +74,7 @@ export async function cleanupExpiredRows(
   const pendingAttachments = storage ? await removeStaleUploads(orm, now, storage) : 0;
   const pendingHandoffFiles = storage ? await removeStaleHandoffFiles(orm, now, storage) : 0;
   const events = await pruneEvents(orm, now);
+  const mcpAccess = await cleanupMcpAccess(orm, now);
   return {
     loginTokens: loginTokens.rowCount ?? 0,
     sessions: sessions.rowCount ?? 0,
@@ -73,6 +83,41 @@ export async function cleanupExpiredRows(
     pendingAttachments,
     pendingHandoffFiles,
     events,
+    mcpAccess,
+  };
+}
+
+/**
+ * Rows of connected clients that nothing reads any more: authorization codes that expired over an hour ago, call rows
+ * older than 90 days, access tokens that expired over a day ago, and personal tokens and connections that were revoked
+ * or expired (whichever came first) over 90 days ago. The list in the settings shows ended rows for 90 days, so
+ * nothing disappears from it early. A removed connection takes its access tokens and codes with it. A live token or
+ * connection is never touched. `tokens` counts the rows removed by their own rule, not the ones that went with a grant.
+ */
+export async function cleanupMcpAccess(orm: Orm, now: Date): Promise<McpAccessCounts> {
+  const before = (ms: number) => new Date(now.getTime() - ms);
+  const codes = await orm.delete(oauthCode).where(lt(oauthCode.expiresAt, before(HOUR_MS)));
+  const calls = await orm.delete(mcpCall).where(lt(mcpCall.createdAt, before(90 * DAY_MS)));
+  // `least` ignores a null: a row never revoked ended when it expired.
+  const tokens = await orm
+    .delete(memberToken)
+    .where(
+      or(
+        and(eq(memberToken.kind, 'oauth'), lt(memberToken.expiresAt, before(DAY_MS))),
+        and(
+          eq(memberToken.kind, 'personal'),
+          sql`least(${memberToken.revokedAt}, ${memberToken.expiresAt}) < ${before(90 * DAY_MS)}`,
+        ),
+      ),
+    );
+  const grants = await orm
+    .delete(mcpGrant)
+    .where(sql`least(${mcpGrant.revokedAt}, ${mcpGrant.expiresAt}) < ${before(90 * DAY_MS)}`);
+  return {
+    codes: codes.rowCount ?? 0,
+    calls: calls.rowCount ?? 0,
+    tokens: tokens.rowCount ?? 0,
+    grants: grants.rowCount ?? 0,
   };
 }
 
@@ -189,7 +234,7 @@ export function startCleanupSchedule(
     try {
       const counts = await cleanupExpiredRows(orm, now(), opts.storage);
       log(
-        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}, unfinished handoff files: ${counts.pendingHandoffFiles}`,
+        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}, unfinished handoff files: ${counts.pendingHandoffFiles}, mcp codes: ${counts.mcpAccess.codes}, calls: ${counts.mcpAccess.calls}, tokens: ${counts.mcpAccess.tokens}, grants: ${counts.mcpAccess.grants}`,
       );
     } catch (error) {
       console.error(

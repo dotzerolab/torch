@@ -16,7 +16,30 @@ import { isUuid } from '../util/uuid.ts';
  * server and imports get their own value when they exist), never read from a request header, and ends up on every
  * activity row and event the call writes.
  */
-export type ClientActor = Actor & { readonly client: ActivityClient };
+export type ClientActor = Actor & {
+  readonly client: ActivityClient;
+  /** For `client = 'mcp'`: the name of the connected client, as the person granted it. Written next to `client`. */
+  readonly clientName?: string;
+};
+
+/**
+ * The name to write next to `client` on an activity row or an event: only a connected client has one. A call that did
+ * not authenticate as `mcp` writes null, whatever the actor object carries.
+ */
+export const clientNameOf = (actor: {
+  readonly client: ActivityClient;
+  readonly clientName?: string;
+}): string | null => (actor.client === 'mcp' ? (actor.clientName ?? null) : null);
+
+/**
+ * The actor as the database says it now (`fresh`), carrying how the request authenticated (`requested`): the client
+ * and, for a connected client, its name. Services re-read the actor inside their transaction and must not lose either.
+ */
+export const withClientOf = (fresh: Actor, requested: ClientActor): ClientActor => ({
+  ...fresh,
+  client: requested.client,
+  ...(requested.clientName === undefined ? {} : { clientName: requested.clientName }),
+});
 
 /** Resolves who is calling for one workspace; the session layer implements it. */
 export type ActorResolver = {

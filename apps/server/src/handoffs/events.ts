@@ -6,6 +6,7 @@
 import { type ActivityClient, event, type HandoffStatus } from '@torch/shared/db/schema';
 import { sql } from 'drizzle-orm';
 import type { Tx } from '../db.ts';
+import { clientNameOf } from '../permissions/load-actor.ts';
 
 const EVENT_VERSION = 1;
 
@@ -27,6 +28,8 @@ export type HandoffEventActor = {
   workspaceId: string;
   memberId: string;
   client: ActivityClient;
+  /** The name of the connected client behind `client = 'mcp'`. */
+  clientName?: string;
 };
 
 /** Writes one event for a handoff in the caller's transaction. */
@@ -44,6 +47,7 @@ export async function recordHandoffEvent(
     occurredAt: sql`clock_timestamp()`,
     actorId: actor.memberId,
     client: actor.client,
+    clientName: clientNameOf(actor),
     subjectType: 'handoff',
     subjectId: e.handoffId,
     data: data as Record<string, unknown>,

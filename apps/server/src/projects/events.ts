@@ -9,7 +9,7 @@
 import { event } from '@torch/shared/db/schema';
 import { sql } from 'drizzle-orm';
 import type { Tx } from '../db.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, clientNameOf } from '../permissions/load-actor.ts';
 
 const EVENT_VERSION = 1;
 
@@ -41,6 +41,7 @@ export async function recordProjectEvent(
     occurredAt: sql`clock_timestamp()`,
     actorId: actor.memberId,
     client: actor.client,
+    clientName: clientNameOf(actor),
     subjectType: 'project',
     subjectId: projectId,
     data: { projectId, ...data },

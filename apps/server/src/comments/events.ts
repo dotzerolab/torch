@@ -4,7 +4,7 @@
 import { type CommentRow, event, issue, team } from '@torch/shared/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, clientNameOf } from '../permissions/load-actor.ts';
 
 const EVENT_VERSION = 1;
 
@@ -34,6 +34,7 @@ export async function recordCommentCreated(
     occurredAt: sql`clock_timestamp()`,
     actorId: actor.memberId,
     client: actor.client,
+    clientName: clientNameOf(actor),
     subjectType: 'comment',
     subjectId: created.id,
     data: {
@@ -63,6 +64,7 @@ export async function recordCommentEdited(
     occurredAt: sql`clock_timestamp()`,
     actorId: actor.memberId,
     client: actor.client,
+    clientName: clientNameOf(actor),
     subjectType: 'comment',
     subjectId: edited.id,
     data: { issueId: edited.issueId, identifier, commentId: edited.id },

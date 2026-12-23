@@ -43,6 +43,7 @@ import { createAuthTestApp } from '../test/auth-app.ts';
 import { createRouteProbeApp, createWorld, ENDPOINTS, type World } from '../test/endpoints.ts';
 import { createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf as personActorOf } from '../test/issue-helpers.ts';
+import { makeConnection, makePersonalToken } from '../test/member-tokens.ts';
 import { makeServiceToken, makeServiceTokenIn } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createV1Callers } from '../test/v1-callers.ts';
@@ -81,10 +82,14 @@ describe.skipIf(!databaseUrl)('a service token is not a session', () => {
   const getDb = useSharedDatabase();
   let world: World;
   let secret: string;
+  const memberSecrets = { personal: '', access: '' };
   beforeAll(async () => {
     const db = getDb();
     world = await createWorld(db);
     const { a } = world;
+    const fixture = await createWorkspaceFixture(db.orm);
+    memberSecrets.personal = (await makePersonalToken(db, fixture)).secret;
+    memberSecrets.access = (await makeConnection(db, fixture)).secret;
     // The account lists every team of the workspace and is made by its owner: the most a token can ever be.
     ({ secret } = await makeServiceTokenIn(db, a.workspaceId, a.ownerId, [
       a.teams.eng,
@@ -101,6 +106,17 @@ describe.skipIf(!databaseUrl)('a service token is not a session', () => {
       const res = await world.send(c, own.ids, undefined, { authorization: `Bearer ${secret}` });
 
       expect(res).toEqual({ status: 401, error: 'unauthenticated' });
+    });
+
+    // A member's token (personal, or the access token of a connection) is no more a credential for the cookie API
+    // than a service token is: it opens /mcp and nothing else.
+    it(`a personal token and an access token on ${c.name}: 401 unauthenticated`, async () => {
+      const own = await world.attempt(world.a, 'owner', c);
+
+      for (const member of [memberSecrets.personal, memberSecrets.access]) {
+        const res = await world.send(c, own.ids, undefined, { authorization: `Bearer ${member}` });
+        expect(res).toEqual({ status: 401, error: 'unauthenticated' });
+      }
     });
   }
 
@@ -179,6 +195,39 @@ describe.skipIf(!databaseUrl)(
     });
   },
 );
+
+describe.skipIf(!databaseUrl)('a member token is no credential for /api/v1', () => {
+  const getDb = useSharedDatabase();
+
+  it('a personal token at /api/v1 answers 401 like an unknown token', async () => {
+    const db = getDb();
+    const { t, headers, ids } = await createV1Callers(db);
+    const f = await createWorkspaceFixture(db.orm);
+    const personal = await makePersonalToken(db, f, { scopes: ['read', 'write', 'handoffs'] });
+    const access = await makeConnection(db, f, { scopes: ['read', 'write', 'handoffs'] });
+    const probes = [
+      ...V1_ENDPOINTS.map((c) => [c.method, c.request?.(ids).path ?? c.path] as const),
+      ['GET', '/api/v1/nope'],
+    ];
+
+    for (const [method, path] of probes) {
+      const answer = async (authorization: string) => {
+        const res = await t.request(method, path, method === 'GET' ? undefined : {}, {
+          origin: null,
+          headers: { authorization },
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const unknown = await answer(headers.garbage.authorization ?? '');
+      expect(unknown.status, `${method} ${path}`).toBe(401);
+
+      expect(await answer(`Bearer ${personal.secret}`), `personal ${method} ${path}`).toEqual(
+        unknown,
+      );
+      expect(await answer(`Bearer ${access.secret}`), `access ${method} ${path}`).toEqual(unknown);
+    }
+  });
+});
 
 // ---- what a token can reach ----
 

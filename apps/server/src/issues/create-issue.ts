@@ -20,7 +20,7 @@ import type { Orm, Tx } from '../db.ts';
 import { requestHashOf, withIdempotency } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { landingState } from '../triage/landing.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
@@ -109,7 +109,7 @@ async function createRows(
   // The actor as the database says now: a member removed from the team after the request was resolved gets nothing.
   const fresh = await currentActor(tx, requested);
   if (!fresh) throw refusal('unauthenticated', 401);
-  const actor: ClientActor = { ...fresh, client: requested.client };
+  const actor: ClientActor = withClientOf(fresh, requested);
 
   const [teamRow] = await tx
     .select({ id: team.id, workspaceId: team.workspaceId, private: team.private, key: team.key })
@@ -302,7 +302,7 @@ async function rebuildReplay(
   if (typeof issueId !== 'string' || typeof txid !== 'number') throw refusal('not_found', 404);
   const fresh = await currentActor(tx, requested);
   if (!fresh) throw refusal('unauthenticated', 401);
-  const actor: ClientActor = { ...fresh, client: requested.client };
+  const actor: ClientActor = withClientOf(fresh, requested);
   const [found] = await tx
     .select({ row: issue, key: team.key, teamPrivate: team.private })
     .from(issue)
@@ -417,7 +417,7 @@ async function externalRefConflict(
   return orm.transaction(async (tx) => {
     const taken = await findExternalRef(tx, actor.workspaceId, ref);
     const current = await currentActor(tx, actor);
-    const reader: ClientActor = { ...(current ?? actor), client: actor.client };
+    const reader: ClientActor = current ? withClientOf(current, actor) : actor;
     if (!taken) return { code: 'external_ref_exists', status: 409 } satisfies IssueApiError;
     return conflictFor(tx, reader, taken, ref);
   });

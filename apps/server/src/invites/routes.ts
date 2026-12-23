@@ -69,6 +69,8 @@ const MESSAGES: Record<AdminErrorCode, string> = {
   private_team_needs_member: 'A private team needs at least one member.',
   rate_limited: 'Too many requests. Try again later.',
   invalid_timezone: 'This is not a known time zone.',
+  scope_not_allowed: 'This token cannot hold a scope your role does not allow.',
+  too_many_tokens: 'You already have the most personal tokens allowed. Revoke one first.',
 };
 
 type Status = 200 | 201 | 202 | 400 | 401 | 403 | 404 | 409 | 422 | 429;

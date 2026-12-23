@@ -18,7 +18,7 @@ import type { Orm, Tx } from '../db.ts';
 import { requestHashOf } from '../mutations/idempotency.ts';
 import { currentTxid } from '../mutations/txid.ts';
 import { currentActor } from '../permissions/current-actor.ts';
-import type { ClientActor } from '../permissions/load-actor.ts';
+import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { guestLockedInTriage } from '../triage/landing.ts';
 import { isUuid } from '../util/uuid.ts';
 import type { IssueApiError } from './errors.ts';
@@ -96,7 +96,7 @@ export async function lockEditableIssue(
   // The actor as the database says now: a member removed from the team since the request was resolved gets nothing.
   const fresh = await currentActor(tx, requested);
   if (!fresh) return { ok: false, refusal: refuse('unauthenticated', 401) };
-  const actor: ClientActor = { ...fresh, client: requested.client };
+  const actor: ClientActor = withClientOf(fresh, requested);
   const [access] = await tx
     .select({ id: team.id, workspaceId: team.workspaceId, private: team.private })
     .from(team)
