@@ -11,6 +11,7 @@ const FETCH_TIMEOUT_MS = 5000;
 const FETCH_MAX_BYTES = 64 * 1024;
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 500;
+const FORBIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\s\\]/u;
 const DOT_SEGMENT = /(^|\/)(\.|\.\.|%2e|%2e\.|\.%2e|%2e%2e)(\/|$)/i;
 
 type CacheEntry = { client: ResolvedClient; expiresAt: number };
@@ -46,6 +47,9 @@ export type ClientMetadataDeps = {
 function isAcceptableClientIdUrl(clientId: string): boolean {
   if (typeof clientId !== 'string' || !clientId.startsWith('https://')) return false;
   if (clientId.length > MAX_CLIENT_ID_LENGTH || clientId.includes('#')) return false;
+  // What the URL parser would drop or rewrite (controls, formatting characters, spaces, backslashes) is refused, so the
+  // stored id and the host shown to people are the string that was checked.
+  if (FORBIDDEN_CHARACTERS.test(clientId)) return false;
   let url: URL;
   try {
     url = new URL(clientId);

@@ -1,5 +1,5 @@
-// The OAuth endpoints and metadata documents of one instance. P3c adds the authorization, token and revocation
-// handlers to this file.
+// The OAuth endpoints and metadata documents of one instance. The authorization, token and revocation handlers
+// are registered here too, next to the discovery routes.
 //
 // Off means absent: with MCP switched off (`MCP_ENABLED=false`) no route here exists, and without OAUTH_SIGNING_KEY the
 // metadata documents and registration do not exist either (nothing they promise could be honoured), so a request gets

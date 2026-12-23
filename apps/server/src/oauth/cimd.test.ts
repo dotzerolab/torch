@@ -1,5 +1,6 @@
 import https from 'node:https';
 import type { AddressInfo, LookupFunction } from 'node:net';
+import { redirectMatches } from '@torch/shared/oauth-redirect';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClientMetadataCache, fetchClientMetadata } from './cimd.ts';
 import { SafeFetchError, safeFetchJson } from './safe-fetch.ts';
@@ -118,6 +119,13 @@ describe('fetchClientMetadata', () => {
       'https://client.example.test/a/./meta.json',
       'https://client.example.test/meta.json#frag',
       'https://user:pw@client.example.test/meta.json',
+      'https://client.example.test/meta\u202E.json',
+      'https://client.example.test/me\tta.json',
+      'https://client.example.test/me\nta.json',
+      'https://client.example.test/me ta.json',
+      'https://client.example.test/me\\ta.json',
+      'https://client.example.test/me\u0000ta.json',
+      'https://client.example.test/me\u200Bta.json',
       'dcr_abc',
       'not a url',
       '',
@@ -126,6 +134,31 @@ describe('fetchClientMetadata', () => {
       expect(await fetchClientMetadata(clientId, deps(fetch)), clientId).toBeNull();
     }
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a redirect address without a port on localhost is accepted and matches whatever port the client listens on', async () => {
+    const client = await fetchClientMetadata(
+      ID,
+      deps(
+        fakeFetch(
+          doc({ redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'] }),
+        ),
+      ),
+    );
+    expect(client?.redirectUris).toEqual([
+      'http://localhost/callback',
+      'http://127.0.0.1/callback',
+    ]);
+    const registered = client?.redirectUris ?? [];
+    expect(registered.some((uri) => redirectMatches(uri, 'http://localhost:51234/callback'))).toBe(
+      true,
+    );
+    expect(registered.some((uri) => redirectMatches(uri, 'http://127.0.0.1:51234/callback'))).toBe(
+      true,
+    );
+    expect(registered.some((uri) => redirectMatches(uri, 'http://[::1]:51234/callback'))).toBe(
+      false,
+    );
   });
 
   it('a query string is allowed in the address', async () => {

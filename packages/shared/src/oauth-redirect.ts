@@ -35,19 +35,20 @@ export function isAllowedRedirectUri(uri: string): boolean {
   return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
 }
 
-const LOOPBACK_IP_URI = /^http:\/\/(127\.0\.0\.1|\[::1\])(?::\d{1,5})?(\/[^?#]*)?(\?[^#]*)?$/;
+const LOOPBACK_URI =
+  /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost)(?::\d{1,5})?(\/[^?#]*)?(\?[^#]*)?$/;
 
 /**
- * Exact string equality, except that two `http:` addresses on the same loopback IP literal (`127.0.0.1` or `[::1]`)
- * match whatever their ports are: native clients pick a free port at run time. Scheme, host, path and query stay
- * compared as written, and `localhost` and `https:` addresses never get the port exception. An address that is not
- * itself allowed never matches.
+ * Exact string equality, except that two `http:` addresses on the same loopback host (`127.0.0.1`, `[::1]` or
+ * `localhost`) match whatever their ports are: native clients pick a free port at run time and often register the
+ * address without one. Scheme, host, path and query stay compared as written (`localhost` never matches `127.0.0.1`),
+ * and `https:` addresses never get the port exception. An address that is not itself allowed never matches.
  */
 export function redirectMatches(registered: string, presented: string): boolean {
   if (!isAllowedRedirectUri(registered) || !isAllowedRedirectUri(presented)) return false;
   if (registered === presented) return true;
-  const a = LOOPBACK_IP_URI.exec(registered);
-  const b = LOOPBACK_IP_URI.exec(presented);
+  const a = LOOPBACK_URI.exec(registered);
+  const b = LOOPBACK_URI.exec(presented);
   if (!a || !b) return false;
   return a[1] === b[1] && (a[2] ?? '') === (b[2] ?? '') && (a[3] ?? '') === (b[3] ?? '');
 }
