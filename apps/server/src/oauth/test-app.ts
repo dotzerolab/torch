@@ -3,7 +3,9 @@
 // is generated at run time: keys, secrets, verifiers.
 import { createHash, randomBytes } from 'node:crypto';
 import type { Brand } from '@torch/shared/brand';
+import { member } from '@torch/shared/db/schema';
 import type { McpScope } from '@torch/shared/mcp-scopes';
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Db } from '../db.ts';
 import { testBrand } from '../test/auth-app.ts';
@@ -135,4 +137,42 @@ export function cookieFrom(response: Response, name: string): string | undefined
 /** The `Set-Cookie` header of a response for one cookie name, whole. */
 export function setCookieHeader(response: Response, name: string): string | undefined {
   return response.headers.getSetCookie().find((header) => header.startsWith(`${name}=`));
+}
+
+/**
+ * Runs `during` while another transaction holds the person's row (`for no key update`, the lock every writer of their
+ * credentials takes), lets `work` change things inside that transaction, and commits it only once `during` has had time
+ * to reach the lock and wait there. It is the shape of a deactivation, a demotion or a sign-out that lands between the
+ * check a request made and the transaction that acts on it.
+ */
+export async function whileHolding<T>(
+  db: Db,
+  person: { workspaceId: string; memberId: string },
+  work: (tx: Parameters<Parameters<Db['orm']['transaction']>[0]>[0]) => Promise<void>,
+  during: () => Promise<T>,
+): Promise<T> {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let ready = () => {};
+  const held = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const holder = db.orm.transaction(async (tx) => {
+    await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.workspaceId, person.workspaceId), eq(member.id, person.memberId)))
+      .for('no key update');
+    await work(tx);
+    ready();
+    await gate;
+  });
+  await held;
+  const pending = during();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  release();
+  await holder;
+  return pending;
 }

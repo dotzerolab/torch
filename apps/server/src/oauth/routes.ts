@@ -12,8 +12,10 @@ import { createAuthorizeRoutes } from './authorize.ts';
 import { fetchClientMetadata } from './cimd.ts';
 import { resolveClient } from './clients.ts';
 import type { McpConfig } from './config.ts';
+import { oauthCors } from './cors.ts';
 import { authorizationServerMetadata, protectedResourceMetadata } from './metadata.ts';
 import { createRegisterRoute } from './register.ts';
+import { createTokenRoute } from './token.ts';
 import { oauthUrls } from './urls.ts';
 
 export type OAuthRoutesDeps = {
@@ -54,6 +56,11 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
     c.json(server, 200, PUBLIC_DOCUMENT_HEADERS),
   );
 
+  // The endpoints a web page of an allowed origin may call (and only those).
+  for (const path of ['/oauth/register', '/oauth/token', '/oauth/revoke']) {
+    app.use(path, oauthCors(deps.config.allowedOrigins));
+  }
+
   app.route(
     '/oauth',
     createRegisterRoute({ config: deps.config, trustProxy: deps.trustProxy, now: deps.now }),
@@ -61,6 +68,20 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
 
   const now = deps.now ?? (() => new Date());
   const key = deps.config.signingKey;
+  const resolve = (clientId: string) =>
+    resolveClient(clientId, { key, cimd: deps.cimd ?? fetchClientMetadata, now });
+  app.route(
+    '/oauth',
+    createTokenRoute({
+      orm: deps.orm,
+      key,
+      urls,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: resolve,
+      offered: deps.offered,
+    }),
+  );
   app.route(
     '/oauth',
     createAuthorizeRoutes({
@@ -71,8 +92,7 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
       brand: deps.brand,
       trustProxy: deps.trustProxy,
       now,
-      resolveClient: (clientId) =>
-        resolveClient(clientId, { key, cimd: deps.cimd ?? fetchClientMetadata, now }),
+      resolveClient: resolve,
       offered: deps.offered,
     }),
   );

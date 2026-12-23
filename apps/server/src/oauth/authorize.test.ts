@@ -12,6 +12,7 @@ import {
   pkcePair,
   setCookieHeader,
   type TestOptions,
+  whileHolding,
 } from './test-app.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -766,42 +767,13 @@ describe.skipIf(!databaseUrl)('the authorization endpoint', () => {
       expect(other.id).not.toBe(s.f.members.member.id);
     });
 
-    /**
-     * Runs `post` while another transaction holds the person's row, lets `work` change things inside it, and commits it
-     * only once the post is waiting: the shape of a deactivation or a sign-out that lands between the page check and
-     * the transaction that makes the code.
-     */
-    async function raceWith(
+    /** `post` runs while another transaction holds the person's row and changes things inside it (see `whileHolding`). */
+    const raceWith = (
       s: Awaited<ReturnType<typeof setup>>,
       memberId: string,
-      work: (tx: Parameters<Parameters<typeof s.db.orm.transaction>[0]>[0]) => Promise<void>,
+      work: Parameters<typeof whileHolding>[2],
       post: () => Promise<Response>,
-    ) {
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let ready = () => {};
-      const held = new Promise<void>((resolve) => {
-        ready = resolve;
-      });
-      const holder = s.db.orm.transaction(async (tx) => {
-        await tx
-          .select({ id: member.id })
-          .from(member)
-          .where(and(eq(member.workspaceId, s.f.workspaceId), eq(member.id, memberId)))
-          .for('no key update');
-        await work(tx);
-        ready();
-        await gate;
-      });
-      await held;
-      const pending = post();
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      release();
-      await holder;
-      return pending;
-    }
+    ) => whileHolding(s.db, { workspaceId: s.f.workspaceId, memberId }, work, post);
 
     it("a deactivation that commits while the post waits for the person's row ends refused, with no code", async () => {
       const s = await setup();
