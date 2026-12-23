@@ -22,7 +22,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-
+import type { McpScope } from '../mcp-scopes.ts';
 import {
   ACTIVITY_CLIENTS,
   EMAIL_STATUSES,
@@ -85,6 +85,11 @@ export const AUDIT_ACTIONS = [
   'service_account.deactivated',
   'service_token.created',
   'service_token.revoked',
+  'personal_token.created',
+  'personal_token.revoked',
+  'mcp_grant.created',
+  'mcp_grant.revoked',
+  'mcp_grant.refresh_reuse_detected',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -96,6 +101,8 @@ export const AUDIT_TARGET_TYPES = [
   'cycle',
   'service_account',
   'service_token',
+  'member_token',
+  'mcp_grant',
 ] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
@@ -598,6 +605,197 @@ export const serviceToken = pgTable(
   ],
 );
 
+/** The scopes a token, grant or code may hold: one to four of the known words (`mcp-scopes.ts`). */
+const SCOPES_SQL = sql.raw(
+  "cardinality(scopes) between 1 and 4 and scopes <@ array['read','write','handoffs','admin']::text[]",
+);
+
+/**
+ * A connection: one person let one client act as them in one workspace through the sign-in flow. Holds the
+ * scopes that were granted (the role caps them again at every call), the client as the person saw it on the consent
+ * page, and the rotating refresh credential (only hashes; the previous hash stays so a replay is recognised and ends
+ * the connection). `expires_at` is the hard end of the connection, whatever the refresh credential says.
+ */
+export const mcpGrant = pgTable(
+  'mcp_grant',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    /** An `https` URL (a client metadata document) or a sealed `dcr_` registration. */
+    clientId: text('client_id').notNull(),
+    clientKind: text('client_kind').notNull(),
+    /** Shown on the consent page and in "via <client>"; sanitized by the writer. */
+    clientName: text('client_name').notNull(),
+    redirectHost: text('redirect_host').notNull(),
+    scopes: text('scopes').array().$type<McpScope[]>().notNull(),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    refreshHash: text('refresh_hash'),
+    previousRefreshHash: text('previous_refresh_hash'),
+    refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }),
+  },
+  (t) => [
+    // Target of the composite foreign keys of member_token and oauth_code.
+    unique('mcp_grant_workspace_id_unique').on(t.workspaceId, t.id),
+    unique('mcp_grant_refresh_hash_unique').on(t.refreshHash),
+    index('mcp_grant_member_idx').on(t.workspaceId, t.memberId),
+    // The token endpoint finds a replayed refresh credential through the previous hash, under a row lock.
+    index('mcp_grant_previous_refresh_idx').on(t.previousRefreshHash),
+    check('mcp_grant_client_kind', sql`${t.clientKind} in ('cimd', 'dcr')`),
+    check('mcp_grant_client_id_length', sql`char_length(${t.clientId}) <= 2048`),
+    check('mcp_grant_client_name_length', sql`char_length(${t.clientName}) between 1 and 64`),
+    check('mcp_grant_redirect_host_length', sql`char_length(${t.redirectHost}) between 1 and 255`),
+    check('mcp_grant_scopes', SCOPES_SQL),
+    foreignKey({
+      name: 'mcp_grant_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A bearer token of a person, for the MCP endpoint only: a personal token the person made in their settings
+ * (`kind = 'personal'`, has a name, no grant) or the short access token of a connection (`kind = 'oauth'`, has a grant).
+ * Only the SHA-256 of the secret is stored; `prefix` (its first 10 characters) lets a person tell tokens apart.
+ * `scopes` is what was granted: each call applies the person's current role on top (`effectiveScopes`).
+ */
+export const memberToken = pgTable(
+  'member_token',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    kind: text('kind').$type<'personal' | 'oauth'>().notNull(),
+    grantId: uuid('grant_id'),
+    name: text('name'),
+    prefix: text('prefix').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    scopes: text('scopes').array().$type<McpScope[]>().notNull(),
+    rateLimitPerMinute: integer('rate_limit_per_minute').notNull().default(120),
+    /** The person who made it (the owner of a personal token); null for an access token. */
+    createdBy: uuid('created_by'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('member_token_token_hash_unique').on(t.tokenHash),
+    index('member_token_member_idx').on(t.workspaceId, t.memberId),
+    // Deleting or revoking a grant finds its tokens through this; so does the cascade.
+    index('member_token_grant_idx').on(t.workspaceId, t.grantId),
+    check('member_token_kind', sql`${t.kind} in ('personal', 'oauth')`),
+    check('member_token_grant_by_kind', sql`(${t.kind} = 'personal') = (${t.grantId} is null)`),
+    check('member_token_personal_name', sql`${t.kind} <> 'personal' or ${t.name} is not null`),
+    check(
+      'member_token_name_length',
+      sql`${t.name} is null or char_length(${t.name}) between 1 and 80`,
+    ),
+    check('member_token_scopes', SCOPES_SQL),
+    check('member_token_rate_limit_range', sql`${t.rateLimitPerMinute} between 1 and 6000`),
+    check('member_token_expires_after_created', sql`${t.expiresAt} > ${t.createdAt}`),
+    foreignKey({
+      name: 'member_token_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'member_token_grant_fk',
+      columns: [t.workspaceId, t.grantId],
+      foreignColumns: [mcpGrant.workspaceId, mcpGrant.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'member_token_created_by_fk',
+      columns: [t.workspaceId, t.createdBy],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/**
+ * An authorization code of the sign-in flow: single use, short lived, only its hash is stored. Read and written by
+ * the token endpoint alone. `grant_id` is null until the connection exists; a code is useless once its grant is gone.
+ */
+export const oauthCode = pgTable(
+  'oauth_code',
+  {
+    codeHash: text('code_hash').primaryKey(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    clientId: text('client_id').notNull(),
+    clientKind: text('client_kind').notNull(),
+    clientName: text('client_name').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    scopes: text('scopes').array().$type<McpScope[]>().notNull(),
+    resource: text('resource').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    grantId: uuid('grant_id'),
+  },
+  (t) => [
+    index('oauth_code_member_idx').on(t.workspaceId, t.memberId),
+    index('oauth_code_grant_idx').on(t.workspaceId, t.grantId),
+    check('oauth_code_challenge_length', sql`char_length(${t.codeChallenge}) = 43`),
+    check('oauth_code_client_kind', sql`${t.clientKind} in ('cimd', 'dcr')`),
+    check('oauth_code_scopes', SCOPES_SQL),
+    foreignKey({
+      name: 'oauth_code_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'oauth_code_grant_fk',
+      columns: [t.workspaceId, t.grantId],
+      foreignColumns: [mcpGrant.workspaceId, mcpGrant.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * One row per call a connected client made to the MCP endpoint (who, which token and connection, which client name,
+ * which tool, how it went, how long): never the arguments or the result. No foreign key to the token or the grant, so
+ * a row outlives them; the cleanup job removes rows after 90 days.
+ */
+export const mcpCall = pgTable(
+  'mcp_call',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    tokenId: uuid('token_id').notNull(),
+    grantId: uuid('grant_id'),
+    clientName: text('client_name').notNull(),
+    tool: text('tool').notNull(),
+    outcome: text('outcome')
+      .$type<'ok' | 'tool_error' | 'refused' | 'rate_limited' | 'error'>()
+      .notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('mcp_call_workspace_created_idx').on(t.workspaceId, t.createdAt),
+    index('mcp_call_member_created_idx').on(t.workspaceId, t.memberId, t.createdAt),
+    check(
+      'mcp_call_outcome',
+      sql`${t.outcome} in ('ok', 'tool_error', 'refused', 'rate_limited', 'error')`,
+    ),
+    check('mcp_call_tool_length', sql`char_length(${t.tool}) between 1 and 128`),
+    check('mcp_call_client_name_length', sql`char_length(${t.clientName}) between 1 and 64`),
+    check('mcp_call_duration', sql`${t.durationMs} >= 0`),
+    foreignKey({
+      name: 'mcp_call_member_fk',
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [member.workspaceId, member.id],
+    }).onDelete('cascade'),
+  ],
+);
+
 /**
  * A pending, accepted or revoked invitation. Only the SHA-256 of the link token is stored. One pending invite per
  * email per workspace (the partial unique index); a revoked or accepted one frees the email again.
@@ -709,6 +907,8 @@ export const issueActivity = pgTable(
     issueId: uuid('issue_id').notNull(),
     actorId: uuid('actor_id'),
     client: activityClient('client').notNull(),
+    /** The name of the connected client behind `client = 'mcp'`, as the person granted it ("via Example client"). */
+    clientName: text('client_name'),
     type: text('type').notNull(),
     field: text('field'),
     fromValue: jsonb('from_value'),
@@ -717,6 +917,10 @@ export const issueActivity = pgTable(
   },
   (t) => [
     index('issue_activity_issue_created_idx').on(t.issueId, t.createdAt),
+    check(
+      'issue_activity_client_name_length',
+      sql`${t.clientName} is null or char_length(${t.clientName}) between 1 and 64`,
+    ),
     foreignKey({
       name: 'issue_activity_issue_fk',
       columns: [t.workspaceId, t.teamId, t.issueId],
@@ -755,6 +959,7 @@ export const event = pgTable(
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
     actorId: uuid('actor_id'),
     client: activityClient('client').notNull(),
+    clientName: text('client_name'),
     subjectType: text('subject_type').notNull(),
     subjectId: uuid('subject_id').notNull(),
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
@@ -766,6 +971,10 @@ export const event = pgTable(
     uniqueIndex('event_workspace_seq_unique').on(t.workspaceId, t.seq),
     // Holds only the rows of transactions that have not committed yet: the trigger finds its own rows through it.
     index('event_unnumbered_idx').on(t.workspaceId).where(sql`${t.seq} is null`),
+    check(
+      'event_client_name_length',
+      sql`${t.clientName} is null or char_length(${t.clientName}) between 1 and 64`,
+    ),
     foreignKey({
       name: 'event_team_fk',
       columns: [t.workspaceId, t.teamId],

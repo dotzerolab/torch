@@ -29,10 +29,14 @@ import {
   issueTemplate,
   label,
   loginToken,
+  mcpCall,
+  mcpGrant,
   member,
+  memberToken,
   notification,
   notificationCursor,
   notificationPreference,
+  oauthCode,
   project,
   projectMember,
   projectMilestone,
@@ -51,6 +55,7 @@ import type pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Db } from '../db.ts';
 import {
+  addMember,
   createWorkspaceFixture,
   pgErrorCode,
   type WorkspaceFixture,
@@ -111,6 +116,10 @@ const TABLES = [
   'issue_subscriber',
   'label',
   'login_token',
+  'mcp_call',
+  'mcp_grant',
+  'member_token',
+  'oauth_code',
   'service_token',
   'session',
   'invite',
@@ -1438,6 +1447,520 @@ describe.skipIf(!databaseUrl)('schema (Postgres)', () => {
             ),
           ),
         ).resolves.toBe('inserted');
+      });
+    });
+  });
+
+  describe('mcp access tables', () => {
+    const outcome = (insertion: PromiseLike<unknown>) =>
+      Promise.resolve(insertion)
+        .then(() => 'inserted')
+        .catch((error) => pgErrorCode(error) ?? 'unknown error');
+    const HASH = (n: number) => String(n).padStart(64, 'b');
+    const inFuture = (days = 30) => new Date(Date.now() + days * 86_400_000);
+    const grantRow = (
+      f: WorkspaceFixture,
+      over: Partial<typeof mcpGrant.$inferInsert> = {},
+    ): typeof mcpGrant.$inferInsert => ({
+      workspaceId: f.workspaceId,
+      memberId: f.members.member.id,
+      clientId: 'https://client.example.test/metadata.json',
+      clientKind: 'cimd',
+      clientName: 'Example client',
+      redirectHost: 'client.example.test',
+      scopes: ['read', 'write'],
+      expiresAt: inFuture(365),
+      ...over,
+    });
+    const tokenRow = (
+      f: WorkspaceFixture,
+      over: Partial<typeof memberToken.$inferInsert> = {},
+    ): typeof memberToken.$inferInsert => ({
+      workspaceId: f.workspaceId,
+      memberId: f.members.member.id,
+      kind: 'personal',
+      name: 'Laptop script',
+      prefix: 'trchp_AbCdE',
+      tokenHash: HASH(1),
+      scopes: ['read'],
+      expiresAt: inFuture(),
+      ...over,
+    });
+    const insertGrant = async (db: Db, f: WorkspaceFixture) => {
+      const [grant] = await db.orm.insert(mcpGrant).values(grantRow(f)).returning();
+      if (!grant) throw new Error('grant insert returned no row');
+      return grant;
+    };
+    const codeRow = (
+      f: WorkspaceFixture,
+      over: Partial<typeof oauthCode.$inferInsert> = {},
+    ): typeof oauthCode.$inferInsert => ({
+      codeHash: HASH(9),
+      workspaceId: f.workspaceId,
+      memberId: f.members.member.id,
+      clientId: 'https://client.example.test/metadata.json',
+      clientKind: 'cimd',
+      clientName: 'Example client',
+      redirectUri: 'https://client.example.test/callback',
+      codeChallenge: 'c'.repeat(43),
+      scopes: ['read'],
+      resource: 'https://torch.example.test/mcp',
+      expiresAt: inFuture(0.0007),
+      ...over,
+    });
+
+    it('a personal token needs a name and no grant', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const grant = await insertGrant(db, a);
+
+        await expect(outcome(db.orm.insert(memberToken).values(tokenRow(a)))).resolves.toBe(
+          'inserted',
+        );
+        await expect(
+          outcome(
+            db.orm.insert(memberToken).values(tokenRow(a, { tokenHash: HASH(2), name: null })),
+          ),
+        ).resolves.toBe('23514');
+        await expect(
+          outcome(db.orm.insert(memberToken).values(tokenRow(a, { tokenHash: HASH(3), name: '' }))),
+        ).resolves.toBe('23514');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(4), name: 'x'.repeat(81) })),
+          ),
+        ).resolves.toBe('23514');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(5), name: 'x'.repeat(80) })),
+          ),
+        ).resolves.toBe('inserted');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(6), grantId: grant.id })),
+          ),
+        ).resolves.toBe('23514');
+      });
+    });
+
+    it('an oauth token needs a grant', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const grant = await insertGrant(db, a);
+        const oauth = (over: Partial<typeof memberToken.$inferInsert>) =>
+          tokenRow(a, { kind: 'oauth', name: null, prefix: 'trcha_AbCdE', ...over });
+
+        await expect(
+          outcome(db.orm.insert(memberToken).values(oauth({ tokenHash: HASH(1) }))),
+        ).resolves.toBe('23514');
+        await expect(
+          outcome(
+            db.orm.insert(memberToken).values(oauth({ tokenHash: HASH(2), grantId: grant.id })),
+          ),
+        ).resolves.toBe('inserted');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(oauth({ tokenHash: HASH(3), grantId: grant.id, kind: 'other' as 'oauth' })),
+          ),
+        ).resolves.toBe('23514');
+      });
+    });
+
+    it('a grant of another workspace is refused for a token', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        const grantOfB = await insertGrant(db, b);
+
+        await expect(
+          outcome(
+            db.orm.insert(memberToken).values(
+              tokenRow(a, {
+                kind: 'oauth',
+                name: null,
+                tokenHash: HASH(1),
+                grantId: grantOfB.id,
+              }),
+            ),
+          ),
+        ).resolves.toBe('23503');
+      });
+    });
+
+    it('scopes outside the four are refused', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const token = (n: number, scopes: string[]) =>
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(n), scopes: scopes as ('read' | 'write')[] })),
+          );
+        const grant = (scopes: string[]) =>
+          outcome(db.orm.insert(mcpGrant).values(grantRow(a, { scopes: scopes as 'read'[] })));
+        const code = (n: number, scopes: string[]) =>
+          outcome(
+            db.orm
+              .insert(oauthCode)
+              .values(codeRow(a, { codeHash: HASH(n), scopes: scopes as 'read'[] })),
+          );
+
+        await expect(token(1, ['read', 'delete'])).resolves.toBe('23514');
+        await expect(token(2, [])).resolves.toBe('23514');
+        await expect(token(3, ['read', 'write', 'handoffs', 'admin', 'read'])).resolves.toBe(
+          '23514',
+        );
+        await expect(token(4, ['read', 'write', 'handoffs', 'admin'])).resolves.toBe('inserted');
+        await expect(grant(['read', 'delete'])).resolves.toBe('23514');
+        await expect(grant([])).resolves.toBe('23514');
+        await expect(grant(['handoffs'])).resolves.toBe('inserted');
+        await expect(code(5, ['Read'])).resolves.toBe('23514');
+        await expect(code(6, [])).resolves.toBe('23514');
+      });
+    });
+
+    it('token hashes are unique', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        await db.orm.insert(memberToken).values(tokenRow(a));
+
+        await expect(outcome(db.orm.insert(memberToken).values(tokenRow(a)))).resolves.toBe(
+          '23505',
+        );
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(b, { memberId: b.members.member.id, name: 'Other' })),
+          ),
+        ).resolves.toBe('23505');
+      });
+    });
+
+    it('a token has defaults, a 1 to 6000 rate limit and an expiry after its creation', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const [stored] = await db.orm.insert(memberToken).values(tokenRow(a)).returning();
+        expect(stored?.rateLimitPerMinute).toBe(120);
+        expect(stored?.lastUsedAt).toBeNull();
+        expect(stored?.revokedAt).toBeNull();
+        expect(stored?.createdBy).toBeNull();
+        expect(stored?.grantId).toBeNull();
+
+        const limit = (n: number, rateLimitPerMinute: number) =>
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(n), rateLimitPerMinute })),
+          );
+        await expect(limit(2, 0)).resolves.toBe('23514');
+        await expect(limit(3, 6001)).resolves.toBe('23514');
+        await expect(limit(4, 6000)).resolves.toBe('inserted');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { tokenHash: HASH(5), expiresAt: new Date(Date.now() - 1000) })),
+          ),
+        ).resolves.toBe('23514');
+      });
+    });
+
+    it('a token cannot name a member or a creator of another workspace', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+
+        await expect(
+          outcome(
+            db.orm.insert(memberToken).values(tokenRow(a, { memberId: b.members.member.id })),
+          ),
+        ).resolves.toBe('23503');
+        await expect(
+          outcome(
+            db.orm.insert(memberToken).values(tokenRow(a, { createdBy: b.members.owner.id })),
+          ),
+        ).resolves.toBe('23503');
+        await expect(
+          outcome(
+            db.orm
+              .insert(memberToken)
+              .values(tokenRow(a, { createdBy: a.members.owner.id, memberId: a.members.guest.id })),
+          ),
+        ).resolves.toBe('inserted');
+      });
+    });
+
+    it('client_name over 64 characters is refused on mcp_grant, issue_activity and event', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const issueId = a.issues.eng[0]?.id as string;
+        const activity = (clientName: string | null) =>
+          outcome(
+            db.orm.insert(issueActivity).values({
+              workspaceId: a.workspaceId,
+              teamId: a.teams.eng.id,
+              issueId,
+              actorId: a.members.owner.id,
+              client: 'mcp',
+              clientName,
+              type: 'issue.field_changed',
+              field: 'title',
+              fromValue: 'Old',
+              toValue: 'New',
+            }),
+          );
+        const ev = (clientName: string | null) =>
+          outcome(
+            db.orm.insert(event).values({
+              workspaceId: a.workspaceId,
+              teamId: a.teams.eng.id,
+              type: 'issue.created',
+              version: 1,
+              actorId: a.members.owner.id,
+              client: 'mcp',
+              clientName,
+              subjectType: 'issue',
+              subjectId: issueId,
+            }),
+          );
+        const grant = (clientName: string, n: number) =>
+          outcome(
+            db.orm
+              .insert(mcpGrant)
+              .values(grantRow(a, { clientName, clientId: `https://c${n}.example.test/m.json` })),
+          );
+
+        await expect(grant('x'.repeat(64), 1)).resolves.toBe('inserted');
+        await expect(grant('x'.repeat(65), 2)).resolves.toBe('23514');
+        await expect(grant('', 3)).resolves.toBe('23514');
+        await expect(activity('x'.repeat(64))).resolves.toBe('inserted');
+        await expect(activity('x'.repeat(65))).resolves.toBe('23514');
+        await expect(activity('')).resolves.toBe('23514');
+        await expect(activity(null)).resolves.toBe('inserted');
+        await expect(ev('x'.repeat(64))).resolves.toBe('inserted');
+        await expect(ev('x'.repeat(65))).resolves.toBe('23514');
+        await expect(ev('')).resolves.toBe('23514');
+        await expect(ev(null)).resolves.toBe('inserted');
+      });
+    });
+
+    it('a grant has a known kind, bounded text fields and a refresh hash that is unique', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const grant = (over: Partial<typeof mcpGrant.$inferInsert>) =>
+          outcome(db.orm.insert(mcpGrant).values(grantRow(a, over)));
+
+        await expect(grant({ clientKind: 'manual' as 'cimd' })).resolves.toBe('23514');
+        await expect(grant({ clientId: `https://e.test/${'x'.repeat(2048)}` })).resolves.toBe(
+          '23514',
+        );
+        await expect(grant({ redirectHost: '' })).resolves.toBe('23514');
+        await expect(grant({ redirectHost: 'h'.repeat(256) })).resolves.toBe('23514');
+        await expect(grant({ clientKind: 'dcr', refreshHash: HASH(1) })).resolves.toBe('inserted');
+        await expect(grant({ clientKind: 'dcr', refreshHash: HASH(1) })).resolves.toBe('23505');
+        // Two grants may both have no refresh credential, and a rotated-out hash may repeat.
+        await expect(grant({ previousRefreshHash: HASH(7) })).resolves.toBe('inserted');
+        await expect(grant({ previousRefreshHash: HASH(7) })).resolves.toBe('inserted');
+        const [stored] = await db.orm.select().from(mcpGrant).limit(1);
+        expect(stored?.revokedAt).toBeNull();
+        expect(stored?.lastUsedAt).toBeNull();
+      });
+    });
+
+    it('a grant and its tokens go when the member is deleted', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const person = await addMember(db.orm, a.workspaceId, 'member');
+        const [grant] = await db.orm
+          .insert(mcpGrant)
+          .values(grantRow(a, { memberId: person.id }))
+          .returning();
+        await db.orm
+          .insert(memberToken)
+          .values(tokenRow(a, { memberId: person.id, tokenHash: HASH(1) }));
+        await db.orm.insert(memberToken).values(
+          tokenRow(a, {
+            memberId: person.id,
+            tokenHash: HASH(2),
+            kind: 'oauth',
+            name: null,
+            grantId: grant?.id,
+          }),
+        );
+        await db.orm
+          .insert(oauthCode)
+          .values(codeRow(a, { memberId: person.id, grantId: grant?.id }));
+
+        await db.orm.delete(member).where(eq(member.id, person.id));
+
+        const left = await db.pool.query(
+          `select (select count(*) from member_token where member_id = $1)::int as tokens,
+                  (select count(*) from mcp_grant where member_id = $1)::int as grants,
+                  (select count(*) from oauth_code where member_id = $1)::int as codes`,
+          [person.id],
+        );
+        expect(left.rows[0]).toEqual({ tokens: 0, grants: 0, codes: 0 });
+      });
+    });
+
+    it('deleting a grant deletes its tokens and its codes, not the personal tokens of the member', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const grant = await insertGrant(db, a);
+        await db.orm.insert(memberToken).values(tokenRow(a, { tokenHash: HASH(1) }));
+        await db.orm.insert(memberToken).values(
+          tokenRow(a, {
+            tokenHash: HASH(2),
+            kind: 'oauth',
+            name: null,
+            grantId: grant.id,
+          }),
+        );
+        await db.orm.insert(oauthCode).values(codeRow(a, { grantId: grant.id }));
+        // A code of a first authorization has no grant yet and is not checked.
+        await db.orm.insert(oauthCode).values(codeRow(a, { codeHash: HASH(10) }));
+
+        await db.orm.delete(mcpGrant).where(eq(mcpGrant.id, grant.id));
+
+        const left = await db.pool.query<{ kind: string }>('select kind from member_token');
+        expect(left.rows).toEqual([{ kind: 'personal' }]);
+        const codes = await db.pool.query<{ code_hash: string }>(
+          'select code_hash from oauth_code',
+        );
+        expect(codes.rows).toEqual([{ code_hash: HASH(10) }]);
+      });
+    });
+
+    it('a code with a 42-character challenge is refused', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const code = (n: number, codeChallenge: string) =>
+          outcome(
+            db.orm.insert(oauthCode).values(codeRow(a, { codeHash: HASH(n), codeChallenge })),
+          );
+
+        await expect(code(1, 'c'.repeat(42))).resolves.toBe('23514');
+        await expect(code(2, 'c'.repeat(44))).resolves.toBe('23514');
+        await expect(code(3, 'c'.repeat(43))).resolves.toBe('inserted');
+        await expect(code(3, 'c'.repeat(43))).resolves.toBe('23505');
+        await expect(
+          outcome(
+            db.orm.insert(oauthCode).values(
+              codeRow(a, {
+                codeHash: HASH(4),
+                memberId: a.members.owner.id,
+                workspaceId: a.workspaceId,
+              }),
+            ),
+          ),
+        ).resolves.toBe('inserted');
+      });
+    });
+
+    it('a code cannot name a member or a grant of another workspace', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const b = await createWorkspaceFixture(db.orm);
+        const grantOfB = await insertGrant(db, b);
+
+        await expect(
+          outcome(db.orm.insert(oauthCode).values(codeRow(a, { memberId: b.members.member.id }))),
+        ).resolves.toBe('23503');
+        await expect(
+          outcome(db.orm.insert(oauthCode).values(codeRow(a, { grantId: grantOfB.id }))),
+        ).resolves.toBe('23503');
+      });
+    });
+
+    it('an mcp_call outcome outside the list is refused', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const call = (over: Partial<typeof mcpCall.$inferInsert>) =>
+          outcome(
+            db.orm.insert(mcpCall).values({
+              workspaceId: a.workspaceId,
+              memberId: a.members.member.id,
+              tokenId: randomUUID(),
+              clientName: 'Example client',
+              tool: 'issue_get',
+              outcome: 'ok',
+              durationMs: 12,
+              ...over,
+            }),
+          );
+
+        for (const value of ['ok', 'tool_error', 'refused', 'rate_limited', 'error']) {
+          await expect(call({ outcome: value as 'ok' })).resolves.toBe('inserted');
+        }
+        await expect(call({ outcome: 'success' as 'ok' })).resolves.toBe('23514');
+        await expect(call({ tool: '' })).resolves.toBe('23514');
+        await expect(call({ tool: 't'.repeat(129) })).resolves.toBe('23514');
+        await expect(call({ tool: 't'.repeat(128) })).resolves.toBe('inserted');
+        await expect(call({ durationMs: -1 })).resolves.toBe('23514');
+        await expect(call({ memberId: randomUUID() })).resolves.toBe('23503');
+      });
+    });
+
+    it('call rows outlive the token and the grant they name, and go with the member', async () => {
+      await withTempDatabase(async (db) => {
+        const a = await createWorkspaceFixture(db.orm);
+        const person = await addMember(db.orm, a.workspaceId, 'member');
+        const [token] = await db.orm
+          .insert(memberToken)
+          .values(tokenRow(a, { memberId: person.id }))
+          .returning();
+        await db.orm.insert(mcpCall).values({
+          workspaceId: a.workspaceId,
+          memberId: person.id,
+          tokenId: token?.id as string,
+          clientName: 'Example client',
+          tool: 'issue_get',
+          outcome: 'ok',
+          durationMs: 3,
+        });
+
+        await db.orm.delete(memberToken).where(eq(memberToken.id, token?.id as string));
+        const kept = await db.pool.query('select 1 from mcp_call where member_id = $1', [
+          person.id,
+        ]);
+        expect(kept.rowCount).toBe(1);
+
+        await db.orm.delete(member).where(eq(member.id, person.id));
+        const gone = await db.pool.query('select 1 from mcp_call where member_id = $1', [
+          person.id,
+        ]);
+        expect(gone.rowCount).toBe(0);
+      });
+    });
+
+    it('the tables are read by workspace and member through indexes', async () => {
+      await withTempDatabase(async (db) => {
+        const rows = await db.pool.query<{ indexname: string }>(
+          `select indexname from pg_indexes
+            where tablename in ('member_token', 'mcp_grant', 'mcp_call', 'oauth_code')`,
+        );
+        const names = rows.rows.map((r) => r.indexname);
+        expect(names).toEqual(
+          expect.arrayContaining([
+            'member_token_member_idx',
+            'mcp_grant_member_idx',
+            'mcp_grant_previous_refresh_idx',
+            'member_token_grant_idx',
+            'oauth_code_grant_idx',
+            'mcp_call_workspace_created_idx',
+            'mcp_call_member_created_idx',
+          ]),
+        );
       });
     });
   });

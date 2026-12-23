@@ -120,6 +120,13 @@
       "when": 1797439242844,
       "tag": "0016_member_activated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798019868856,
+      "tag": "0017_mcp_access",
+      "breakpoints": true
     }
   ]
 }

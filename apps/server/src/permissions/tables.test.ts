@@ -66,6 +66,10 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   project_update: { object: 'project_update' },
   initiative: { object: 'initiative' },
   initiative_project: { object: 'initiative' },
+  member_token: { object: 'member_token' },
+  mcp_grant: { object: 'mcp_grant' },
+  mcp_call: { object: 'mcp_call' },
+  oauth_code: { system: 'authorization codes, read only by the token endpoint' },
 };
 
 const tables = (Object.values(schema) as unknown[])
