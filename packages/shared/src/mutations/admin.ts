@@ -22,6 +22,8 @@ export const ADMIN_ERROR_CODES = [
   'private_team_needs_member',
   'rate_limited',
   'invalid_timezone',
+  'scope_not_allowed',
+  'too_many_tokens',
 ] as const;
 export type AdminErrorCode = (typeof ADMIN_ERROR_CODES)[number];
 

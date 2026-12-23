@@ -148,6 +148,10 @@ const WITHOUT_OTHER_IDS = [
   'notifications: archive',
   'notifications: preferences',
   'notifications: save preferences',
+  // Connected clients: a person's own list and a new token name nothing of another workspace.
+  'mcp access: list',
+  'mcp access: list every member',
+  'mcp tokens: make a token',
   // Projects and initiatives: the list and the create of an initiative name nothing of another workspace.
   'projects: list',
   'initiatives: list',

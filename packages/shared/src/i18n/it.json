@@ -350,6 +350,8 @@
   "admin.error.private_team_needs_member": "Un team privato ha bisogno di almeno un membro.",
   "admin.error.rate_limited": "Troppe richieste. Riprova tra qualche minuto.",
   "admin.error.invalid_timezone": "Questo non è un fuso orario noto.",
+  "admin.error.scope_not_allowed": "Il tuo ruolo non consente uno di questi permessi. Scegline meno.",
+  "admin.error.too_many_tokens": "Hai già il numero massimo di token personali. Revoca prima uno di quelli esistenti.",
   "admin.error.network": "Impossibile raggiungere il server. Non è stato cambiato nulla.",
   "admin.error.unknown": "Non è stato possibile salvare la modifica.",
   "comments.title": "Commenti",

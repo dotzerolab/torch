@@ -82,10 +82,14 @@ describe.skipIf(!databaseUrl)('a service token is not a session', () => {
   const getDb = useSharedDatabase();
   let world: World;
   let secret: string;
+  const memberSecrets = { personal: '', access: '' };
   beforeAll(async () => {
     const db = getDb();
     world = await createWorld(db);
     const { a } = world;
+    const fixture = await createWorkspaceFixture(db.orm);
+    memberSecrets.personal = (await makePersonalToken(db, fixture)).secret;
+    memberSecrets.access = (await makeConnection(db, fixture)).secret;
     // The account lists every team of the workspace and is made by its owner: the most a token can ever be.
     ({ secret } = await makeServiceTokenIn(db, a.workspaceId, a.ownerId, [
       a.teams.eng,
@@ -102,6 +106,17 @@ describe.skipIf(!databaseUrl)('a service token is not a session', () => {
       const res = await world.send(c, own.ids, undefined, { authorization: `Bearer ${secret}` });
 
       expect(res).toEqual({ status: 401, error: 'unauthenticated' });
+    });
+
+    // A member's token (personal, or the access token of a connection) is no more a credential for the cookie API
+    // than a service token is: it opens /mcp and nothing else.
+    it(`a personal token and an access token on ${c.name}: 401 unauthenticated`, async () => {
+      const own = await world.attempt(world.a, 'owner', c);
+
+      for (const member of [memberSecrets.personal, memberSecrets.access]) {
+        const res = await world.send(c, own.ids, undefined, { authorization: `Bearer ${member}` });
+        expect(res).toEqual({ status: 401, error: 'unauthenticated' });
+      }
     });
   }
 

@@ -55,6 +55,7 @@ import {
   canReadNotification,
   canRemoveAttachment,
   canSearchIssues,
+  canSeeAllMcpAccess,
   canSeeCycle,
   canSeeInitiative,
   canSeeMcpCalls,
@@ -625,6 +626,8 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('revoke', true, true, true, true, 'own row'),
     row('revoke', true, true, false, false, "another member's row"),
     NOBODY('revoke', 'other workspace'),
+    // The list of every member's tokens: an owner or admin of the workspace asks for it; it has no target of its own.
+    row('list every member', true, true, false, false),
   ],
   mcp_grant: [
     row('list', true, true, true, true, 'own row'),
@@ -1053,6 +1056,7 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   member_token: {
     list: (s) => canManageMemberToken(s.actor, s.mcpRow),
     revoke: (s) => canManageMemberToken(s.actor, s.mcpRow),
+    'list every member': (s) => canSeeAllMcpAccess(s.actor),
   },
   mcp_grant: {
     list: (s) => canManageMcpGrant(s.actor, s.mcpRow),
@@ -1088,6 +1092,7 @@ const ROLE_ONLY = new Set([
   'handoff: upload a file as a service account',
   'handoff: upload a file as a deactivated person',
   'notification: see a subject without a team',
+  'member_token: list every member',
   // Initiatives are workspace-wide and the service reads them by workspace: no team or project to be in another one.
   'initiative: view',
   'initiative: create',
@@ -1495,6 +1500,14 @@ const HTTP_ROWS: HttpRow[] = [
 
   // Handoffs: private to the sender and the recipients whatever the role. A guest sends and receives like anybody; a
   // call by the wrong party, or by a stranger, is 404 for every role (the owner and the admin included).
+  // Connected clients: a person lists, makes and revokes their own tokens, whatever the role; an owner or admin
+  // also lists every member's and revokes any member's. Somebody else's token is 404 for the others, never 403. Revoking
+  // answers 204.
+  http('mcp access: list', 200, 200, 200, 200),
+  http('mcp access: list every member', 200, 200, 403, 403),
+  http('mcp tokens: make a token', 201, 201, 201, 201),
+  http('mcp tokens: revoke (own)', 204, 204, 204, 204),
+  http("mcp tokens: revoke (another member's)", 204, 204, 404, 404),
   http('notifications: list', 200, 200, 200, 200),
   http('notifications: count', 200, 200, 200, 200),
   http('notifications: mark read', 200, 200, 200, 200),
@@ -1558,7 +1571,7 @@ describe('permission matrix over HTTP: completeness', () => {
     for (const r of HTTP_ROWS) {
       expect(Object.keys(r.status).sort(), r.endpoint).toEqual([...ROLES].sort());
       for (const role of ROLES) {
-        expect([200, 201, 202, 302, 403, 404], `${r.endpoint} as ${role}`).toContain(
+        expect([200, 201, 202, 204, 302, 403, 404], `${r.endpoint} as ${role}`).toContain(
           r.status[role],
         );
       }

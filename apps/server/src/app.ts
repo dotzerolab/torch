@@ -33,6 +33,7 @@ import { checkSyncHealth } from './sync/health.ts';
 import { createSyncRoutes } from './sync/routes.ts';
 import { createTeamRoutes } from './teams/routes.ts';
 import { createTemplateRoutes } from './templates/routes.ts';
+import { createMcpAccessRoutes } from './tokens/routes.ts';
 import { createV1Routes, isV1Path, V1_PREFIX } from './v1/routes.ts';
 import { createViewRoutes } from './views/routes.ts';
 import { createWorkflowRoutes } from './workflow/routes.ts';
@@ -232,6 +233,7 @@ export function createApp(deps: AppDeps): App {
     app.route('/api', createWorkflowRoutes({ orm: deps.db.orm, auth: deps.auth }));
     app.route('/api', createMemberRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createServiceAccountRoutes({ orm: deps.db.orm, auth: deps.auth }));
+    app.route('/api', createMcpAccessRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createTeamRoutes({ orm: deps.db.orm, auth: deps.auth, accessBus }));
     app.route('/api', createPlanningRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
   }

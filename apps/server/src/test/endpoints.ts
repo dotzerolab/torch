@@ -17,6 +17,7 @@ import {
   issueTemplate,
   label,
   member,
+  memberToken,
   project,
   projectMilestone,
   projectTeam,
@@ -41,6 +42,7 @@ import { createIssue } from '../issues/create-issue.ts';
 import { createMemoryMailer } from '../mail/mailer.ts';
 import { loadActor, loadClientActor } from '../permissions/load-actor.ts';
 import { createServiceAccount, createServiceToken } from '../service-accounts/service.ts';
+import { generateSecret } from '../tokens/format.ts';
 import { openSession } from './admin-helpers.ts';
 import { testBrand } from './auth-app.ts';
 import { CYCLE_ENDPOINTS } from './endpoints-cycles.ts';
@@ -149,6 +151,9 @@ export type Ids = {
   /** A service account of the public team, with one live token, new for the attempt. */
   serviceAccountId: string;
   serviceTokenId: string;
+  /** Personal tokens, new for the attempt: a live one of the member who makes the call, and one of another member. */
+  personalTokenId: string;
+  otherPersonalTokenId: string;
   /**
    * Handoffs, new for the attempt. `handoffId` was sent by the member who makes the call to the workspace owner (to the
    * admin, for the owner), released. `incomingHandoffId` was sent to the member who makes the call by somebody else,
@@ -313,6 +318,8 @@ export const PLACEHOLDER_IDS: Ids = {
   adminInviteId: ':inviteId',
   serviceAccountId: ':accountId',
   serviceTokenId: ':tokenId',
+  personalTokenId: ':tokenId',
+  otherPersonalTokenId: ':tokenId',
   handoffId: ':handoffId',
   incomingHandoffId: ':handoffId',
   strangerHandoffId: ':handoffId',
@@ -685,6 +692,40 @@ export const ENDPOINTS: EndpointCase[] = [
     name: 'service accounts: deactivate',
     method: 'POST',
     path: (ids) => `${api(ids)}/service-accounts/${ids.serviceAccountId}/deactivate`,
+    minRole: 'admin',
+  },
+
+  // ---- connected clients: a person's own tokens and connections, whatever the role; every member's for an admin ----
+  {
+    name: 'mcp access: list',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/mcp/access`,
+    minRole: 'guest',
+  },
+  {
+    name: 'mcp access: list every member',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/mcp/access`,
+    query: 'all=1',
+    minRole: 'admin',
+  },
+  {
+    name: 'mcp tokens: make a token',
+    method: 'POST',
+    path: (ids) => `${api(ids)}/mcp/tokens`,
+    body: { name: 'Endpoint table', scopes: ['read'] },
+    minRole: 'guest',
+  },
+  {
+    name: 'mcp tokens: revoke (own)',
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/mcp/tokens/${ids.personalTokenId}`,
+    minRole: 'guest',
+  },
+  {
+    name: "mcp tokens: revoke (another member's)",
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/mcp/tokens/${ids.otherPersonalTokenId}`,
     minRole: 'admin',
   },
 
@@ -1698,6 +1739,8 @@ export async function newAttempt(
     adminInviteId: UNUSED,
     serviceAccountId: UNUSED,
     serviceTokenId: UNUSED,
+    personalTokenId: UNUSED,
+    otherPersonalTokenId: UNUSED,
     handoffId: UNUSED,
     incomingHandoffId: UNUSED,
     strangerHandoffId: UNUSED,
@@ -2017,6 +2060,30 @@ export async function newAttempt(
     });
     if (!minted.ok) throw new Error(`service token setup answered ${minted.code}`);
     ids.serviceTokenId = minted.value.token.id;
+  }
+  // Personal tokens are written straight to the table (the service caps a person at 20 live ones, and attempts are many).
+  const tokenOf = async (memberId: string) => {
+    const made = generateSecret('personal');
+    const [row] = await orm
+      .insert(memberToken)
+      .values({
+        workspaceId,
+        memberId,
+        kind: 'personal',
+        name: `Token ${uid}`,
+        prefix: made.prefix,
+        tokenHash: made.hash,
+        scopes: ['read'],
+        createdBy: memberId,
+        expiresAt: new Date(Date.now() + 90 * 86_400_000),
+      })
+      .returning({ id: memberToken.id });
+    if (!row) throw new Error('personal token insert returned no row');
+    return row.id;
+  };
+  if (needs.has('personalTokenId')) ids.personalTokenId = await tokenOf(actor.id);
+  if (needs.has('otherPersonalTokenId')) {
+    ids.otherPersonalTokenId = await tokenOf((await addMember(orm, workspaceId, 'member')).id);
   }
   // Handoffs, all through the real send; the released ones are published straight away.
   const handoffs = [

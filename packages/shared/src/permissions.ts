@@ -597,6 +597,11 @@ export function canManageMemberToken(actor: Actor, row: McpAccessRow): boolean {
   return canManageMcpAccess(actor, row);
 }
 
+/** List the tokens and connections of every member of the workspace, not only one's own: owners and admins. */
+export function canSeeAllMcpAccess(actor: Actor): boolean {
+  return isOwnerOrAdmin(actor);
+}
+
 /** List or revoke a connection (an OAuth grant): the same rule as for a token. */
 export function canManageMcpGrant(actor: Actor, row: McpAccessRow): boolean {
   return canManageMcpAccess(actor, row);

@@ -13,6 +13,7 @@
     "./db/schema": "./src/db/schema.ts",
     "./permissions": "./src/permissions.ts",
     "./mcp-scopes": "./src/mcp-scopes.ts",
+    "./mcp-access": "./src/mcp-access.ts",
     "./handoff": "./src/handoff.ts",
     "./handoff-period": "./src/handoff-period.ts",
     "./db/workflow-defaults": "./src/db/workflow-defaults.ts",
