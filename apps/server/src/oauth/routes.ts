@@ -15,6 +15,7 @@ import type { McpConfig } from './config.ts';
 import { oauthCors } from './cors.ts';
 import { authorizationServerMetadata, protectedResourceMetadata } from './metadata.ts';
 import { createRegisterRoute } from './register.ts';
+import { createRevokeRoute } from './revoke.ts';
 import { createTokenRoute } from './token.ts';
 import { oauthUrls } from './urls.ts';
 
@@ -80,6 +81,17 @@ export function createOAuthRoutes(deps: OAuthRoutesDeps): Hono {
       now,
       resolveClient: resolve,
       offered: deps.offered,
+    }),
+  );
+  app.route(
+    '/oauth',
+    createRevokeRoute({
+      orm: deps.orm,
+      key,
+      urls,
+      trustProxy: deps.trustProxy,
+      now,
+      resolveClient: resolve,
     }),
   );
   app.route(

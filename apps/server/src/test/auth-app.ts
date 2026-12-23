@@ -6,6 +6,7 @@ import { createSessionActorResolver } from '../auth/resolver.ts';
 import type { Db } from '../db.ts';
 import type { FileStorage } from '../files/storage.ts';
 import { createMemoryMailer } from '../mail/mailer.ts';
+import type { McpConfig } from '../oauth/config.ts';
 import type { AccessBus } from '../sync/access-bus.ts';
 
 export const testBrand: Brand = {
@@ -35,6 +36,8 @@ export function createAuthTestApp(
     mailerFails?: boolean;
     accessBus?: AccessBus;
     files?: FileStorage;
+    /** MCP and OAuth settings; absent: the defaults (no signing key, so `/oauth` is off). */
+    mcp?: McpConfig;
   } = {},
 ) {
   const appUrl = opts.appUrl ?? 'http://app.example.test';
@@ -58,6 +61,7 @@ export function createAuthTestApp(
     now,
     accessBus: opts.accessBus,
     files: opts.files,
+    mcp: opts.mcp,
   });
   const origin = new URL(appUrl).origin;
 

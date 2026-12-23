@@ -153,6 +153,7 @@ const WITHOUT_OTHER_IDS = [
   'mcp access: list every member',
   'mcp calls: list (own history)',
   'mcp tokens: make a token',
+  'mcp status',
   // Projects and initiatives: the list and the create of an initiative name nothing of another workspace.
   'projects: list',
   'initiatives: list',

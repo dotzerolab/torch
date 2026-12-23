@@ -16,6 +16,7 @@ import {
   issueRelation,
   issueTemplate,
   label,
+  mcpGrant,
   member,
   memberToken,
   project,
@@ -154,6 +155,9 @@ export type Ids = {
   /** Personal tokens, new for the attempt: a live one of the member who makes the call, and one of another member. */
   personalTokenId: string;
   otherPersonalTokenId: string;
+  /** Connections (OAuth grants), new for the attempt: a live one of the member who makes the call, and one of another member. */
+  ownConnectionId: string;
+  otherConnectionId: string;
   /**
    * Handoffs, new for the attempt. `handoffId` was sent by the member who makes the call to the workspace owner (to the
    * admin, for the owner), released. `incomingHandoffId` was sent to the member who makes the call by somebody else,
@@ -320,6 +324,8 @@ export const PLACEHOLDER_IDS: Ids = {
   serviceTokenId: ':tokenId',
   personalTokenId: ':tokenId',
   otherPersonalTokenId: ':tokenId',
+  ownConnectionId: ':connectionId',
+  otherConnectionId: ':connectionId',
   handoffId: ':handoffId',
   incomingHandoffId: ':handoffId',
   strangerHandoffId: ':handoffId',
@@ -733,6 +739,24 @@ export const ENDPOINTS: EndpointCase[] = [
     method: 'DELETE',
     path: (ids) => `${api(ids)}/mcp/tokens/${ids.otherPersonalTokenId}`,
     minRole: 'admin',
+  },
+  {
+    name: 'mcp connections: revoke (own)',
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/mcp/connections/${ids.ownConnectionId}`,
+    minRole: 'guest',
+  },
+  {
+    name: "mcp connections: revoke (another member's)",
+    method: 'DELETE',
+    path: (ids) => `${api(ids)}/mcp/connections/${ids.otherConnectionId}`,
+    minRole: 'admin',
+  },
+  {
+    name: 'mcp status',
+    method: 'GET',
+    path: (ids) => `${api(ids)}/mcp/status`,
+    minRole: 'guest',
   },
 
   // ---- teams: create, edit, the people of a team, the private-team directory ----
@@ -1747,6 +1771,8 @@ export async function newAttempt(
     serviceTokenId: UNUSED,
     personalTokenId: UNUSED,
     otherPersonalTokenId: UNUSED,
+    ownConnectionId: UNUSED,
+    otherConnectionId: UNUSED,
     handoffId: UNUSED,
     incomingHandoffId: UNUSED,
     strangerHandoffId: UNUSED,
@@ -2090,6 +2116,28 @@ export async function newAttempt(
   if (needs.has('personalTokenId')) ids.personalTokenId = await tokenOf(actor.id);
   if (needs.has('otherPersonalTokenId')) {
     ids.otherPersonalTokenId = await tokenOf((await addMember(orm, workspaceId, 'member')).id);
+  }
+  // Connections are written straight to the tables too: the flow that makes them is tested on its own.
+  const connectionOf = async (memberId: string) => {
+    const [row] = await orm
+      .insert(mcpGrant)
+      .values({
+        workspaceId,
+        memberId,
+        clientId: 'https://client.example.test/metadata.json',
+        clientKind: 'cimd',
+        clientName: `Client ${uid}`,
+        redirectHost: 'client.example.test',
+        scopes: ['read'],
+        expiresAt: new Date(Date.now() + 365 * 86_400_000),
+      })
+      .returning({ id: mcpGrant.id });
+    if (!row) throw new Error('connection insert returned no row');
+    return row.id;
+  };
+  if (needs.has('ownConnectionId')) ids.ownConnectionId = await connectionOf(actor.id);
+  if (needs.has('otherConnectionId')) {
+    ids.otherConnectionId = await connectionOf((await addMember(orm, workspaceId, 'member')).id);
   }
   // Handoffs, all through the real send; the released ones are published straight away.
   const handoffs = [
