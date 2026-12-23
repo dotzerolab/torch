@@ -23,7 +23,8 @@ import type { Mailer } from './mail/mailer.ts';
 import { createMemberRoutes } from './members/routes.ts';
 import { createMentionRoutes } from './mentions/routes.ts';
 import { createNotificationRoutes } from './notifications/routes.ts';
-import type { McpConfig } from './oauth/config.ts';
+import { type McpConfig, readMcpConfig } from './oauth/config.ts';
+import { createOAuthRoutes } from './oauth/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createPlanningRoutes } from './planning/routes.ts';
 import { createSearchRoutes } from './search/routes.ts';
@@ -187,6 +188,21 @@ export function createApp(deps: AppDeps): App {
         trustProxy: deps.config.trustProxy,
         now: deps.now,
         accessBus,
+      }),
+    );
+  }
+
+  // Connected clients: OAuth metadata and registration. Absent unless MCP is on and OAUTH_SIGNING_KEY is set.
+  if (deps.db?.orm && deps.config) {
+    app.route(
+      '/',
+      createOAuthRoutes({
+        orm: deps.db.orm,
+        config: deps.mcp ?? readMcpConfig({}),
+        appUrl: deps.config.appUrl,
+        brand: deps.brand,
+        trustProxy: deps.config.trustProxy,
+        now: deps.now,
       }),
     );
   }
