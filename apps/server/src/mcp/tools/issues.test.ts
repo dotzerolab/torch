@@ -253,7 +253,7 @@ describe.skipIf(!databaseUrl)('the issue tools', () => {
   });
 
   it('issue_create takes a state by name and refuses what does not resolve, naming the field', async () => {
-    const { db, f, open } = await setup();
+    const { db, open } = await setup();
     const client = await open('member');
     try {
       const done = await ask(client, 'issue_create', {
