@@ -227,6 +227,23 @@ with the key and no longer resolve, so those connections fail at the next refres
 publish a metadata document at an `https` address, and personal tokens, are not affected. Rotate at once if the key
 leaks; otherwise rotate when it suits you, and expect the reconnections.
 
+### Moving a workspace in from another tool (`SECRETS_KEY`)
+
+The import reads the other tool with a key an administrator types in. While the import runs, that key is kept in the
+database, sealed (AES-256-GCM, with a key derived from `SECRETS_KEY` and bound to that one connection), and removed when
+the import ends, when the connection is dropped and 24 hours after it was typed, whichever comes first. It is never
+shown again and never written to a log.
+
+- `SECRETS_KEY`: base64url, at least 32 bytes (`openssl rand -base64 48 | tr '+/' '-_' | tr -d '='`). Keep it in the
+  secret store, never in the repository, and do not reuse `OAUTH_SIGNING_KEY`. Without it the import is off: its routes
+  answer 404 and the screen says why. A value that is too short or not base64url stops the server at startup, and the
+  message names the variable, not the value.
+- **Losing or changing it costs nothing that lasts:** a key that was sealed with the old value no longer opens, and the
+  administrator types the other tool's key again. Nothing else is encrypted with it.
+- `IMPORT_MAX_FILE_BYTES` (default 524288000, 500 MiB) and `IMPORT_MAX_TOTAL_BYTES` (default 53687091200, 50 GiB): the
+  largest file one import copies and the most one run copies in all. Whole numbers of bytes; the file limit must not
+  exceed the total.
+
 ## 10. Notification email
 
 Handoffs, nudges, mentions, assignments and followed changes can also arrive by email. Each person chooses which kinds

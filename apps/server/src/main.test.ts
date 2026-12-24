@@ -107,6 +107,9 @@ describe('server startup', () => {
     ['OAUTH_SIGNING_KEY', tooShort],
     ['MCP_ENABLED', 'maybe'],
     ['MCP_ALLOWED_ORIGINS', 'https://app.example.test/path'],
+    ['SECRETS_KEY', tooShort],
+    ['IMPORT_MAX_FILE_BYTES', 'plenty'],
+    ['IMPORT_MAX_TOTAL_BYTES', '0'],
   ] as const)(
     'stops with a message that names %s, never the value, when it is wrong',
     (name, value) => {
@@ -124,6 +127,8 @@ describe('server startup', () => {
       expect(result.status, name).not.toBe(0);
       expect(result.stderr, name).toContain(name);
       expect(result.stderr, name).not.toContain(tooShort);
+      expect(result.stderr, name).not.toContain(`${name}=`);
+      expect(result.stderr, name).not.toContain(` ${value}`);
     },
     25_000,
   );
