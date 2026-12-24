@@ -41,19 +41,11 @@ export async function listMentionCandidates(
       const access = await visibleTeam(tx, asker, teamId);
       if (!access) return refuse('not_found', 404);
 
+      // Two plain reads, put together here. As one join the time grew with the square of the people whenever the
+      // planner's statistics were behind (a workspace that has just been filled), because it then compares every pair.
       const rows = await tx
-        .select({
-          id: member.id,
-          name: member.name,
-          handle: member.handle,
-          role: member.role,
-          teamId: teamMember.teamId,
-        })
+        .select({ id: member.id, name: member.name, handle: member.handle, role: member.role })
         .from(member)
-        .leftJoin(
-          teamMember,
-          and(eq(teamMember.workspaceId, member.workspaceId), eq(teamMember.memberId, member.id)),
-        )
         .where(
           and(
             eq(member.workspaceId, asker.workspaceId),
@@ -61,26 +53,28 @@ export async function listMentionCandidates(
             isNull(member.deactivatedAt),
           ),
         );
-
-      const people = new Map<string, { dto: MentionCandidateDto; actor: Actor }>();
-      for (const row of rows) {
-        const known = people.get(row.id);
-        if (known) {
-          if (row.teamId) known.actor.teamIds = new Set([...known.actor.teamIds, row.teamId]);
-          continue;
-        }
-        people.set(row.id, {
-          dto: { id: row.id, name: row.name, handle: row.handle },
-          actor: {
-            workspaceId: asker.workspaceId,
-            memberId: row.id,
-            role: row.role,
-            teamIds: new Set(row.teamId ? [row.teamId] : []),
-          },
-        });
+      const memberships = await tx
+        .select({ memberId: teamMember.memberId, teamId: teamMember.teamId })
+        .from(teamMember)
+        .where(eq(teamMember.workspaceId, asker.workspaceId));
+      const teamsOf = new Map<string, Set<string>>();
+      for (const { memberId, teamId: joined } of memberships) {
+        const teams = teamsOf.get(memberId);
+        if (teams) teams.add(joined);
+        else teamsOf.set(memberId, new Set([joined]));
       }
 
-      const value = [...people.values()]
+      const people = rows.map((row) => ({
+        dto: { id: row.id, name: row.name, handle: row.handle },
+        actor: {
+          workspaceId: asker.workspaceId,
+          memberId: row.id,
+          role: row.role,
+          teamIds: teamsOf.get(row.id) ?? new Set<string>(),
+        } satisfies Actor,
+      }));
+
+      const value = people
         .filter(
           ({ actor }) =>
             canSeeMember(asker, {
