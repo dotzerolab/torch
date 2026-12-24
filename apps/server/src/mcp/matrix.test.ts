@@ -1,4 +1,4 @@
-// Who may call which tool on what (Review Focus 1 of the plan). Every row of the matrix is called as every person; the
+// Who may call which tool on what (a token must never show or change more than the same person could in the app). Every row of the matrix is called as every person; the
 // ones named in `allowed` get an answer, everybody else gets `not_found` (an object they cannot see) or `forbidden` (one
 // they see and may not change), and an answer that carries no data.
 import type { Client } from '@modelcontextprotocol/client';
@@ -51,7 +51,7 @@ describe('the matrix is complete', () => {
   });
 
   it('says which groups are still to come', () => {
-    // The final check of the tool groups (J2) empties this list: it fails while any group is still named here.
+    // A group leaves this list when its tools arrive with their rows; the list is empty when the last one has.
     if (todo.length > 0) {
       console.warn(
         `[mcp/matrix.test] groups still on the skip list: ${todo.map((g) => g.name).join(', ')}`,

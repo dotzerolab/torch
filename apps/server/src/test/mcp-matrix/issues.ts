@@ -1,6 +1,6 @@
 import type { MatrixGroup } from './types.ts';
 
-// Issues, labels and saved views (P3e). Rows arrive with the tools.
+// Issues, comments, labels and saved views.
 export const ISSUES: MatrixGroup = {
   name: 'issues',
   tools: [

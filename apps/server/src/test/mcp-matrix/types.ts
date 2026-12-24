@@ -20,8 +20,8 @@ export type MatrixRow = {
 
 /**
  * A group of tools that arrive together (issues, planning, handoffs). `todo: true` is the named skip: the group has no
- * rows yet and the structural test says so out loud; the sub-phase that adds the tools removes it. The final check of
- * the tool groups fails while any group is still `todo`.
+ * rows yet and the structural test says so out loud; the change that adds the tools removes it. A group is
+ * finished when it is no longer `todo`.
  */
 export type MatrixGroup = {
   name: string;

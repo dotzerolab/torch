@@ -1,6 +1,6 @@
 import type { MatrixGroup } from './types.ts';
 
-// Projects, cycles and the notification list (P3f). The sub-phase fills the rows and removes `todo`.
+// Projects, cycles and the notification list. The change that adds these tools fills the rows and removes `todo`.
 export const PLANNING: MatrixGroup = {
   name: 'planning',
   tools: [
