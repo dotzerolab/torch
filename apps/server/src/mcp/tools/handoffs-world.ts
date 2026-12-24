@@ -1,0 +1,70 @@
+// A world for the handoff tool tests: one workspace, the real app with an in-memory storage and a movable clock, and a
+// connected client per person on demand. Tests call tools as a person and read the database straight.
+import type { Client } from '@modelcontextprotocol/client';
+import { event, notification } from '@torch/shared/db/schema';
+import type { McpScope } from '@torch/shared/mcp-scopes';
+import { and, eq } from 'drizzle-orm';
+import type { Db } from '../../db.ts';
+import { createFakeStorage } from '../../files/fake-storage.ts';
+import { createAuthTestApp } from '../../test/auth-app.ts';
+import { createWorkspaceFixture } from '../../test/fixtures.ts';
+import type { Who } from '../../test/issue-helpers.ts';
+import { callTool, connectMcp, makeMcpToken } from '../../test/mcp.ts';
+
+export const OCTET = 'application/octet-stream';
+
+export type ToolAnswer = { isError: boolean; data: unknown };
+
+/** The data of an answer as an object (a test that reads fields it has just checked exist). */
+// biome-ignore lint/suspicious/noExplicitAny: a test reads fields of an answer it has just shaped.
+export const asObject = (answer: ToolAnswer) => answer.data as Record<string, any>;
+
+export async function handoffWorld(db: Db) {
+  const f = await createWorkspaceFixture(db.orm);
+  const storage = createFakeStorage();
+  const t = createAuthTestApp(db, { files: storage });
+  const clients: Client[] = [];
+  const connected = new Map<string, Client>();
+
+  /** A client of `who` holding `scopes` (read and handoffs by default). One client per person and scope set. */
+  async function clientOf(who: Who, scopes: McpScope[] = ['read', 'handoffs']) {
+    const key = `${who}:${scopes.join(',')}`;
+    const known = connected.get(key);
+    if (known) return known;
+    const secret = await makeMcpToken(db, { member: who, scopes, workspace: f });
+    const client = await connectMcp(t.app, secret);
+    clients.push(client);
+    connected.set(key, client);
+    return client;
+  }
+
+  /** Calls a tool as a person. */
+  async function call(who: Who, tool: string, args: Record<string, unknown> = {}) {
+    return callTool(await clientOf(who), tool, args);
+  }
+
+  /** Moves the server clock `seconds` ahead of where it is. */
+  const advance = (seconds: number) => {
+    t.clock.current = new Date(t.clock.current.getTime() + seconds * 1000);
+  };
+
+  const eventsOf = (type: string) =>
+    db.orm
+      .select()
+      .from(event)
+      .where(and(eq(event.workspaceId, f.workspaceId), eq(event.type, type)));
+  const notifications = () =>
+    db.orm.select().from(notification).where(eq(notification.workspaceId, f.workspaceId));
+
+  /** Puts the bytes where the browser would after the form of an upload: the staging key the form names. */
+  const putUpload = (upload: { fields?: Record<string, string> }, bytes: Uint8Array) => {
+    storage.put(upload.fields?.key ?? '', bytes, OCTET);
+  };
+
+  async function close() {
+    for (const client of clients) await client.close();
+  }
+
+  return { db, f, storage, t, call, clientOf, advance, eventsOf, notifications, putUpload, close };
+}
+export type HandoffWorld = Awaited<ReturnType<typeof handoffWorld>>;
