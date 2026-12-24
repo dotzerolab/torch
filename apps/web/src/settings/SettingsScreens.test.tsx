@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { MembersPage } from './MembersPage.tsx';
@@ -39,6 +39,24 @@ describe('SettingsLayout', () => {
     );
     expect(screen.queryByRole('link', { name: 'Members' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Teams' })).toBeVisible();
+  });
+});
+
+describe('SettingsLayout tab strip', () => {
+  it('scrolls the active tab into view, so a long strip on a phone shows where the person is', () => {
+    window.history.replaceState({}, '', '/settings/connect-app');
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    render(
+      <LocaleProvider locale="en">
+        <SettingsLayout workspace={workspace('member')}>
+          <p>page</p>
+        </SettingsLayout>
+      </LocaleProvider>,
+    );
+    const active = screen.getByRole('link', { name: 'Connect an app' });
+    expect(spy.mock.contexts).toContain(active);
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    spy.mockRestore();
   });
 });
 

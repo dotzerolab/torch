@@ -14,6 +14,8 @@
 }
 .settings__tab {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   height: var(--control-height);
   padding: 0 var(--space-3);

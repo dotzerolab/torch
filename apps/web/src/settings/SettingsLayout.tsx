@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { cx } from '../design/cx.ts';
 import { useT } from '../design/locale.tsx';
@@ -18,6 +18,12 @@ export function SettingsLayout({
 }) {
   const t = useT();
   const pathname = usePathname();
+  // On a phone the strip scrolls sideways: keep the active tab in sight (nearest: no jump when it already is).
+  const active = useRef<HTMLAnchorElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the route changes, which moves `active`
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [pathname]);
   const tabs = settingsSections(workspace).map((id) => ({
     id,
     path: `/settings/${id}`,
@@ -29,6 +35,7 @@ export function SettingsLayout({
         {tabs.map((tab) => (
           <a
             key={tab.id}
+            ref={pathname === tab.path ? active : undefined}
             className={cx('settings__tab', pathname === tab.path && 'settings__tab--active')}
             href={tab.path}
             data-testid={`settings-tab-${tab.id}`}
