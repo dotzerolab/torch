@@ -18,13 +18,15 @@ const OFFERED = ['read', 'write', 'handoffs'] as const;
 function Harness({
   memberRole = 'member',
   onCreated,
+  locale = 'en',
 }: {
+  locale?: 'en' | 'it';
   memberRole?: 'owner' | 'admin' | 'member' | 'guest';
   onCreated: (created: unknown) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <LocaleProvider locale="en">
+    <LocaleProvider locale={locale}>
       <button type="button" onClick={() => setOpen(true)}>
         Open the dialog
       </button>
@@ -71,6 +73,23 @@ afterEach(() => {
 });
 
 describe('creating a personal token', () => {
+  it('says who reads the name of a token, in both languages', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness onCreated={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    expect(
+      await screen.findByText(/Others see this name in the history of what the token changes\./),
+    ).toBeVisible();
+    unmount();
+    render(<Harness locale="it" onCreated={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    expect(
+      await screen.findByText(
+        /Gli altri vedono questo nome nella cronologia di ciò che il token modifica\./,
+      ),
+    ).toBeVisible();
+  });
+
   it('shows the secret once and nothing holds it after the dialog closes', async () => {
     const user = userEvent.setup();
     const secret = makeSecret();

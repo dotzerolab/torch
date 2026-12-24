@@ -1369,7 +1369,7 @@
   "connectApp.revoke.done": "Token “{name}” revoked.",
   "connectApp.create.title": "Create a personal token",
   "connectApp.create.name": "Name",
-  "connectApp.create.nameHint": "So you can tell tokens apart, for example “Release script”.",
+  "connectApp.create.nameHint": "So you can tell tokens apart, for example “Release script”. Others see this name in the history of what the token changes.",
   "connectApp.create.nameInvalid": "Use 1 to 80 characters, without line breaks.",
   "connectApp.create.scopes": "Scopes",
   "connectApp.create.scopesHint": "Choose what the token may do. It can never do more than you can.",

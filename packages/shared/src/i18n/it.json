@@ -1369,7 +1369,7 @@
   "connectApp.revoke.done": "Token “{name}” revocato.",
   "connectApp.create.title": "Crea un token personale",
   "connectApp.create.name": "Nome",
-  "connectApp.create.nameHint": "Per distinguere i token, ad esempio “Script di rilascio”.",
+  "connectApp.create.nameHint": "Per distinguere i token, ad esempio “Script di rilascio”. Gli altri vedono questo nome nella cronologia di ciò che il token modifica.",
   "connectApp.create.nameInvalid": "Usa da 1 a 80 caratteri, senza andare a capo.",
   "connectApp.create.scopes": "Autorizzazioni",
   "connectApp.create.scopesHint": "Scegli cosa può fare il token. Non può mai fare più di te.",
