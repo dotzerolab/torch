@@ -22,8 +22,10 @@ import { TEAM_KINDS } from './registry.ts';
  * 5: the synced member row carries `kind` (person or service account); a v4 store would offer an integrator as a person.
  * 6: the issue row carries its cycle, project and project milestone, the team row its planning switches, and the cycles of a
  *    team are a stored kind; a v5 store holds none of them.
+ * 7: the history of an issue carries `client_name` (the connected app behind a change); a v6 store lacks the column, so
+ *    its rows would read "via mcp" until they synced again.
  */
-export const LOCAL_SCHEMA_VERSION = 6;
+export const LOCAL_SCHEMA_VERSION = 7;
 
 /** Names carry no product name: the same origin may host other apps. */
 export const storeName = (workspaceId: string, version = LOCAL_SCHEMA_VERSION) =>

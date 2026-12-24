@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../design/locale.tsx';
@@ -228,6 +228,23 @@ describe('IssueActivity', () => {
     expect(screen.getByTestId('activity-row')).toHaveTextContent(
       'Ada Tester ha cambiato lo stato da Todo a Done',
     );
+  });
+
+  it('names the connected app behind a change made through it, and the way in for the others', () => {
+    const mcp = { ...change, client: 'mcp', client_name: 'Example client' } as SyncedActivity;
+    const { unmount } = render(wrap(<IssueActivity activity={[mcp]} data={data} />));
+    expect(screen.getByTestId('activity-row')).toHaveTextContent('via Example client');
+    expect(screen.getByTestId('activity-row')).not.toHaveTextContent('via mcp');
+    unmount();
+    render(wrap(<IssueActivity activity={[mcp]} data={data} />, 'it'));
+    expect(screen.getByTestId('activity-row')).toHaveTextContent('da Example client');
+    cleanup();
+    // A row without a name (an older one, or another way in) keeps showing the way in.
+    render(wrap(<IssueActivity activity={[{ ...mcp, client_name: null }]} data={data} />));
+    expect(screen.getByTestId('activity-row')).toHaveTextContent('via mcp');
+    cleanup();
+    render(wrap(<IssueActivity activity={[{ ...change, client_name: 'Ignored' }]} data={data} />));
+    expect(screen.getByTestId('activity-row')).toHaveTextContent('via api');
   });
 
   it('an actor the workspace does not list is someone', () => {

@@ -48,7 +48,7 @@ export function IssueActivity({
                   timeStyle: 'short',
                 }).format(new Date(row.created_at))}
               </time>
-              {row.client ? ` · ${t('issue.activity.client', { client: row.client })}` : ''}
+              {row.client ? ` · ${t('issue.activity.client', { client: viaName(row) })}` : ''}
             </span>
           </li>
         ))}
@@ -56,3 +56,7 @@ export function IssueActivity({
     </section>
   );
 }
+
+/** What follows "via": the connected app's name when the change came through one, else the way in. */
+const viaName = (row: SyncedActivity): string =>
+  row.client === 'mcp' && row.client_name ? row.client_name : row.client;
