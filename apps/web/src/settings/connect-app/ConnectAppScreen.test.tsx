@@ -188,17 +188,18 @@ describe('the member picker', () => {
       cleanup();
     }
     expect(admin.adminApi.members).not.toHaveBeenCalled();
-    expect(api.fetchMcpAccess).not.toHaveBeenCalledWith('w1', { all: true });
+    expect(api.fetchMcpAccess).toHaveBeenCalledTimes(2);
+    for (const [, opts] of api.fetchMcpAccess.mock.calls) expect(opts).toBeUndefined();
   });
 
   it('lets an admin look at another member, end their connection and revoke their token, but not add one', async () => {
     const user = userEvent.setup();
     admin.adminApi.members.mockResolvedValue(members);
-    api.fetchMcpAccess.mockImplementation(async (_ws: string, opts?: { all?: boolean }) =>
-      opts?.all
+    api.fetchMcpAccess.mockImplementation(async (_ws: string, opts?: { memberId?: string }) =>
+      opts?.memberId === 'm2'
         ? {
-            tokens: [token(), token({ id: 't2', memberId: 'm2', name: 'Ada script' })],
-            connections: [grant(), grant({ id: 'g2', memberId: 'm2', clientName: 'Ada client' })],
+            tokens: [token({ id: 't2', memberId: 'm2', name: 'Ada script' })],
+            connections: [grant({ id: 'g2', memberId: 'm2', clientName: 'Ada client' })],
           }
         : { tokens: [token()], connections: [grant()] },
     );
@@ -215,7 +216,7 @@ describe('the member picker', () => {
 
     await user.selectOptions(picker, 'm2');
     expect(await screen.findByText('Ada script')).toBeVisible();
-    expect(api.fetchMcpAccess).toHaveBeenCalledWith('w1', { all: true });
+    expect(api.fetchMcpAccess).toHaveBeenCalledWith('w1', { memberId: 'm2' });
     // Only that member's rows, read and revoke only.
     expect(screen.queryByText('Release script')).toBeNull();
     expect(screen.queryByText('Example client', { selector: '.access-row__name' })).toBeNull();

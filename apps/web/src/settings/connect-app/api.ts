@@ -30,9 +30,11 @@ const base = (workspaceId: string) => `/api/w/${workspaceId}/mcp`;
 export const fetchMcpStatus = (workspaceId: string) =>
   apiFetch<McpStatus>(`${base(workspaceId)}/status`);
 
-/** The actor's own tokens and connections, or (`all`, owners and admins) everybody's. */
-export const fetchMcpAccess = (workspaceId: string, opts: { all?: boolean } = {}) =>
-  apiFetch<McpAccess>(`${base(workspaceId)}/access${opts.all ? '?all=1' : ''}`);
+/** The actor's own tokens and connections, or (`memberId`, owners and admins) one member's, filtered by the server. */
+export const fetchMcpAccess = (workspaceId: string, opts: { memberId?: string } = {}) =>
+  apiFetch<McpAccess>(
+    `${base(workspaceId)}/access${opts.memberId ? `?member=${encodeURIComponent(opts.memberId)}` : ''}`,
+  );
 
 export const createPersonalToken = (workspaceId: string, input: CreatePersonalTokenInput) =>
   apiFetch<CreatedToken>(`${base(workspaceId)}/tokens`, {

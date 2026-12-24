@@ -234,14 +234,9 @@ function AccessOf({
 }) {
   const locale = useLocale();
   const own = viewed.id === workspace.memberId;
-  const access = useRest(async () => {
-    if (own) return fetchMcpAccess(workspace.id);
-    const everybody = await fetchMcpAccess(workspace.id, { all: true });
-    return {
-      tokens: everybody.tokens.filter((row) => row.memberId === viewed.id),
-      connections: everybody.connections.filter((row) => row.memberId === viewed.id),
-    };
-  });
+  const access = useRest(() =>
+    own ? fetchMcpAccess(workspace.id) : fetchMcpAccess(workspace.id, { memberId: viewed.id }),
+  );
   const reload = () => void access.reload();
 
   return (

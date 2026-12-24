@@ -31,7 +31,8 @@ export type McpAccessRouteDeps = {
 };
 
 /**
- * `GET /w/:ws/mcp/access` (`?all=1` for every member's, owners and admins) -> `{ tokens, connections }`;
+ * `GET /w/:ws/mcp/access` (`?all=1` for every member's, `?member=<id>` for one member's, owners and admins; the rules and
+ * refusals of `?member=` are those of `/calls?member=`) -> `{ tokens, connections }`;
  * `POST /w/:ws/mcp/tokens` `{ name, scopes, expiresInDays? }` -> 201 `{ token, secret }`;
  * `DELETE /w/:ws/mcp/tokens/:tokenId` -> 204;
  * `GET /w/:ws/mcp/calls?member=&cursor=&limit=` -> `{ items, nextCursor }`;
@@ -48,7 +49,12 @@ export function createMcpAccessRoutes(deps: McpAccessRouteDeps): Hono {
     const actor = await actorOfRequest(c, deps.auth);
     if (actor instanceof Response) return actor;
     return respond(
-      await listMcpAccess(deps.orm, actor, { all: c.req.query('all') === '1' }, env),
+      await listMcpAccess(
+        deps.orm,
+        actor,
+        { all: c.req.query('all') === '1', memberId: c.req.query('member') },
+        env,
+      ),
       (value) => value,
     );
   });

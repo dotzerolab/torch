@@ -150,4 +150,28 @@ describe.skipIf(!databaseUrl)('personal token routes', () => {
       expect(await res.json()).toMatchObject({ error: 'forbidden' });
     }
   });
+
+  it('?member= shows one member to an owner or admin, and answers like /calls?member= otherwise', async () => {
+    const { call, base, cookies, db, f } = await setup();
+    const mine = await makePersonalToken(db, f, { memberId: f.members.member.id });
+    await makePersonalToken(db, f, { memberId: f.members.guest.id });
+    const ask = (role: (typeof ROLES)[number], member: string) =>
+      call('GET', `${base}/access?member=${member}`, { cookie: cookies[role] });
+
+    for (const role of ['owner', 'admin'] as const) {
+      const res = await ask(role, f.members.member.id);
+      expect(res.status, role).toBe(200);
+      const body = (await res.json()) as { tokens: { id: string }[] };
+      expect(body.tokens.map((t) => t.id)).toEqual([mine.tokenId]);
+    }
+    expect((await ask('member', f.members.member.id)).status).toBe(200);
+    for (const role of ['member', 'guest'] as const) {
+      const res = await ask(role, f.members.owner.id);
+      expect(res.status, role).toBe(404);
+      expect(await res.json()).toMatchObject({ error: 'not_found' });
+    }
+    for (const id of [crypto.randomUUID(), 'not-an-id']) {
+      expect((await ask('admin', id)).status, id).toBe(404);
+    }
+  });
 });

@@ -143,15 +143,32 @@ export async function createPersonalToken(
 /**
  * The actor's own personal tokens and connections, newest first: live ones, and ones that ended (revoked or expired)
  * less than 90 days ago, which is how long the cleanup keeps them. With `all` an owner or admin gets every member's;
- * anybody else gets 403.
+ * anybody else gets 403. With `memberId` they get that one member's, filtered in the query (so a big workspace's other
+ * rows never push them out of the page): the rule and the refusals are those of the call history
+ * (`listMcpCalls`): somebody else's for a member or guest, an id that is nobody, and a member of another workspace are
+ * one answer, 404.
  */
 export async function listMcpAccess(
   orm: Orm,
   actor: Actor,
-  opts: { all?: boolean },
+  opts: { all?: boolean; memberId?: string | undefined },
   env: Options = {},
 ): Promise<ServiceResult<{ tokens: MemberTokenDto[]; connections: McpGrantDto[] }>> {
-  if (opts.all && !canSeeAllMcpAccess(actor)) return refuse('forbidden', 403);
+  if (opts.memberId !== undefined) {
+    if (!isUuid(opts.memberId)) return refuse('not_found', 404);
+    if (!canManageMemberToken(actor, { workspaceId: actor.workspaceId, memberId: opts.memberId })) {
+      return refuse('not_found', 404);
+    }
+    const [exists] = await orm
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.id, opts.memberId)))
+      .limit(1);
+    if (!exists) return refuse('not_found', 404);
+  } else if (opts.all && !canSeeAllMcpAccess(actor)) {
+    return refuse('forbidden', 403);
+  }
+  const only = opts.memberId ?? (opts.all ? undefined : actor.memberId);
   const at = (env.now ?? (() => new Date()))();
   const since = new Date(at.getTime() - ENDED_ACCESS_VISIBLE_DAYS * DAY_MS);
 
@@ -168,7 +185,7 @@ export async function listMcpAccess(
         and(
           eq(memberToken.workspaceId, actor.workspaceId),
           eq(memberToken.kind, 'personal'),
-          opts.all ? undefined : eq(memberToken.memberId, actor.memberId),
+          only ? eq(memberToken.memberId, only) : undefined,
           recent(memberToken.revokedAt, memberToken.expiresAt),
         ),
       )
@@ -180,7 +197,7 @@ export async function listMcpAccess(
       .where(
         and(
           eq(mcpGrant.workspaceId, actor.workspaceId),
-          opts.all ? undefined : eq(mcpGrant.memberId, actor.memberId),
+          only ? eq(mcpGrant.memberId, only) : undefined,
           recent(mcpGrant.revokedAt, mcpGrant.expiresAt),
         ),
       )
