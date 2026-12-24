@@ -20,6 +20,8 @@ import { isUuid } from '../util/uuid.ts';
 const TEAM_KEY = /^[A-Za-z][A-Za-z0-9]{0,6}$/;
 const HANDOFF_REF = /^H-([1-9][0-9]{0,8})$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
+// The profile rule of a handle (shared/mentions.ts): a dot ends it, so no email matches.
+const HANDLE = /^@?([a-z0-9][a-z0-9_-]{1,31})$/i;
 
 /** A team, by key (any case) or id, that the actor can see. */
 export async function resolveTeamRef(
@@ -56,9 +58,10 @@ export async function resolveIssueRef(
 }
 
 /**
- * A person: `me`, an id, or an email, among the people of the workspace the actor can see (a guest sees themselves and
- * the people of their teams). A service account is never a person here. An email is administrative data: only an owner
- * or admin may look somebody up by it.
+ * A person: `me`, an id, an `@handle` (or a bare handle), or an email, among the people of the workspace the actor can
+ * see (a guest sees themselves and the people of their teams). A service account is never a person here. A handle is
+ * what the workspace shows next to a name, so anybody may use it; an email is administrative data: only an owner or
+ * admin may look somebody up by it.
  */
 export async function resolveMemberRef(
   orm: Orm,
@@ -69,9 +72,14 @@ export async function resolveMemberRef(
   if (text.toLowerCase() === 'me') return actor.memberId;
   let which: SQL;
   if (isUuid(text)) which = eq(member.id, text.toLowerCase());
-  else if (EMAIL.test(text) && canSeeMemberEmail(actor))
+  else if (EMAIL.test(text)) {
+    if (!canSeeMemberEmail(actor)) return null;
     which = eq(member.email, text.toLowerCase());
-  else return null;
+  } else {
+    const handle = HANDLE.exec(text)?.[1];
+    if (!handle) return null;
+    which = eq(member.handle, handle.toLowerCase());
+  }
 
   const [row] = await orm
     .select({ id: member.id })

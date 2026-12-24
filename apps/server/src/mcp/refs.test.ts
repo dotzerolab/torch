@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { sendHandoff } from '../handoffs/send.ts';
 import { loadClientActor } from '../permissions/load-actor.ts';
 import { createProject } from '../projects/service.ts';
-import { createWorkspaceFixture } from '../test/fixtures.ts';
+import { addMember, createWorkspaceFixture } from '../test/fixtures.ts';
 import { actorOf, makeIssue } from '../test/issue-helpers.ts';
 import { makeServiceToken } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -138,6 +138,56 @@ describe.skipIf(!databaseUrl)('references', () => {
     expect(await resolveMemberRef(db.orm, await as('member'), f.members.admin.id)).toBe(
       f.members.admin.id,
     );
+  });
+
+  it('a person resolves by @handle or by a bare handle, for every role, with the same visibility and the same null', async () => {
+    const { db, f, as } = await setup();
+    const other = await createWorkspaceFixture(db.orm);
+    const handleOf = async (id: string) => {
+      const [row] = await db.orm
+        .select({ handle: member.handle })
+        .from(member)
+        .where(eq(member.id, id));
+      return row?.handle ?? '';
+    };
+    const memberHandle = await handleOf(f.members.member.id);
+    const outsiderHandle = await handleOf(f.members.outsider.id);
+    // The fixture names its people after their role in every workspace, so the other workspace gets a person nobody here has.
+    const stranger = await addMember(db.orm, other.workspaceId, 'member');
+    const otherHandle = stranger.handle;
+    expect(otherHandle).not.toBe(memberHandle);
+    expect(memberHandle).not.toBe('');
+    // Unlike an email, a handle is public inside the workspace: a plain member and a guest may use it.
+    for (const who of ['admin', 'member', 'guest'] as const) {
+      const actor = await as(who);
+      expect(await resolveMemberRef(db.orm, actor, `@${memberHandle}`), who).toBe(
+        f.members.member.id,
+      );
+      expect(await resolveMemberRef(db.orm, actor, memberHandle), who).toBe(f.members.member.id);
+    }
+    const admin = await as('admin');
+    expect(await resolveMemberRef(db.orm, admin, ` @${memberHandle.toUpperCase()} `)).toBe(
+      f.members.member.id,
+    );
+    // Nobody, a handle of another workspace, and text that is no handle at all: one answer.
+    expect(await resolveMemberRef(db.orm, admin, '@nobody-here')).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, `@${otherHandle}`)).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, '@')).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, '@@x')).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, "@x'; select 1 --")).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, `@${'a'.repeat(200)}`)).toBeNull();
+    // The visibility rule is the one of ids: a guest does not see a person outside their teams.
+    const guest = await as('guest');
+    expect(await resolveMemberRef(db.orm, guest, `@${outsiderHandle}`)).toBeNull();
+    expect(await resolveMemberRef(db.orm, guest, outsiderHandle)).toBeNull();
+    expect(await resolveMemberRef(db.orm, admin, `@${outsiderHandle}`)).toBe(f.members.outsider.id);
+    // A service account is never a person here.
+    const service = await makeServiceToken(db, f);
+    const serviceHandle = await handleOf(service.accountId);
+    expect(serviceHandle).not.toBe('');
+    expect(await resolveMemberRef(db.orm, admin, `@${serviceHandle}`)).toBeNull();
+    // `me` keeps meaning the caller.
+    expect(await resolveMemberRef(db.orm, admin, 'me')).toBe(f.members.admin.id);
   });
 
   it('a guest cannot resolve a person outside their teams, and a service account never resolves', async () => {
