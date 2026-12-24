@@ -53,7 +53,7 @@ export type LinearClientOptions = {
   /** Time one request may take, from sending to the last byte of the answer. Default 60 s. */
   requestTimeoutMs?: number;
   /** Called with the time a wait ends, and with `null` when it is over. */
-  onWait?: (until: Date | null) => void;
+  onWait?: (until: Date | null) => void | Promise<void>;
 };
 
 export type ClientPage = ParsedPage & {
@@ -104,11 +104,11 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
   let queue: Promise<unknown> = Promise.resolve();
 
   const wait = async (ms: number): Promise<void> => {
-    onWait?.(new Date(now() + ms));
+    await onWait?.(new Date(now() + ms));
     try {
       await sleep(ms, signal);
     } finally {
-      onWait?.(null);
+      await onWait?.(null);
     }
   };
 

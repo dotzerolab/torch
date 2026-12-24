@@ -179,7 +179,7 @@ describe('createLinearClient', () => {
     it('tells whoever listens when it is waiting, and when it stops', async () => {
       const waits: (Date | null)[] = [];
       faults.intercept = (r) => (r.n === 1 ? { rateLimited: { retryAfter: 10 } } : undefined);
-      await client({ onWait: (until) => waits.push(until) }).run('users', {});
+      await client({ onWait: (until) => void waits.push(until) }).run('users', {});
       expect(waits).toEqual([new Date(NOW + 10_000), null]);
     });
 

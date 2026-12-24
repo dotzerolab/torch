@@ -132,6 +132,9 @@ describe('queries', () => {
       before('teams', 'issues');
       before('projects', 'issues');
       before('issues', 'issueRelations');
+      before('issues', 'documents');
+      before('documents', 'documentComments');
+      before('projects', 'initiativeToProjects');
       before('issues', 'issueComments');
       before('issues', 'attachments');
     });

@@ -70,8 +70,8 @@ export type Faults = {
   now?: () => number;
   /** Every page ends this many items before its last one, so the next page starts with objects already seen. */
   overlap?: number;
-  /** Any `after` is refused as an unknown cursor. */
-  expireCursors?: boolean;
+  /** Any `after` is refused as an unknown cursor: always (`true`), or for that many requests that carry one. */
+  expireCursors?: boolean | number;
 };
 
 export type FakeLinear = {
@@ -666,8 +666,11 @@ function connection(ctx: Context, rows: Rec[], args: Args): unknown {
   const sorted = [...rows].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   let start = 0;
   if (typeof args.after === 'string') {
-    if (ctx.faults.expireCursors)
+    const expire = ctx.faults.expireCursors;
+    if (expire) {
+      if (typeof expire === 'number') ctx.faults.expireCursors = expire - 1;
       throw new GraphQLError('Invalid cursor: it is not known any more');
+    }
     const after = Buffer.from(args.after, 'base64url').toString('utf8');
     start = sorted.findIndex((row) => keyOf(row) > after);
     if (start < 0) start = sorted.length;

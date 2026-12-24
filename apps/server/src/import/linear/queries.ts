@@ -643,10 +643,10 @@ export function readingPlan(teamIds: readonly string[]): ReadingStep[] {
     { query: 'initiatives' },
     { query: 'initiativeUpdates' },
     { query: 'initiativeToProjects' },
-    { query: 'documents' },
   );
   for (const teamId of teamIds) steps.push({ query: 'issues', teamId });
-  steps.push({ query: 'issueRelations' });
+  // Documents can belong to an issue, so they come after the issues.
+  steps.push({ query: 'documents' }, { query: 'issueRelations' });
   for (const teamId of teamIds) {
     steps.push({ query: 'issueComments', teamId }, { query: 'descriptionComments', teamId });
   }
