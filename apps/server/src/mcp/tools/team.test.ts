@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getReport } from '../../handoffs/report.ts';
 import { getTeamLoad, listTeamPeople } from '../../handoffs/team.ts';
 import { actorOf, type Who } from '../../test/issue-helpers.ts';
+import { asObject, type HandoffWorld, handoffWorld } from '../../test/mcp-handoff-world.ts';
 import { makeServiceTokenIn } from '../../test/service-tokens.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
-import { asObject, type HandoffWorld, handoffWorld } from './handoffs-world.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {

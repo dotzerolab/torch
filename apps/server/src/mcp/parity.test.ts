@@ -5,13 +5,13 @@
 import { event, handoff, handoffRecipient } from '@torch/shared/db/schema';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useSharedDatabase } from '../test/shared-database.ts';
 import {
   asObject,
   type HandoffWorld,
   handoffWorld,
   type ToolAnswer,
-} from './tools/handoffs-world.ts';
+} from '../test/mcp-handoff-world.ts';
+import { useSharedDatabase } from '../test/shared-database.ts';
 
 type Who = Parameters<HandoffWorld['call']>[0];
 
@@ -383,10 +383,7 @@ describe.skipIf(!databaseUrl)('limits that hold across the doors', () => {
       }),
     ).handoff;
     expect(again.id).toBe(viaTool.id);
-    const rows = await w.db.orm
-      .select()
-      .from(handoff)
-      .where(eq(handoff.workspaceId, w.f.workspaceId));
+    const rows = await w.handoffRows();
     expect(rows).toHaveLength(1);
   });
 

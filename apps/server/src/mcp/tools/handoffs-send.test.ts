@@ -5,9 +5,9 @@ import { listInbox } from '../../handoffs/query.ts';
 import { releaseDue } from '../../handoffs/release.ts';
 import { sendHandoff } from '../../handoffs/send.ts';
 import { actorOf, type Who } from '../../test/issue-helpers.ts';
+import { asObject, type HandoffWorld, handoffWorld } from '../../test/mcp-handoff-world.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
 import { uploadCurlLine } from './handoffs-curl.ts';
-import { asObject, type HandoffWorld, handoffWorld } from './handoffs-world.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -95,6 +95,32 @@ describe.skipIf(!databaseUrl)('handoff tools: send, cancel, upload', () => {
       expect(replay.ok && replay.value.id).toBe(asObject(first).handoff.id);
     });
 
+    it('the same idempotency_key twice with an attachment answers the first handoff, the file already attached', async () => {
+      const w = await world();
+      const staged = asObject(
+        await w.call('owner', 'attachment_upload_url', { path: 'docs/a.txt', size: 5 }),
+      );
+      w.putUpload(staged.upload, new Uint8Array(5).fill(7));
+      const args = { attachments: [staged.fileId], idempotency_key: 'retry-with-file' };
+
+      const first = await sendAs(w, 'owner', ['member'], args);
+      // The answer was lost: the client sends the same thing again.
+      const second = await sendAs(w, 'owner', ['member'], args);
+
+      expect(first.isError).toBe(false);
+      expect(second).toEqual(first);
+      const rows = await w.db.orm
+        .select()
+        .from(handoff)
+        .where(eq(handoff.senderId, idOf(w, 'owner')));
+      expect(rows).toHaveLength(1);
+      const [file] = await w.db.orm
+        .select()
+        .from(handoffAttachment)
+        .where(eq(handoffAttachment.id, staged.fileId));
+      expect(file).toMatchObject({ status: 'ready', handoffId: asObject(first).handoff.id });
+    });
+
     it('without a key a retry is a new handoff (no hidden key is derived from the content)', async () => {
       const w = await world();
       const first = await sendAs(w, 'owner', ['member']);
@@ -133,9 +159,7 @@ describe.skipIf(!databaseUrl)('handoff tools: send, cancel, upload', () => {
       const answer = await sendAs(w, 'owner', ['member'], { attachments: [staged.fileId] });
 
       expect(answer).toMatchObject({ isError: true, data: { error: 'file_rejected' } });
-      expect(
-        await w.db.orm.select().from(handoff).where(eq(handoff.workspaceId, w.f.workspaceId)),
-      ).toEqual([]);
+      expect(await w.handoffRows()).toEqual([]);
     });
 
     it('an attachment of another person is invalid_attachment, the same answer as an id that does not exist', async () => {
@@ -181,9 +205,7 @@ describe.skipIf(!databaseUrl)('handoff tools: send, cancel, upload', () => {
       for (const value of ['nobody@example.test', stranger, 'someone-else']) {
         expect(JSON.stringify(answer)).not.toContain(value);
       }
-      expect(
-        await w.db.orm.select().from(handoff).where(eq(handoff.workspaceId, w.f.workspaceId)),
-      ).toEqual([]);
+      expect(await w.handoffRows()).toEqual([]);
     });
 
     it('a person the sender cannot reach is the same refusal as one who does not exist', async () => {

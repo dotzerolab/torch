@@ -2,8 +2,8 @@ import { handoffRecipient, mcpCall } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Who } from '../../test/issue-helpers.ts';
+import { asObject, type HandoffWorld, handoffWorld } from '../../test/mcp-handoff-world.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
-import { asObject, type HandoffWorld, handoffWorld } from './handoffs-world.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -390,7 +390,10 @@ describe.skipIf(!databaseUrl)('handoff tools: inbox, sent, get, status, close, n
 
       w.advance(1800);
       const second = await nudge();
-      expect(second).toMatchObject({ isError: true, data: { error: 'nudge_too_soon' } });
+      expect(second).toMatchObject({
+        isError: true,
+        data: { error: 'nudge_too_soon', retryAfterSeconds: 1800 },
+      });
       expect(String(asObject(second).message)).toContain('1800 seconds');
       expect(await nudgeCount(w, sent.id, 'member')).toBe(1);
 

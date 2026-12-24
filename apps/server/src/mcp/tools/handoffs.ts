@@ -36,7 +36,7 @@ import { resolveHandoffRef, resolveIssueRef, resolveMemberRef } from '../refs.ts
 import { uploadCurlLine } from './handoffs-curl.ts';
 import { refOf, toItem } from './handoffs-shape.ts';
 
-/** A service refusal as a tool failure: the service's own code and message; the wait of a nudge goes in the text. */
+/** A service refusal as a tool failure: the service's own code and message; the wait of a nudge is a field and is in the text. */
 export async function refusedBy(failure: Failure): Promise<ToolOutcome> {
   const body = (await errorResponse(failure).json()) as { error: string; message: string };
   const wait = failure.details?.retryAfterSeconds;
@@ -47,7 +47,12 @@ export async function refusedBy(failure: Failure): Promise<ToolOutcome> {
       : typeof limit === 'number'
         ? ` The limit is ${limit} bytes.`
         : '';
-  return { ok: false, error: body.error, message: `${body.message}${extra}` };
+  return {
+    ok: false,
+    error: body.error,
+    message: `${body.message}${extra}`,
+    ...(typeof wait === 'number' ? { retryAfterSeconds: wait } : {}),
+  };
 }
 
 /** The answer for "no such thing, or not yours to see": the one the services give, word for word. */

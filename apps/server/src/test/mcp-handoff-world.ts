@@ -1,16 +1,19 @@
-// A world for the handoff tool tests: one workspace, the real app with an in-memory storage and a movable clock, and a
-// connected client per person on demand. Tests call tools as a person and read the database straight.
+// The handoff tool tests' view of `seedMcpWorld`: its first workspace and its people (with their tokens), the real app
+// with an in-memory storage and a movable clock, and a connected client per person on demand. The world's own handoff
+// (member to admin) is canceled at once, so a test starts from an empty handoff table and counts only what it makes.
 import type { Client } from '@modelcontextprotocol/client';
-import { event, notification } from '@torch/shared/db/schema';
+import { event, handoff, notification } from '@torch/shared/db/schema';
 import type { McpScope } from '@torch/shared/mcp-scopes';
-import { and, eq } from 'drizzle-orm';
-import type { Db } from '../../db.ts';
-import { createFakeStorage } from '../../files/fake-storage.ts';
-import { releaseDue } from '../../handoffs/release.ts';
-import { createAuthTestApp } from '../../test/auth-app.ts';
-import { createWorkspaceFixture } from '../../test/fixtures.ts';
-import type { Who } from '../../test/issue-helpers.ts';
-import { callTool, connectMcp, makeMcpToken } from '../../test/mcp.ts';
+import { and, eq, ne } from 'drizzle-orm';
+import type { Db } from '../db.ts';
+import { createFakeStorage } from '../files/fake-storage.ts';
+import { releaseDue } from '../handoffs/release.ts';
+import { cancelHandoff } from '../handoffs/status.ts';
+import { loadClientActor } from '../permissions/load-actor.ts';
+import { createAuthTestApp } from './auth-app.ts';
+import type { Who } from './issue-helpers.ts';
+import { callTool, connectMcp, makeMcpToken } from './mcp.ts';
+import { seedMcpWorld } from './mcp-fixtures.ts';
 
 export const OCTET = 'application/octet-stream';
 
@@ -21,7 +24,12 @@ export type ToolAnswer = { isError: boolean; data: unknown };
 export const asObject = (answer: ToolAnswer) => answer.data as Record<string, any>;
 
 export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
-  const f = await createWorkspaceFixture(db.orm);
+  const seeded = await seedMcpWorld(db);
+  const f = seeded.w1;
+  const sender = await loadClientActor(db.orm, f.workspaceId, seeded.people.member.memberId, 'mcp');
+  if (!sender) throw new Error('setup: no sender');
+  const taken = await cancelHandoff(db.orm, sender, seeded.handoff.id);
+  if (!taken.ok) throw new Error(`setup: the world handoff could not be canceled: ${taken.code}`);
   const storage = createFakeStorage();
   const t = createAuthTestApp(db, { files: storage });
   if (opts.at) t.clock.current = opts.at;
@@ -33,7 +41,11 @@ export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
     const key = `${who}:${scopes.join(',')}`;
     const known = connected.get(key);
     if (known) return known;
-    const secret = await makeMcpToken(db, { member: who, scopes, workspace: f });
+    // The world's own token (every scope) for the usual case; a token of the exact scopes asked for otherwise.
+    const usual = scopes.length === 2 && scopes.includes('read') && scopes.includes('handoffs');
+    const secret = usual
+      ? seeded.people[who].secret
+      : await makeMcpToken(db, { member: who, scopes, workspace: f });
     const client = await connectMcp(t.app, secret);
     clients.push(client);
     connected.set(key, client);
@@ -80,7 +92,19 @@ export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
     db.orm
       .select()
       .from(event)
-      .where(and(eq(event.workspaceId, f.workspaceId), eq(event.type, type)));
+      .where(
+        and(
+          eq(event.workspaceId, f.workspaceId),
+          eq(event.type, type),
+          ne(event.subjectId, seeded.handoff.id),
+        ),
+      );
+  /** The handoffs of the workspace that the test made (not the one the world came with). */
+  const handoffRows = () =>
+    db.orm
+      .select()
+      .from(handoff)
+      .where(and(eq(handoff.workspaceId, f.workspaceId), ne(handoff.id, seeded.handoff.id)));
   const notifications = () =>
     db.orm.select().from(notification).where(eq(notification.workspaceId, f.workspaceId));
 
@@ -96,6 +120,7 @@ export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
   return {
     db,
     f,
+    seeded,
     storage,
     t,
     call,
@@ -105,6 +130,7 @@ export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
     release,
     release0,
     eventsOf,
+    handoffRows,
     notifications,
     putUpload,
     close,
