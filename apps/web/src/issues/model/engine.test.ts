@@ -6,7 +6,6 @@ import { buildSections, type IssueRow, matchesFilter, type ViewContext } from '.
 const ME = '00000000-0000-4000-8000-00000000000a';
 const ANA = '00000000-0000-4000-8000-0000000000a1';
 const BOB = '00000000-0000-4000-8000-0000000000b2';
-const GONE = '00000000-0000-4000-8000-0000000000ff';
 const TEAM = '00000000-0000-4000-8000-0000000000e1';
 const L1 = '00000000-0000-4000-8000-0000000000c1';
 const L2 = '00000000-0000-4000-8000-0000000000c2';
@@ -87,82 +86,16 @@ afterEach(() => {
   counter = 0;
 });
 
+// The cases of each filter key moved with the matcher to packages/shared/src/views-match.test.ts. What stays here is
+// the web's side of it: its context is made of the synced states, and the engine applies the filter to a list.
 describe('filters', () => {
-  it('or within a field, and across fields', () => {
-    const a = row({ assignee_id: ANA, priority: 1 });
-    const b = row({ assignee_id: BOB, priority: 1 });
-    const c = row({ assignee_id: ANA, priority: 3 });
-    const d = row({ assignee_id: BOB, priority: 3 });
-    const rows = [a, b, c, d];
-    expect(flat(build(rows, { assignee: [ANA, BOB] }))).toEqual(ids(rows));
-    expect(flat(build(rows, { assignee: [ANA, BOB], priority: [1] }))).toEqual([a.id, b.id]);
-    expect(flat(build(rows, { assignee: [ANA], priority: [1, 3] }))).toEqual([a.id, c.id]);
-    expect(flat(build(rows, { assignee: [ANA], priority: [2] }))).toEqual([]);
-  });
-
-  it('me and none resolve', () => {
-    const mine = row({ assignee_id: ME, creator_id: ANA });
-    const free = row({ assignee_id: null, creator_id: ME });
-    const theirs = row({ assignee_id: ANA, creator_id: BOB });
-    const rows = [mine, free, theirs];
-    expect(flat(build(rows, { assignee: ['me'] }))).toEqual([mine.id]);
-    expect(flat(build(rows, { assignee: ['none'] }))).toEqual([free.id]);
-    expect(flat(build(rows, { assignee: ['none', 'me'] }))).toEqual([mine.id, free.id]);
-    expect(flat(build(rows, { creator: ['me'] }))).toEqual([free.id]);
-  });
-
-  it('overdue uses today, not the clock', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
-    const yesterday = row({ due_date: '2026-11-25' });
-    const today = row({ due_date: '2026-11-26' });
-    const later = row({ due_date: '2026-12-01' });
-    const none = row({ due_date: null });
-    const rows = [yesterday, today, later, none];
-    expect(flat(build(rows, { due: ['overdue'] }))).toEqual([yesterday.id]);
-    expect(flat(build(rows, { due: ['none'] }))).toEqual([none.id]);
-    // The next seven days, today included; what is already late is not "this week".
-    expect(flat(build(rows, { due: ['week'] }))).toEqual([today.id, later.id]);
-    expect(flat(build(rows, { due: ['overdue', 'none'] }))).toEqual([yesterday.id, none.id]);
-  });
-
-  it('a finished or cancelled issue is not overdue', () => {
-    const late = row({ due_date: '2026-11-01' });
-    const done = row({ due_date: '2026-11-01', state_id: 's-done' });
-    const cancelled = row({ due_date: '2026-11-01', state_id: 's-cancel' });
-    expect(flat(build([late, done, cancelled], { due: ['overdue'] }))).toEqual([late.id]);
-  });
-
-  it('state, state type and label', () => {
-    const a = row({ state_id: 's-back' }, [L1]);
-    const b = row({ state_id: 's-doing' }, [L2]);
-    const c = row({ state_id: 's-done' }, [L1, L2]);
-    const d = row({ state_id: 's-done' }, []);
-    const rows = [a, b, c, d];
-    expect(flat(build(rows, { state: ['s-back', 's-doing'] }))).toEqual([a.id, b.id]);
-    expect(flat(build(rows, { stateType: ['completed'] }))).toEqual([c.id, d.id]);
-    expect(flat(build(rows, { label: [L1] }))).toEqual([a.id, c.id]);
-    expect(flat(build(rows, { label: [L1, L2], stateType: ['completed'] }))).toEqual([c.id]);
-  });
-
-  it('text matches the title or the identifier, ignoring case', () => {
-    const a = row({ title: 'Fix the Login page' });
-    const b = row({ title: 'Billing' });
-    const rows = [a, b];
-    expect(flat(build(rows, { text: 'login' }))).toEqual([a.id]);
-    expect(flat(build(rows, { text: 'LOGIN PAGE' }))).toEqual([a.id]);
-    expect(flat(build(rows, { text: 'eng-2' }))).toEqual([b.id]);
-    expect(flat(build(rows, { text: '   ' }))).toEqual(ids(rows));
-  });
-
-  it('unknown ids match nothing and do not throw', () => {
-    const rows = [row({ assignee_id: ANA }, [L1]), row({}, [])];
-    expect(flat(build(rows, { state: [GONE] }))).toEqual([]);
-    expect(flat(build(rows, { label: [GONE] }))).toEqual([]);
-    expect(flat(build(rows, { assignee: [GONE] }))).toEqual([]);
-    expect(flat(build(rows, { creator: [GONE] }))).toEqual([]);
-    expect(flat(build(rows, { stateType: ['started'] }))).toEqual([]);
-    expect(matchesFilter(rows[0] as IssueRow, { state: [GONE] }, ctx())).toBe(false);
+  it('the engine keeps the rows the shared matcher accepts', () => {
+    const mine = row({ assignee_id: ME });
+    const theirs = row({ assignee_id: ANA });
+    expect(flat(build([mine, theirs], { assignee: ['me'] }))).toEqual([mine.id]);
+    expect(matchesFilter(mine, { assignee: ['me'] }, ctx())).toBe(true);
+    expect(matchesFilter(theirs, { assignee: ['me'] }, ctx())).toBe(false);
+    expect(matchesFilter(mine, { stateType: ['unstarted'] }, ctx())).toBe(true);
   });
 
   it('an issue whose state this person cannot read is still listed, and matches no state or type', () => {
@@ -413,7 +346,6 @@ describe('cycle, project and milestone', () => {
   const C_LATER = '00000000-0000-4000-8000-0000000000d3';
   const C_OLD = '00000000-0000-4000-8000-0000000000d0';
   const P1 = '00000000-0000-4000-8000-0000000000f1';
-  const M1 = '00000000-0000-4000-8000-0000000000f2';
   const cycles = new Map(
     [
       [C_NEXT, 2, '2027-01-18T00:00:00Z', null, null],
@@ -432,27 +364,6 @@ describe('cycle, project and milestone', () => {
       },
     ]),
   );
-
-  it('the filter "cycle: none" keeps only issues without a cycle, ids keep their own', () => {
-    const none = row({ cycle_id: null });
-    const a = row({ cycle_id: C_ACTIVE });
-    const b = row({ cycle_id: C_NEXT });
-    const rows = [none, a, b];
-    expect(flat(build(rows, { cycle: ['none'] }))).toEqual([none.id]);
-    expect(flat(build(rows, { cycle: [C_ACTIVE] }))).toEqual([a.id]);
-    expect(flat(build(rows, { cycle: ['none', C_NEXT] }))).toEqual([none.id, b.id]);
-  });
-
-  it('project and milestone filters work the same way', () => {
-    const bare = row();
-    const inProject = row({ project_id: P1 });
-    const inMilestone = row({ project_id: P1, project_milestone_id: M1 });
-    const rows = [bare, inProject, inMilestone];
-    expect(flat(build(rows, { project: ['none'] }))).toEqual([bare.id]);
-    expect(flat(build(rows, { project: [P1] }))).toEqual([inProject.id, inMilestone.id]);
-    expect(flat(build(rows, { milestone: [M1] }))).toEqual([inMilestone.id]);
-    expect(flat(build(rows, { milestone: ['none'] }))).toEqual([bare.id, inProject.id]);
-  });
 
   it('group by cycle orders upcoming after active, completed last, and "no cycle" at the very end', () => {
     const rows = [

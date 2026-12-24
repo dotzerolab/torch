@@ -30,6 +30,7 @@
     "./search": "./src/search.ts",
     "./templates": "./src/templates.ts",
     "./views": "./src/views.ts",
+    "./views-match": "./src/views-match.ts",
     "./planning/calendar": "./src/planning/calendar.ts",
     "./planning/cycle-stats": "./src/planning/cycle-stats.ts",
     "./planning/estimates": "./src/planning/estimates.ts",
