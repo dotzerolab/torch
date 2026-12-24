@@ -5,20 +5,36 @@
 //
 // What never leaves a tool: a signed URL, a file name or the text of a message in a log line. Nothing here logs; the
 // endpoint logs the tool name and the outcome only.
-import { attachment_upload_url, handoff_cancel, handoff_send } from '@torch/mcp';
+import {
+  attachment_upload_url,
+  handoff_cancel,
+  handoff_close_for,
+  handoff_get,
+  handoff_inbox,
+  handoff_nudge,
+  handoff_read_file,
+  handoff_send,
+  handoff_sent,
+  handoff_set_status,
+} from '@torch/mcp';
 import { type Failure, refuse } from '../../handoffs/errors.ts';
+import { findReadableFile, getDownloadManifest } from '../../handoffs/files/read.ts';
 import {
   completeHandoffFile,
   HANDOFF_UPLOAD_LIFETIME_SECONDS,
   initHandoffFile,
 } from '../../handoffs/files/service.ts';
+import { readHandoffText } from '../../handoffs/files/text.ts';
+import { nudgeHandoff } from '../../handoffs/nudge.ts';
+import { listInbox, listSent, takeHandoff } from '../../handoffs/query.ts';
 import { sendHandoff, undoSend } from '../../handoffs/send.ts';
-import { cancelHandoff } from '../../handoffs/status.ts';
+import { cancelHandoff, closeFor, setRecipientStatus } from '../../handoffs/status.ts';
 import { errorResponse } from '../../issues/errors.ts';
 import { isUuid } from '../../util/uuid.ts';
 import { type BoundTool, bindTool, type ToolOutcome } from '../context.ts';
 import { resolveHandoffRef, resolveIssueRef, resolveMemberRef } from '../refs.ts';
 import { uploadCurlLine } from './handoffs-curl.ts';
+import { refOf, toItem } from './handoffs-shape.ts';
 
 /** A service refusal as a tool failure: the service's own code and message; the wait of a nudge goes in the text. */
 export async function refusedBy(failure: Failure): Promise<ToolOutcome> {
@@ -38,9 +54,6 @@ export async function refusedBy(failure: Failure): Promise<ToolOutcome> {
 export const notFound = () => refusedBy(refuse('not_found', 404));
 
 const storageUnavailable = () => refusedBy(refuse('storage_unavailable', 503));
-
-/** `H-12` of a handoff number. */
-export const refOf = (number: number) => `H-${number}`;
 
 const trimmed = (url: string) => url.replace(/\/+$/, '');
 const urlOfHandoff = (appUrl: string, id: string) => `${trimmed(appUrl)}/inbox/handoffs/${id}`;
@@ -180,5 +193,119 @@ export const handoffTools: readonly BoundTool[] = [
     if (withdrawn.code !== 'already_released') return refusedBy(withdrawn);
     const canceled = await cancelHandoff(ctx.orm, ctx.actor, id, options);
     return canceled.ok ? { ok: true, data: { cancelled: true } } : refusedBy(canceled);
+  }),
+
+  bindTool(handoff_inbox, async (ctx, input) => {
+    const page = await listInbox(ctx.orm, ctx.actor, {
+      includeClosed: input.all,
+      limit: input.limit,
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+    });
+    if (!page.ok) return refusedBy(page);
+    return {
+      ok: true,
+      data: {
+        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, input.detail)),
+        nextCursor: page.value.nextCursor,
+      },
+    };
+  }),
+
+  bindTool(handoff_sent, async (ctx, input) => {
+    const page = await listSent(ctx.orm, ctx.actor, {
+      includeClosed: input.all,
+      limit: input.limit,
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+    });
+    if (!page.ok) return refusedBy(page);
+    return {
+      ok: true,
+      data: {
+        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, input.detail)),
+        nextCursor: page.value.nextCursor,
+      },
+    };
+  }),
+
+  bindTool(handoff_get, async (ctx, input) => {
+    const id = await resolveHandoffRef(ctx.orm, ctx.actor, input.handoff);
+    if (!id) return notFound();
+    // The take is the service's: a recipient's own step moves from new to downloaded, the sender's does not.
+    const taken = await takeHandoff(ctx.orm, ctx.actor, id, { now: ctx.now });
+    if (!taken.ok) return refusedBy(taken);
+    const dto = taken.value;
+    let files: { id: string; path: string; size: number; url: string | null }[] =
+      dto.attachments.map(({ id: fileId, path, size }) => ({ id: fileId, path, size, url: null }));
+    if (dto.attachments.length > 0) {
+      if (!ctx.storage) return storageUnavailable();
+      const manifest = await getDownloadManifest(ctx.orm, ctx.storage, ctx.actor, id, {
+        now: ctx.now,
+      });
+      if (manifest.ok) files = manifest.value.files;
+      // Not open to download yet (the sender looking at it inside the window): the list without links.
+      else if (manifest.code !== 'not_found') return refusedBy(manifest);
+    }
+    return {
+      ok: true,
+      data: {
+        handoff: toItem(dto, ctx.actor.memberId, true),
+        files,
+        totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+      },
+    };
+  }),
+
+  bindTool(handoff_set_status, async (ctx, input) => {
+    const id = await resolveHandoffRef(ctx.orm, ctx.actor, input.handoff);
+    if (!id) return notFound();
+    const moved = await setRecipientStatus(ctx.orm, ctx.actor, id, input.status, { now: ctx.now });
+    if (!moved.ok) return refusedBy(moved);
+    return {
+      ok: true,
+      data: { status: moved.value.status, statusChangedAt: moved.value.statusChangedAt },
+    };
+  }),
+
+  bindTool(handoff_close_for, async (ctx, input) => {
+    const id = await resolveHandoffRef(ctx.orm, ctx.actor, input.handoff);
+    if (!id) return notFound();
+    let recipientIds: string[] | undefined;
+    if (input.recipients) {
+      recipientIds = [];
+      for (const ref of input.recipients) {
+        const person = await resolveMemberRef(ctx.orm, ctx.actor, ref);
+        if (!person) return refusedBy(refuse('invalid_recipient', 422));
+        recipientIds.push(person);
+      }
+    }
+    const closed = await closeFor(ctx.orm, ctx.actor, id, recipientIds, { now: ctx.now });
+    return closed.ok ? { ok: true, data: closed.value } : refusedBy(closed);
+  }),
+
+  bindTool(handoff_nudge, async (ctx, input) => {
+    const id = await resolveHandoffRef(ctx.orm, ctx.actor, input.handoff);
+    if (!id) return notFound();
+    let recipientId: string | undefined;
+    if (input.recipient !== undefined) {
+      recipientId = (await resolveMemberRef(ctx.orm, ctx.actor, input.recipient)) ?? undefined;
+      if (!recipientId) return refusedBy(refuse('invalid_recipient', 422));
+    }
+    // The hourly limit per recipient is the service's: its refusal and its two lists are the answer.
+    const nudged = await nudgeHandoff(ctx.orm, ctx.actor, id, recipientId, { now: ctx.now });
+    return nudged.ok ? { ok: true, data: nudged.value } : refusedBy(nudged);
+  }),
+
+  bindTool(handoff_read_file, async (ctx, input) => {
+    const fileId = input.file.toLowerCase();
+    // The same checks as a download link: a party of an open handoff, else the one "not found".
+    const found = await findReadableFile(ctx.orm, ctx.actor, fileId);
+    if (!found.ok) return refusedBy(found);
+    if (!ctx.storage) return storageUnavailable();
+    const read = await readHandoffText(ctx.orm, ctx.storage, ctx.actor, fileId);
+    if (!read.ok) return refusedBy(read);
+    return {
+      ok: true,
+      data: { path: found.value.path, text: read.value.text, truncated: read.value.truncated },
+    };
   }),
 ];

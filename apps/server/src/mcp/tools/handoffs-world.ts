@@ -6,6 +6,7 @@ import type { McpScope } from '@torch/shared/mcp-scopes';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db.ts';
 import { createFakeStorage } from '../../files/fake-storage.ts';
+import { releaseDue } from '../../handoffs/release.ts';
 import { createAuthTestApp } from '../../test/auth-app.ts';
 import { createWorkspaceFixture } from '../../test/fixtures.ts';
 import type { Who } from '../../test/issue-helpers.ts';
@@ -48,6 +49,12 @@ export async function handoffWorld(db: Db) {
     t.clock.current = new Date(t.clock.current.getTime() + seconds * 1000);
   };
 
+  /** Lets the 60-second window close and runs the release job, as the server does every few seconds. */
+  async function release() {
+    advance(61);
+    await releaseDue(db.orm, { now: t.now, workspaceId: f.workspaceId });
+  }
+
   const eventsOf = (type: string) =>
     db.orm
       .select()
@@ -65,6 +72,19 @@ export async function handoffWorld(db: Db) {
     for (const client of clients) await client.close();
   }
 
-  return { db, f, storage, t, call, clientOf, advance, eventsOf, notifications, putUpload, close };
+  return {
+    db,
+    f,
+    storage,
+    t,
+    call,
+    clientOf,
+    advance,
+    release,
+    eventsOf,
+    notifications,
+    putUpload,
+    close,
+  };
 }
 export type HandoffWorld = Awaited<ReturnType<typeof handoffWorld>>;
