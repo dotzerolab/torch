@@ -1386,7 +1386,7 @@
   "connectApp.created.use": "Mandalo nell'header Authorization come Bearer token. Non metterlo mai in un link.",
   "connectApp.created.done": "Fatto",
   "connectApp.connections.title": "App collegate",
-  "connectApp.connections.intro": "App che hai autorizzato ad agire come te. Scollegarne una la termina subito, insieme ai suoi token.",
+  "connectApp.connections.intro": "App che hai autorizzato ad agire come te. Se ne scolleghi una, smette subito di funzionare, insieme ai suoi token.",
   "connectApp.connections.none": "Nessuna app collegata.",
   "connectApp.conn.returnsTo": "Rimanda a {host}",
   "connectApp.row.connected": "Collegata il {date}",
