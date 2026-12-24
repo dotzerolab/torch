@@ -6,7 +6,7 @@ import { useToast } from '../../design/components/Toast.tsx';
 import { useT } from '../../design/locale.tsx';
 import { revokeMcpConnection } from './api.ts';
 import { ConfirmEnd, type EndRequest } from './ConfirmEnd.tsx';
-import { useDateFormat } from './format.ts';
+import { liveFirst, useDateFormat } from './format.ts';
 import { scopeNameKey } from './scope-names.ts';
 
 /**
@@ -62,7 +62,10 @@ export function ConnectionsSection({
         <p className="settings-note">{t('connectApp.connections.none')}</p>
       ) : (
         <ul className="access-list">
-          {connections.map((row) => {
+          {liveFirst(
+            connections,
+            (row) => row.revokedAt !== null || new Date(row.expiresAt).getTime() <= now,
+          ).map((row) => {
             const revoked = row.revokedAt !== null;
             const expired = !revoked && new Date(row.expiresAt).getTime() <= now;
             const ended = revoked || expired;
@@ -102,7 +105,9 @@ export function ConnectionsSection({
                     <span>{t('connectApp.row.neverUsed')}</span>
                   )}
                 </div>
-                {ended ? null : (
+                {ended ? (
+                  <span aria-hidden="true" />
+                ) : (
                   <Button
                     size="sm"
                     variant="ghost"

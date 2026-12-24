@@ -10,7 +10,7 @@ import { useT } from '../../design/locale.tsx';
 import { revokePersonalToken } from './api.ts';
 import { ConfirmEnd, type EndRequest } from './ConfirmEnd.tsx';
 import { CreateTokenDialog } from './CreateTokenDialog.tsx';
-import { useDateFormat } from './format.ts';
+import { liveFirst, useDateFormat } from './format.ts';
 import { scopeNameKey } from './scope-names.ts';
 
 /**
@@ -79,7 +79,10 @@ export function TokensSection({
         <p className="settings-note">{t('connectApp.tokens.none')}</p>
       ) : (
         <ul className="access-list">
-          {tokens.map((row) => {
+          {liveFirst(
+            tokens,
+            (row) => row.revokedAt !== null || new Date(row.expiresAt).getTime() <= now,
+          ).map((row) => {
             const revoked = row.revokedAt !== null;
             const expired = !revoked && new Date(row.expiresAt).getTime() <= now;
             const ended = revoked || expired;
@@ -116,7 +119,9 @@ export function TokensSection({
                     <span>{t('connectApp.row.neverUsed')}</span>
                   )}
                 </div>
-                {ended ? null : (
+                {ended ? (
+                  <span aria-hidden="true" />
+                ) : (
                   <Button
                     size="sm"
                     variant="ghost"

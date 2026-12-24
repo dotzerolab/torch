@@ -111,9 +111,7 @@ function CreateTokenBody({
   if (secret !== null) {
     return (
       <div className="form" data-testid="token-created">
-        <p className="form__hint">
-          <strong>{t('connectApp.created.warning')}</strong>
-        </p>
+        <p className="form__warning">{t('connectApp.created.warning')}</p>
         <CopyField
           label={t('connectApp.created.label')}
           value={secret}

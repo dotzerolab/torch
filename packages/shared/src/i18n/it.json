@@ -1316,7 +1316,7 @@
   "connectApp.subtitle": "Fai lavorare in questo workspace, come te, un'app che supporta MCP, il Model Context Protocol.",
   "connectApp.off": "Il tuo amministratore l'ha disattivato.",
   "connectApp.noOauth": "Su questa istanza non è attivo l'accesso dalle app, quindi le app non possono chiederti di collegarle. I token personali qui sotto funzionano comunque, oppure chiedi al tuo amministratore di attivare l'accesso.",
-  "connectApp.address.title": "Indirizzo del connettore",
+  "connectApp.address.title": "Connettore",
   "connectApp.address.label": "Indirizzo del connettore",
   "connectApp.address.copy": "Copia indirizzo",
   "connectApp.copied": "Copiato",

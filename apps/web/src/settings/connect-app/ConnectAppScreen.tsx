@@ -155,12 +155,14 @@ function AccessPanel({ workspace, status }: { workspace: SessionWorkspace; statu
   return (
     <>
       {canPick ? (
-        <MemberPicker workspace={workspace} value={viewed.id} onChange={setViewed} />
-      ) : null}
-      {viewed.name ? (
-        <p className="settings-note" data-testid="viewing-other">
-          {t('connectApp.member.viewing', { name: viewed.name })}
-        </p>
+        <section className="settings-section">
+          <MemberPicker workspace={workspace} value={viewed.id} onChange={setViewed} />
+          {viewed.name ? (
+            <p className="settings-note" data-testid="viewing-other">
+              {t('connectApp.member.viewing', { name: viewed.name })}
+            </p>
+          ) : null}
+        </section>
       ) : null}
       {/* A fresh panel for every member: nothing of the last one's lists stays on screen. */}
       <AccessOf key={viewed.id} workspace={workspace} status={status} viewed={viewed} />

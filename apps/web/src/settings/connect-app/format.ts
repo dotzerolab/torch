@@ -17,3 +17,8 @@ export function useDateTimeFormat(): (iso: string) => string {
   );
   return (iso) => format.format(new Date(iso));
 }
+
+/** The rows that still work come first, the ended ones after them; each group keeps the order the server gave. */
+export function liveFirst<T>(rows: readonly T[], isEnded: (row: T) => boolean): T[] {
+  return [...rows.filter((row) => !isEnded(row)), ...rows.filter(isEnded)];
+}

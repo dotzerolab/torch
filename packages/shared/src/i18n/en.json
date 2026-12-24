@@ -1316,7 +1316,7 @@
   "connectApp.subtitle": "Let an app that supports MCP, the Model Context Protocol, work in this workspace as you.",
   "connectApp.off": "Your administrator turned this off.",
   "connectApp.noOauth": "Signing in from an app is not set up on this instance, so apps cannot ask you to connect. Personal tokens below still work, or ask your administrator to turn sign-in on.",
-  "connectApp.address.title": "Address of the connector",
+  "connectApp.address.title": "Connector",
   "connectApp.address.label": "Address of the connector",
   "connectApp.address.copy": "Copy address",
   "connectApp.copied": "Copied",
