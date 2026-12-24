@@ -63,15 +63,22 @@ describe('SettingsLayout tabs for workflow and labels', () => {
       'Labels',
       'Templates',
       'Members',
+      'Connect an app',
     ]);
   });
 
   it('member sees Labels but not Workflow', () => {
-    expect(tabsOf('member')).toEqual(['Profile', 'Notifications', 'Teams', 'Labels']);
+    expect(tabsOf('member')).toEqual([
+      'Profile',
+      'Notifications',
+      'Teams',
+      'Labels',
+      'Connect an app',
+    ]);
   });
 
-  it('guest sees neither', () => {
-    expect(tabsOf('guest')).toEqual(['Profile', 'Notifications', 'Teams']);
+  it('guest sees neither, and still can connect an app', () => {
+    expect(tabsOf('guest')).toEqual(['Profile', 'Notifications', 'Teams', 'Connect an app']);
   });
 });
 

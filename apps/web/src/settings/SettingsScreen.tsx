@@ -3,6 +3,7 @@ import { navigate, usePathname } from '../navigation.ts';
 import { useShell } from '../shell/ShellContext.ts';
 import { TemplatesPage } from '../templates/TemplatesPage.tsx';
 import { canSeeLabelSettings, canSeeTemplateSettings, canSeeWorkflowSettings } from './access.ts';
+import { ConnectAppScreen } from './connect-app/ConnectAppScreen.tsx';
 import { LabelsPage } from './LabelsPage.tsx';
 import { MembersPage } from './MembersPage.tsx';
 import { NotificationsPage } from './NotificationsPage.tsx';
@@ -12,7 +13,7 @@ import { TeamsPage } from './TeamsPage.tsx';
 import { WorkflowPage } from './WorkflowPage.tsx';
 
 /**
- * `/settings/profile`, `/teams`, `/members`, `/workflow`, `/labels` and `/templates`; anything else under `/settings`
+ * `/settings/profile`, `/teams`, `/members`, `/workflow`, `/labels`, `/templates` and `/connect-app`; anything else under `/settings`
  * goes to the profile, and so does a section this role has no tab for (workflow and templates for a member or guest,
  * labels for a guest).
  */
@@ -25,6 +26,7 @@ export function SettingsScreen() {
       '/settings/notifications',
       '/settings/teams',
       '/settings/members',
+      '/settings/connect-app',
     ].includes(pathname) ||
     (pathname === '/settings/workflow' && canSeeWorkflowSettings(workspace)) ||
     (pathname === '/settings/labels' && canSeeLabelSettings(workspace)) ||
@@ -43,6 +45,7 @@ export function SettingsScreen() {
       {pathname === '/settings/workflow' ? <WorkflowPage workspace={workspace} /> : null}
       {pathname === '/settings/labels' ? <LabelsPage workspace={workspace} /> : null}
       {pathname === '/settings/templates' ? <TemplatesPage workspace={workspace} /> : null}
+      {pathname === '/settings/connect-app' ? <ConnectAppScreen workspace={workspace} /> : null}
     </SettingsLayout>
   );
 }

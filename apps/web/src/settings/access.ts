@@ -77,7 +77,8 @@ export type SettingsSectionId =
   | 'workflow'
   | 'labels'
   | 'templates'
-  | 'members';
+  | 'members'
+  | 'connect-app';
 
 /**
  * The sections of Settings this person has a tab for, in the order of the tabs. The tabs and the palette's commands both
@@ -92,5 +93,7 @@ export function settingsSections(workspace: SessionWorkspace): SettingsSectionId
     ...(canSeeLabelSettings(workspace) ? (['labels'] as const) : []),
     ...(canSeeTemplateSettings(workspace) ? (['templates'] as const) : []),
     ...(canManageMembers(actorOf(workspace)) ? (['members'] as const) : []),
+    // Everybody may connect an app as themselves, guests too: what the app sees is capped by the role.
+    'connect-app',
   ];
 }
