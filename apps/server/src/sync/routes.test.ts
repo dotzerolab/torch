@@ -2162,7 +2162,7 @@ describe.skipIf(!databaseUrl)('GET /api/sync data of the issue model (fake Elect
             'activity',
             'issue_activity',
             'issue_id = $1',
-            'id,workspace_id,team_id,issue_id,actor_id,client,type,field,from_value,to_value,created_at',
+            'id,workspace_id,team_id,issue_id,actor_id,client,client_name,type,field,from_value,to_value,created_at',
           ],
         ] as const) {
           upstream.calls.length = 0;

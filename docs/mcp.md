@@ -34,7 +34,8 @@ Generic steps, for any client that supports remote servers with sign-in:
    returns to, the scopes) and press **Allow**. **Cancel** sends the client back with an error. A client that runs on
    your computer is described as "an app on this computer" instead of a host.
 4. The client now holds an access token (valid one hour, renewed by itself) for that workspace. The connection is listed
-   in your settings under connected clients, where you can revoke it.
+   in your settings under **Connect an app** (the page also shows the address to copy and the steps for common
+   clients), where you can end it.
 
 A client that lets you register itself (RFC 7591) is shown as **unverified** on the consent page; one that publishes a
 metadata document at an `https` address is identified by that address. Check the name and the host before you allow.
@@ -72,8 +73,8 @@ A tool the token cannot use is **not listed**, and calling it anyway answers `40
 
 ## Personal tokens, for scripts
 
-For a script or a client that cannot sign in with a browser, make a **personal token** in your settings (connected
-clients, personal tokens): a name, the scopes, and a lifetime of 30, 90 (the default) or 365 days. The secret
+For a script or a client that cannot sign in with a browser, make a **personal token** in your settings, under
+**Connect an app**, **Personal tokens**: a name, the scopes, and a lifetime of 30, 90 (the default) or 365 days. The secret
 (`trchp_` and 43 characters) is shown once; only its hash is stored, so a lost token is replaced, not recovered.
 
 ```bash
@@ -150,7 +151,7 @@ exist for you, and handoffs are private even from owners and admins who are not 
 Three settings (all in `.env.example`; see [deploy.md](deploy.md#connected-clients-mcp-and-oauth)):
 
 - `MCP_ENABLED` (default `true`): `false` makes `/mcp`, `/oauth/*` and the two metadata documents answer `404`, and the
-  settings page says the operator turned connected clients off.
+  settings page says the operator turned connected clients off, and shows nothing else.
 - `OAUTH_SIGNING_KEY` (base64url, at least 32 bytes): without it `/oauth/*` and the metadata documents answer `404`,
   and `/mcp` still accepts personal tokens. Keep it in the secret store; rotating it ends the sign-in flows in flight and
   invalidates dynamically registered client ids (their connections fail at the next refresh); clients identified by a
@@ -166,8 +167,10 @@ Keep the `Authorization` header and the query strings of `/oauth/*` out of the a
 
 ## Revoking access
 
-- You see your personal tokens and connections in your settings, and revoke any of them. Owners and admins see every
-  member's (names, scopes, dates and the prefix of a token, never a secret) and can revoke any.
+- You see your personal tokens, connections and recent calls on the **Connect an app** page of your settings, and revoke
+  any token or end any connection (each asks you to confirm first). Owners and admins can look at any member's there
+  (names, scopes, dates and the prefix of a token, never a secret), and end them; they cannot create a token for
+  someone else.
 - Revocation takes effect at the very next call: nothing is cached between calls, and the person, their role and the
   token are read again each time.
 - A refresh token is replaced each time it is used; using an old one again, however many uses ago, revokes the whole
