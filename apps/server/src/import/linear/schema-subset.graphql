@@ -1,0 +1,761 @@
+# The part of Linear's public GraphQL schema that the import uses: only the types, fields and arguments of the
+# documents in queries.ts and of the filters they are sent with. Hand-reduced from the public schema (read 2026-12-24).
+# Used to validate our documents and to run the local stand-in; the real schema has far more.
+
+schema {
+  query: Query
+}
+
+type Query {
+  viewer: User!
+  organization: Organization!
+  teams(after: String, first: Int, includeArchived: Boolean): TeamConnection!
+  users(
+    after: String
+    first: Int
+    includeArchived: Boolean
+    includeDisabled: Boolean
+  ): UserConnection!
+  teamMemberships(after: String, first: Int, includeArchived: Boolean): TeamMembershipConnection!
+  workflowStates(
+    after: String
+    filter: WorkflowStateFilter
+    first: Int
+    includeArchived: Boolean
+  ): WorkflowStateConnection!
+  issueLabels(
+    after: String
+    filter: IssueLabelFilter
+    first: Int
+    includeArchived: Boolean
+  ): IssueLabelConnection!
+  cycles(after: String, filter: CycleFilter, first: Int, includeArchived: Boolean): CycleConnection!
+  projects(
+    after: String
+    filter: ProjectFilter
+    first: Int
+    includeArchived: Boolean
+  ): ProjectConnection!
+  projectMilestones(
+    after: String
+    filter: ProjectMilestoneFilter
+    first: Int
+    includeArchived: Boolean
+  ): ProjectMilestoneConnection!
+  projectUpdates(
+    after: String
+    filter: ProjectUpdateFilter
+    first: Int
+    includeArchived: Boolean
+  ): ProjectUpdateConnection!
+  initiatives(after: String, first: Int, includeArchived: Boolean): InitiativeConnection!
+  initiativeUpdates(
+    after: String
+    first: Int
+    includeArchived: Boolean
+  ): InitiativeUpdateConnection!
+  initiativeToProjects(
+    after: String
+    first: Int
+    includeArchived: Boolean
+  ): InitiativeToProjectConnection!
+  documents(after: String, first: Int, includeArchived: Boolean): DocumentConnection!
+  issues(after: String, filter: IssueFilter, first: Int, includeArchived: Boolean): IssueConnection!
+  issue(id: String!): Issue!
+  issueRelations(after: String, first: Int, includeArchived: Boolean): IssueRelationConnection!
+  comments(
+    after: String
+    filter: CommentFilter
+    first: Int
+    includeArchived: Boolean
+  ): CommentConnection!
+  attachments(after: String, first: Int, includeArchived: Boolean): AttachmentConnection!
+  customViews(after: String, first: Int, includeArchived: Boolean): CustomViewConnection!
+  templates: [Template!]!
+}
+
+type ActorBot {
+  id: ID
+  name: String
+  type: String!
+  subType: String
+  userDisplayName: String
+}
+
+type Attachment {
+  id: ID!
+  title: String!
+  subtitle: String
+  url: String!
+  sourceType: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  creator: User
+  externalUserCreator: ExternalUser
+  issue: Issue!
+}
+
+type AttachmentConnection {
+  nodes: [Attachment!]!
+  pageInfo: PageInfo!
+}
+
+scalar Boolean
+
+type Comment {
+  id: ID!
+  body: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  editedAt: DateTime
+  archivedAt: DateTime
+  resolvedAt: DateTime
+  quotedText: String
+  url: String!
+  user: User
+  botActor: ActorBot
+  externalUser: ExternalUser
+  parent: Comment
+  resolvingUser: User
+  resolvingComment: Comment
+  issue: Issue
+  project: Project
+  projectUpdate: ProjectUpdate
+  initiative: Initiative
+  initiativeUpdate: InitiativeUpdate
+  documentContent: DocumentContent
+  reactions: [Reaction!]!
+}
+
+type CommentConnection {
+  nodes: [Comment!]!
+  pageInfo: PageInfo!
+}
+
+input CommentFilter {
+  issue: NullableIssueFilter
+  documentContent: NullableDocumentContentFilter
+  project: NullableProjectFilter
+  projectUpdate: NullableProjectUpdateFilter
+  initiative: NullableInitiativeFilter
+  initiativeUpdate: NullableInitiativeUpdateFilter
+}
+
+type CustomView {
+  id: ID!
+  name: String!
+  description: String
+  color: String
+  icon: String
+  modelName: String!
+  shared: Boolean!
+  slugId: String!
+  filterData: JSONObject!
+  projectFilterData: JSONObject
+  initiativeFilterData: JSONObject
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  team: Team
+  owner: User!
+  creator: User!
+}
+
+type CustomViewConnection {
+  nodes: [CustomView!]!
+  pageInfo: PageInfo!
+}
+
+type Cycle {
+  id: ID!
+  number: Float!
+  name: String
+  description: String
+  startsAt: DateTime!
+  endsAt: DateTime!
+  completedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  team: Team!
+  inheritedFrom: Cycle
+  issueCountHistory: [Float!]!
+  completedIssueCountHistory: [Float!]!
+  scopeHistory: [Float!]!
+  completedScopeHistory: [Float!]!
+  inProgressScopeHistory: [Float!]!
+}
+
+type CycleConnection {
+  nodes: [Cycle!]!
+  pageInfo: PageInfo!
+}
+
+input CycleFilter {
+  team: TeamFilter
+}
+
+scalar DateTime
+
+type Document {
+  id: ID!
+  title: String!
+  content: String
+  icon: String
+  color: String
+  slugId: String!
+  url: String!
+  sortOrder: Float!
+  trashed: Boolean
+  isWorkspaceLevel: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  hiddenAt: DateTime
+  creator: User
+  updatedBy: User
+  personalUser: User
+  team: Team
+  project: Project
+  initiative: Initiative
+  cycle: Cycle
+  parentDocument: Document
+  issue: Issue
+}
+
+type DocumentConnection {
+  nodes: [Document!]!
+  pageInfo: PageInfo!
+}
+
+type DocumentContent {
+  content: String
+  id: ID!
+  issue: Issue
+  document: Document
+}
+
+input DocumentFilter {
+  or: [DocumentFilter!]
+  team: NullableTeamFilter
+}
+
+type EntityExternalLink {
+  id: ID!
+  label: String!
+  url: String!
+  sortOrder: Float!
+  createdAt: DateTime!
+}
+
+type EntityExternalLinkConnection {
+  nodes: [EntityExternalLink!]!
+}
+
+type ExternalUser {
+  id: ID!
+  name: String!
+  displayName: String!
+  email: String
+}
+
+scalar Float
+
+scalar ID
+
+input IDComparator {
+  eq: ID
+  in: [ID!]
+}
+
+type Initiative {
+  id: ID!
+  name: String!
+  description: String
+  content: String
+  icon: String
+  color: String
+  slugId: String!
+  url: String!
+  status: InitiativeStatus!
+  visibility: InitiativeVisibility!
+  priority: Int!
+  sortOrder: Float!
+  startedAt: DateTime
+  completedAt: DateTime
+  targetDate: TimelessDate
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  trashed: Boolean
+  creator: User
+  owner: User
+  parentInitiative: Initiative
+  leadTeam: Team
+  links(first: Int): EntityExternalLinkConnection!
+}
+
+type InitiativeConnection {
+  nodes: [Initiative!]!
+  pageInfo: PageInfo!
+}
+
+enum InitiativeStatus {
+  Active
+  Canceled
+  Completed
+  Planned
+  Proposed
+}
+
+type InitiativeToProject {
+  id: ID!
+  sortOrder: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  initiative: Initiative!
+  project: Project!
+}
+
+type InitiativeToProjectConnection {
+  nodes: [InitiativeToProject!]!
+  pageInfo: PageInfo!
+}
+
+type InitiativeUpdate {
+  id: ID!
+  body: String!
+  health: InitiativeUpdateHealthType!
+  url: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  editedAt: DateTime
+  archivedAt: DateTime
+  user: User!
+  initiative: Initiative!
+}
+
+type InitiativeUpdateConnection {
+  nodes: [InitiativeUpdate!]!
+  pageInfo: PageInfo!
+}
+
+enum InitiativeUpdateHealthType {
+  atRisk
+  offTrack
+  onTrack
+}
+
+enum InitiativeVisibility {
+  private
+  public
+  restricted
+}
+
+scalar Int
+
+type Issue {
+  id: ID!
+  team: Team!
+  identifier: String!
+  number: Float!
+  title: String!
+  description: String
+  priority: Float!
+  estimate: Float
+  sortOrder: Float!
+  url: String!
+  trashed: Boolean
+  dueDate: TimelessDate
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  startedAt: DateTime
+  completedAt: DateTime
+  canceledAt: DateTime
+  autoArchivedAt: DateTime
+  autoClosedAt: DateTime
+  previousIdentifiers: [String!]!
+  labelIds: [String!]!
+  state: WorkflowState!
+  assignee: User
+  creator: User
+  delegate: User
+  parent: Issue
+  project: Project
+  projectMilestone: ProjectMilestone
+  cycle: Cycle
+  botActor: ActorBot
+  externalUserCreator: ExternalUser
+  sharedAccess: IssueSharedAccess!
+  subscribers(after: String, first: Int, includeDisabled: Boolean): UserConnection!
+  stateHistory(last: Int): IssueStateSpanConnection!
+}
+
+type IssueConnection {
+  nodes: [Issue!]!
+  pageInfo: PageInfo!
+}
+
+input IssueFilter {
+  team: TeamFilter
+}
+
+type IssueLabel {
+  id: ID!
+  name: String!
+  color: String!
+  description: String
+  isGroup: Boolean!
+  groupType: LabelGroupType
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  team: Team
+  parent: IssueLabel
+  inheritedFrom: IssueLabel
+  creator: User
+}
+
+type IssueLabelConnection {
+  nodes: [IssueLabel!]!
+  pageInfo: PageInfo!
+}
+
+input IssueLabelFilter {
+  team: NullableTeamFilter
+}
+
+type IssueRelation {
+  id: ID!
+  type: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  issue: Issue!
+  relatedIssue: Issue!
+}
+
+type IssueRelationConnection {
+  nodes: [IssueRelation!]!
+  pageInfo: PageInfo!
+}
+
+type IssueSharedAccess {
+  isShared: Boolean!
+}
+
+type IssueStateSpan {
+  id: ID!
+  stateId: ID!
+  startedAt: DateTime!
+  endedAt: DateTime
+}
+
+type IssueStateSpanConnection {
+  nodes: [IssueStateSpan!]!
+}
+
+scalar JSON
+
+scalar JSONObject
+
+enum LabelGroupType {
+  multiSelect
+  singleSelect
+}
+
+input NullableDocumentContentFilter {
+  issue: IssueFilter
+  document: DocumentFilter
+}
+
+input NullableInitiativeFilter {
+  null: Boolean
+}
+
+input NullableInitiativeUpdateFilter {
+  null: Boolean
+}
+
+input NullableIssueFilter {
+  team: TeamFilter
+}
+
+input NullableProjectFilter {
+  accessibleTeams: TeamCollectionFilter
+}
+
+input NullableProjectUpdateFilter {
+  project: ProjectFilter
+}
+
+input NullableTeamFilter {
+  id: IDComparator
+  null: Boolean
+}
+
+type Organization {
+  id: ID!
+  name: String!
+  urlKey: String!
+  previousUrlKeys: [String!]!
+  userCount: Int!
+  createdIssueCount: Int!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type Project {
+  id: ID!
+  name: String!
+  description: String!
+  content: String
+  icon: String
+  color: String!
+  slugId: String!
+  url: String!
+  priority: Int!
+  sortOrder: Float!
+  startDate: TimelessDate
+  targetDate: TimelessDate
+  startedAt: DateTime
+  completedAt: DateTime
+  canceledAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  trashed: Boolean
+  creator: User
+  lead: User
+  status: ProjectStatus!
+  teams(first: Int): TeamConnection!
+  members(first: Int, includeDisabled: Boolean): UserConnection!
+  externalLinks(first: Int): EntityExternalLinkConnection!
+}
+
+type ProjectConnection {
+  nodes: [Project!]!
+  pageInfo: PageInfo!
+}
+
+input ProjectFilter {
+  accessibleTeams: TeamCollectionFilter
+}
+
+type ProjectMilestone {
+  id: ID!
+  name: String!
+  description: String
+  status: ProjectMilestoneStatus!
+  sortOrder: Float!
+  targetDate: TimelessDate
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  project: Project!
+  documentContent: DocumentContent
+}
+
+type ProjectMilestoneConnection {
+  nodes: [ProjectMilestone!]!
+  pageInfo: PageInfo!
+}
+
+input ProjectMilestoneFilter {
+  project: NullableProjectFilter
+}
+
+enum ProjectMilestoneStatus {
+  done
+  next
+  overdue
+  unstarted
+}
+
+type ProjectStatus {
+  id: ID!
+  name: String!
+  type: ProjectStatusType!
+}
+
+enum ProjectStatusType {
+  backlog
+  canceled
+  completed
+  paused
+  planned
+  started
+}
+
+type ProjectUpdate {
+  id: ID!
+  body: String!
+  health: ProjectUpdateHealthType!
+  url: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  editedAt: DateTime
+  archivedAt: DateTime
+  user: User!
+  project: Project!
+}
+
+type ProjectUpdateConnection {
+  nodes: [ProjectUpdate!]!
+  pageInfo: PageInfo!
+}
+
+input ProjectUpdateFilter {
+  project: ProjectFilter
+}
+
+enum ProjectUpdateHealthType {
+  atRisk
+  offTrack
+  onTrack
+}
+
+type Reaction {
+  id: ID!
+  emoji: String!
+  user: User
+  externalUser: ExternalUser
+  createdAt: DateTime!
+}
+
+scalar String
+
+type Team {
+  id: ID!
+  key: String!
+  name: String!
+  visibility: TeamVisibility!
+  retiredAt: DateTime
+  issueCount(includeArchived: Boolean): Int!
+  members(first: Int): UserConnection!
+  displayName: String!
+  description: String
+  icon: String
+  color: String
+  timezone: String!
+  private: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  parent: Team
+  cyclesEnabled: Boolean!
+  cycleDuration: Float!
+  cycleCooldownTime: Float!
+  cycleStartDay: Float!
+  upcomingCycleCount: Float!
+  issueEstimationType: String!
+  issueEstimationAllowZero: Boolean!
+  issueEstimationExtended: Boolean!
+  defaultIssueEstimate: Float!
+  inheritWorkflowStatuses: Boolean!
+  inheritIssueEstimation: Boolean!
+  triageEnabled: Boolean!
+}
+
+input TeamCollectionFilter {
+  some: TeamFilter
+}
+
+type TeamConnection {
+  nodes: [Team!]!
+  pageInfo: PageInfo!
+}
+
+input TeamFilter {
+  id: IDComparator
+}
+
+type TeamMembership {
+  id: ID!
+  owner: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  user: User!
+  team: Team!
+}
+
+type TeamMembershipConnection {
+  nodes: [TeamMembership!]!
+  pageInfo: PageInfo!
+}
+
+enum TeamVisibility {
+  private
+  public
+  restricted
+}
+
+type Template {
+  id: ID!
+  name: String!
+  type: String!
+  description: String
+  content: String
+  templateData: JSON!
+  sortOrder: Float!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  team: Team
+  creator: User
+}
+
+scalar TimelessDate
+
+type User {
+  id: ID!
+  name: String!
+  displayName: String!
+  email: String!
+  active: Boolean!
+  admin: Boolean!
+  owner: Boolean!
+  guest: Boolean!
+  app: Boolean!
+  description: String
+  title: String
+  timezone: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+}
+
+type UserConnection {
+  nodes: [User!]!
+  pageInfo: PageInfo!
+}
+
+type WorkflowState {
+  id: ID!
+  name: String!
+  type: String!
+  color: String!
+  position: Float!
+  description: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  team: Team!
+  inheritedFrom: WorkflowState
+}
+
+type WorkflowStateConnection {
+  nodes: [WorkflowState!]!
+  pageInfo: PageInfo!
+}
+
+input WorkflowStateFilter {
+  team: TeamFilter
+}
