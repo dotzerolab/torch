@@ -5,6 +5,9 @@ import {
   attachment,
   handoffAttachment,
   idempotencyKey,
+  importConnection,
+  importItem,
+  importRun,
   invite,
   loginToken,
   mcpCall,
@@ -13,7 +16,19 @@ import {
   oauthCode,
   session,
 } from '@torch/shared/db/schema';
-import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import { pruneEvents } from '../events/retention.ts';
 import { stagingKeyOf } from '../files/keys.ts';
@@ -33,7 +48,11 @@ export type CleanupCounts = {
   events: number;
   /** Rows of connected clients that ended: see `cleanupMcpAccess`. */
   mcpAccess: McpAccessCounts;
+  /** Staging rows and ended runs of the import: see `cleanupImports`. */
+  imports: ImportCleanupCounts;
 };
+
+export type ImportCleanupCounts = { items: number; runs: number };
 
 export type McpAccessCounts = { codes: number; calls: number; tokens: number; grants: number };
 
@@ -75,6 +94,7 @@ export async function cleanupExpiredRows(
   const pendingHandoffFiles = storage ? await removeStaleHandoffFiles(orm, now, storage) : 0;
   const events = await pruneEvents(orm, now);
   const mcpAccess = await cleanupMcpAccess(orm, now);
+  const imports = await cleanupImports(orm, now);
   return {
     loginTokens: loginTokens.rowCount ?? 0,
     sessions: sessions.rowCount ?? 0,
@@ -84,7 +104,117 @@ export async function cleanupExpiredRows(
     pendingHandoffFiles,
     events,
     mcpAccess,
+    imports,
   };
+}
+
+const ENDED_RUN = ['done', 'failed', 'canceled'] as const;
+const ACTIVE_RUN = ['queued', 'running', 'paused'] as const;
+const IMPORT_ITEM_BATCH = 5000;
+
+/**
+ * What the import leaves behind, in the order that keeps each rule simple:
+ * 1. A run that is queued, running or paused and has shown no sign of life for over 24 hours (its lease ran out that
+ *    long ago, or it has no lease and was created that long ago) becomes `failed` with the code `idle`. The update
+ *    checks the lease again itself, so a runner that renewed it in the meantime keeps its run.
+ * 2. The staging rows of every run that has ended go, in batches (a run can stage a hundred thousand issues). The report
+ *    notes and the run row stay.
+ * 3. The sealed key of a connection goes once it is past its expiry, or the connection has ended. The key is also removed
+ *    when an import ends and when it is disconnected; this is the net under both.
+ * 4. A run that ended over 90 days ago goes with its notes, except the last finished import of each workspace and the
+ *    dry run that any run that stays points to (deleting it would break the reference, and the report that people
+ *    read before importing belongs to the import it led to). A run that is still active is never removed.
+ * `items` counts the staging rows removed and `runs` the runs removed. Running it again at the same `now` removes nothing.
+ */
+export async function cleanupImports(
+  orm: Orm,
+  now: Date,
+  opts: { batch?: number } = {},
+): Promise<ImportCleanupCounts> {
+  const batch = opts.batch ?? IMPORT_ITEM_BATCH;
+  const before = (ms: number) => new Date(now.getTime() - ms);
+
+  await orm
+    .update(importRun)
+    .set({ status: 'failed', errorCode: 'idle', finishedAt: now })
+    .where(
+      and(
+        inArray(importRun.status, ACTIVE_RUN),
+        lt(sql`coalesce(${importRun.leaseUntil}, ${importRun.createdAt})`, before(DAY_MS)),
+      ),
+    );
+
+  let items = 0;
+  for (;;) {
+    const chunk = orm
+      .select({ position: sql`ctid` })
+      .from(importItem)
+      .where(
+        inArray(
+          importItem.runId,
+          orm
+            .select({ id: importRun.id })
+            .from(importRun)
+            .where(inArray(importRun.status, ENDED_RUN)),
+        ),
+      )
+      .limit(batch);
+    const gone = await orm.delete(importItem).where(inArray(sql`ctid`, chunk));
+    items += gone.rowCount ?? 0;
+    if ((gone.rowCount ?? 0) < batch) break;
+  }
+
+  await orm
+    .update(importConnection)
+    .set({ keyCiphertext: null })
+    .where(
+      and(
+        isNotNull(importConnection.keyCiphertext),
+        or(lt(importConnection.expiresAt, now), isNotNull(importConnection.endedAt)),
+      ),
+    );
+
+  const old = await orm
+    .select({ id: importRun.id })
+    .from(importRun)
+    .where(
+      and(
+        inArray(importRun.status, ENDED_RUN),
+        lt(sql`coalesce(${importRun.finishedAt}, ${importRun.createdAt})`, before(90 * DAY_MS)),
+      ),
+    );
+  if (old.length === 0) return { items, runs: 0 };
+
+  const lastImports = await orm
+    .selectDistinctOn([importRun.workspaceId], { id: importRun.id })
+    .from(importRun)
+    .where(and(eq(importRun.kind, 'import'), eq(importRun.status, 'done')))
+    .orderBy(importRun.workspaceId, desc(importRun.finishedAt), desc(importRun.createdAt));
+  const removable = new Set(old.map((row) => row.id));
+  for (const row of lastImports) removable.delete(row.id);
+
+  // A run that stays keeps the dry run it points to. A dry run that stays could in turn point at another (not today),
+  // so go on until nothing more is added.
+  for (let changed = true; changed && removable.size > 0; ) {
+    changed = false;
+    const referenced = await orm
+      .select({ id: importRun.dryRunId })
+      .from(importRun)
+      .where(and(isNotNull(importRun.dryRunId), notInArray(importRun.id, [...removable])));
+    for (const { id } of referenced) {
+      if (id && removable.delete(id)) changed = true;
+    }
+  }
+  if (removable.size === 0) return { items, runs: 0 };
+
+  try {
+    const gone = await orm.delete(importRun).where(inArray(importRun.id, [...removable]));
+    return { items, runs: gone.rowCount ?? 0 };
+  } catch (error) {
+    // A run that started pointing at one of these dry runs since it was read: the next pass sees it and keeps it.
+    if (errorCode(error) === '23503') return { items, runs: 0 };
+    throw error;
+  }
 }
 
 /**
@@ -234,7 +364,7 @@ export function startCleanupSchedule(
     try {
       const counts = await cleanupExpiredRows(orm, now(), opts.storage);
       log(
-        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}, unfinished handoff files: ${counts.pendingHandoffFiles}, mcp codes: ${counts.mcpAccess.codes}, calls: ${counts.mcpAccess.calls}, tokens: ${counts.mcpAccess.tokens}, grants: ${counts.mcpAccess.grants}`,
+        `cleanup removed login tokens: ${counts.loginTokens}, sessions: ${counts.sessions}, invites: ${counts.invites}, idempotency keys: ${counts.idempotencyKeys}, unfinished uploads: ${counts.pendingAttachments}, unfinished handoff files: ${counts.pendingHandoffFiles}, mcp codes: ${counts.mcpAccess.codes}, calls: ${counts.mcpAccess.calls}, tokens: ${counts.mcpAccess.tokens}, grants: ${counts.mcpAccess.grants}, import rows: ${counts.imports.items}, runs: ${counts.imports.runs}`,
       );
     } catch (error) {
       console.error(

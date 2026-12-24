@@ -244,6 +244,15 @@ shown again and never written to a log.
   largest file one import copies and the most one run copies in all. Whole numbers of bytes; the file limit must not
   exceed the total.
 
+**Going back from the import tables.** Migration 0018 only adds: five tables (`import_connection`, `import_run`,
+`import_item`, `import_note`, `embedded_file`) and two nullable columns (`external_ref.base`, `team.moving_from`). It
+changes no existing row, so the previous version of the server runs on the new schema as it is. To go back, revert the
+release; to switch the feature off without a deploy, unset `SECRETS_KEY` and restart. Two things to know if the code goes
+back while a team is being moved: the older code does not read `team.moving_from`, so new issues would be possible in that
+team again (and the next import could meet a number that is already taken), and the files a text refers to as `embed:`
+show as plain text. Taking the tables and the columns out is a manual step, done by the person who runs the instance after
+a backup of the database; it is not scripted and no statement for it is given here.
+
 ## 10. Notification email
 
 Handoffs, nudges, mentions, assignments and followed changes can also arrive by email. Each person chooses which kinds
