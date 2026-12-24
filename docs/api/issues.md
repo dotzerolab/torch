@@ -198,6 +198,7 @@ do not know. Answers are never cached (`Cache-Control: no-store`).
 | 409    | `cycle_closed`                                | The cycle is completed: an issue cannot move into it.                      |
 | 409    | `relation_exists`                             | These two issues already have this relation.                               |
 | 409    | `external_ref_exists`                         | Another issue holds this `source` and `id`.                                |
+| 409    | `team_moving`                                 | Creating an issue in a team that is being moved in from another tool. Editing, commenting and files are not affected. |
 | 409    | `label_name_taken`                            | A label of this scope already has the name.                                |
 | 409    | `workflow_state_name_taken`                   | A state of this team already has the name.                                 |
 | 413    | `invalid_input`                               | The body is too large.                                                     |

@@ -69,6 +69,14 @@ const TABLE_COVERAGE: Record<string, Coverage> = {
   member_token: { object: 'member_token' },
   mcp_grant: { object: 'mcp_grant' },
   mcp_call: { object: 'mcp_call' },
+  import_connection: { object: 'import' },
+  import_run: { object: 'import' },
+  import_item: { object: 'import' },
+  import_note: { object: 'import' },
+  embedded_file: {
+    system:
+      'a file held by a text; read only through the object that holds it (an issue, document, project, update or initiative), whose access decides',
+  },
   oauth_code: { system: 'authorization codes, read only by the token endpoint' },
 };
 

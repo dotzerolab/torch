@@ -937,7 +937,7 @@
             }
           },
           "409": {
-            "description": "Refused: `external_ref_exists`.",
+            "description": "Refused: `external_ref_exists`, `team_moving`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1578,6 +1578,7 @@
               "not_found",
               "parent_cycle",
               "rate_limited",
+              "team_moving",
               "unauthenticated"
             ]
           },

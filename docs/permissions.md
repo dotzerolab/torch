@@ -265,6 +265,24 @@ of the client next to it ("via Example client").
 - **The audit log** records when a personal token is created or revoked (scopes and lifetime, never the name) and when
   a connection is made, revoked or its refresh credential is reused.
 
+## Moving a workspace in from another tool
+
+Connecting to the other tool, running a dry run or an import, and finishing the move are for **owners and admins**.
+A member or a guest gets 403, and a service account, which is a guest, can never run one.
+
+- **A recent sign-in is needed.** These actions also ask that the person signed in during the last 60 minutes. The time
+  is the one the session row was created at, which never moves: using the session does not make an old sign-in recent.
+  A session that is older answers `sign_in_again`, and signing in again is all that is needed.
+- **Only a person's own session.** A bearer token of any kind, a service token, a personal token or a connected client's
+  token, never reaches these routes, whatever role the person has.
+- **Every step is in the audit log** (connected, disconnected, dry run started, started, completed, canceled, finished),
+  with ids and counts only.
+- **While a team is being moved it takes no new issues.** Creating an issue in it answers 409 `team_moving` on every
+  surface (the web app, `/api/v1`, connected clients), after the permission check: a person who cannot see the team
+  still gets 404, and the number is not used. Editing, commenting and files go on as usual. The team's cycles are not
+  started, closed or rolled over, and completing one by hand answers 409 `team_moving`, until an administrator finishes
+  the move; the first pass after that catches up once.
+
 ## Who sees email addresses
 
 Owners and admins, in the member list and the invitation list, and nobody else. The member profile that syncs to

@@ -54,6 +54,7 @@ import {
   canReadHandoff,
   canReadNotification,
   canRemoveAttachment,
+  canRunImport,
   canSearchIssues,
   canSeeAllMcpAccess,
   canSeeCycle,
@@ -642,6 +643,11 @@ export const MATRIX: Record<ObjectType, MatrixRow[]> = {
     row('list', true, true, false, false, "another member's row"),
     NOBODY('list', 'other workspace'),
   ],
+  import: [
+    // Bringing a workspace in from another tool (connect, dry run, import, finish the move): owner and admin. It acts on
+    // the actor's own workspace, so it has no target and no row for another one. A service account is a guest.
+    row('run', true, true, false, false),
+  ],
 };
 
 // ---- fixtures, in memory ----
@@ -1065,6 +1071,9 @@ const EVALUATORS: Record<ObjectType, Record<string, Evaluate>> = {
   mcp_call: {
     list: (s) => canSeeMcpCalls(s.actor, s.mcpRow),
   },
+  import: {
+    run: (s) => canRunImport(s.actor),
+  },
 };
 
 /**
@@ -1093,6 +1102,7 @@ const ROLE_ONLY = new Set([
   'handoff: upload a file as a deactivated person',
   'notification: see a subject without a team',
   'member_token: list every member',
+  'import: run',
   // Initiatives are workspace-wide and the service reads them by workspace: no team or project to be in another one.
   'initiative: view',
   'initiative: create',

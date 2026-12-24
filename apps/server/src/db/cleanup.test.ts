@@ -4,6 +4,10 @@ import {
   handoff,
   handoffAttachment,
   idempotencyKey,
+  importConnection,
+  importItem,
+  importNote,
+  importRun,
   invite,
   inviteTeam,
   loginToken,
@@ -13,6 +17,7 @@ import {
   oauthCode,
   session,
 } from '@torch/shared/db/schema';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Orm } from '../db.ts';
 import { createFakeStorage } from '../files/fake-storage.ts';
@@ -22,7 +27,12 @@ import {
   type WorkspaceFixture,
   withTempDatabase,
 } from '../test/fixtures.ts';
-import { cleanupExpiredRows, cleanupMcpAccess, startCleanupSchedule } from './cleanup.ts';
+import {
+  cleanupExpiredRows,
+  cleanupImports,
+  cleanupMcpAccess,
+  startCleanupSchedule,
+} from './cleanup.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -223,6 +233,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingHandoffFiles: 0,
         events: 0,
         mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
+        imports: { items: 0, runs: 0 },
       });
       expect(second).toEqual({
         loginTokens: 0,
@@ -233,6 +244,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingHandoffFiles: 0,
         events: 0,
         mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
+        imports: { items: 0, runs: 0 },
       });
     });
   });
@@ -262,6 +274,7 @@ describe.skipIf(!databaseUrl)('cleanupExpiredRows', () => {
         pendingHandoffFiles: 0,
         events: 0,
         mcpAccess: { codes: 0, calls: 0, tokens: 0, grants: 0 },
+        imports: { items: 0, runs: 0 },
       });
     });
   });
@@ -865,6 +878,361 @@ describe.skipIf(!databaseUrl)('cleanup of connected-client rows', () => {
       expect(lines[0]).toContain('mcp codes: 0, calls: 0, tokens: 1, grants: 0');
       expect(lines[0]).not.toContain('Private laptop name');
       expect(lines[0]).not.toContain('trch');
+    });
+  });
+});
+
+describe.skipIf(!databaseUrl)('cleanup of imports', () => {
+  const HOURS = 60 * MINUTE;
+  type RunStatus = typeof importRun.$inferSelect.status;
+
+  /** One workspace with one connection; `run` adds runs (each workspace may hold one active run at a time). */
+  async function world(db: { orm: Orm }) {
+    const f = await createWorkspaceFixture(db.orm);
+    const [connection] = await db.orm
+      .insert(importConnection)
+      .values({
+        workspaceId: f.workspaceId,
+        source: 'linear',
+        orgId: 'org-1',
+        orgName: 'Example Org',
+        keyOwnerName: 'Example Person',
+        createdBy: f.members.owner.id,
+        expiresAt: later(DAY),
+        keyCiphertext: 'v1.a.b.c',
+        createdAt: ago(200 * DAY),
+      })
+      .returning();
+    if (!connection) throw new Error('no connection');
+    let serial = 0;
+    const run = async (over: Partial<typeof importRun.$inferInsert> & { items?: number } = {}) => {
+      const { items = 0, ...values } = over;
+      const [row] = await db.orm
+        .insert(importRun)
+        .values({
+          workspaceId: f.workspaceId,
+          connectionId: connection.id,
+          kind: 'import',
+          status: 'done',
+          options: {},
+          optionsHash: 'a'.repeat(64),
+          startedBy: f.members.owner.id,
+          createdAt: ago(DAY),
+          finishedAt: ago(DAY),
+          ...values,
+        })
+        .returning();
+      if (!row) throw new Error('no run');
+      if (items > 0) {
+        await db.orm.insert(importItem).values(
+          Array.from({ length: items }, () => ({
+            workspaceId: f.workspaceId,
+            runId: row.id,
+            kind: 'issue' as const,
+            externalId: `ext-${++serial}`,
+            payload: {},
+          })),
+        );
+      }
+      await db.orm.insert(importNote).values({
+        workspaceId: f.workspaceId,
+        runId: row.id,
+        code: 'conflict',
+        severity: 'warning',
+      });
+      return row;
+    };
+    return { f, connection, run };
+  }
+
+  const itemsOf = async (db: { orm: Orm }, runId: string) =>
+    (await db.orm.select().from(importItem).where(eq(importItem.runId, runId))).length;
+  const runOf = async (db: { orm: Orm }, id: string) =>
+    (await db.orm.select().from(importRun).where(eq(importRun.id, id)))[0];
+  const notesOf = async (db: { orm: Orm }, runId: string) =>
+    (await db.orm.select().from(importNote).where(eq(importNote.runId, runId))).length;
+
+  it('removes the staging rows of runs that ended, and nothing else of them', async () => {
+    await withTempDatabase(async (db) => {
+      const ended: RunStatus[] = ['done', 'failed', 'canceled'];
+      const kept: string[] = [];
+      for (const status of ended) {
+        const w = await world(db);
+        const r = await w.run({ status, items: 3 });
+        kept.push(r.id);
+      }
+
+      const counts = await cleanupImports(db.orm, NOW);
+
+      expect(counts).toEqual({ items: 9, runs: 0 });
+      for (const id of kept) {
+        expect(await itemsOf(db, id)).toBe(0);
+        expect(await runOf(db, id)).toBeDefined();
+        expect(await notesOf(db, id)).toBe(1);
+      }
+    });
+  });
+
+  it('a run whose lease is over 24 hours old becomes failed with the code idle, and loses its staging rows', async () => {
+    await withTempDatabase(async (db) => {
+      for (const status of ['queued', 'running', 'paused'] as const) {
+        const w = await world(db);
+        const idle = await w.run({
+          status,
+          items: 2,
+          createdAt: ago(3 * DAY),
+          startedAt: ago(3 * DAY),
+          finishedAt: null,
+          leaseUntil: ago(24 * HOURS + MINUTE),
+        });
+
+        const counts = await cleanupImports(db.orm, NOW);
+
+        expect(counts.items, status).toBe(2);
+        const after = await runOf(db, idle.id);
+        expect(after, status).toMatchObject({ status: 'failed', errorCode: 'idle' });
+        expect(after?.finishedAt?.getTime(), status).toBe(NOW.getTime());
+        expect(await itemsOf(db, idle.id), status).toBe(0);
+        // The workspace can start another run now: the failed one no longer counts as active.
+        await expect(w.run({ status: 'queued' })).resolves.toBeDefined();
+      }
+    });
+  });
+
+  it('a run with no lease is judged by when it was created (23 hours: kept, 25 hours: idle)', async () => {
+    await withTempDatabase(async (db) => {
+      const young = await world(db);
+      const fresh = await young.run({
+        status: 'queued',
+        items: 1,
+        createdAt: ago(23 * HOURS),
+        finishedAt: null,
+        leaseUntil: null,
+      });
+      const old = await world(db);
+      const stale = await old.run({
+        status: 'queued',
+        items: 1,
+        createdAt: ago(25 * HOURS),
+        finishedAt: null,
+        leaseUntil: null,
+      });
+
+      await cleanupImports(db.orm, NOW);
+
+      expect(await runOf(db, fresh.id)).toMatchObject({ status: 'queued', errorCode: null });
+      expect(await itemsOf(db, fresh.id)).toBe(1);
+      expect(await runOf(db, stale.id)).toMatchObject({ status: 'failed', errorCode: 'idle' });
+    });
+  });
+
+  it('a running import with a fresh lease is never touched, however old the run is', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      const live = await w.run({
+        status: 'running',
+        items: 4,
+        createdAt: ago(200 * DAY),
+        startedAt: ago(200 * DAY),
+        finishedAt: null,
+        leaseUntil: later(MINUTE),
+      });
+      const justExpired = await (await world(db)).run({
+        status: 'running',
+        items: 1,
+        createdAt: ago(5 * DAY),
+        finishedAt: null,
+        leaseUntil: ago(23 * HOURS),
+      });
+
+      const counts = await cleanupImports(db.orm, NOW);
+
+      expect(counts).toEqual({ items: 0, runs: 0 });
+      expect(await runOf(db, live.id)).toMatchObject({ status: 'running', errorCode: null });
+      expect(await itemsOf(db, live.id)).toBe(4);
+      expect(await runOf(db, justExpired.id)).toMatchObject({ status: 'running' });
+      expect(await itemsOf(db, justExpired.id)).toBe(1);
+    });
+  });
+
+  it('clears the sealed key once it has expired, and also once the connection has ended', async () => {
+    await withTempDatabase(async (db) => {
+      const open = await world(db);
+      const expired = await world(db);
+      const ended = await world(db);
+      await db.orm
+        .update(importConnection)
+        .set({ expiresAt: ago(MINUTE) })
+        .where(eq(importConnection.id, expired.connection.id));
+      await db.orm
+        .update(importConnection)
+        .set({ endedAt: ago(HOURS) })
+        .where(eq(importConnection.id, ended.connection.id));
+
+      await cleanupImports(db.orm, NOW);
+
+      const key = async (id: string) =>
+        (await db.orm.select().from(importConnection).where(eq(importConnection.id, id)))[0]
+          ?.keyCiphertext;
+      expect(await key(open.connection.id)).toBe('v1.a.b.c');
+      expect(await key(expired.connection.id)).toBeNull();
+      expect(await key(ended.connection.id)).toBeNull();
+    });
+  });
+
+  it('removes runs 90 days after they ended, with their notes and rows, and keeps the ones inside the window', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      const old = await w.run({
+        status: 'failed',
+        createdAt: ago(100 * DAY),
+        finishedAt: ago(91 * DAY),
+      });
+      const recent = await w.run({
+        status: 'failed',
+        createdAt: ago(100 * DAY),
+        finishedAt: ago(89 * DAY),
+      });
+      const never = await w.run({ status: 'canceled', createdAt: ago(91 * DAY), finishedAt: null });
+
+      const counts = await cleanupImports(db.orm, NOW);
+
+      expect(counts.runs).toBe(2);
+      expect(await runOf(db, old.id)).toBeUndefined();
+      expect(await notesOf(db, old.id)).toBe(0);
+      expect(await runOf(db, never.id)).toBeUndefined();
+      expect(await runOf(db, recent.id)).toBeDefined();
+      expect(await notesOf(db, recent.id)).toBe(1);
+    });
+  });
+
+  it('keeps the last finished import of a workspace, however old, and removes the older ones', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      const older = await w.run({ createdAt: ago(300 * DAY), finishedAt: ago(299 * DAY) });
+      const last = await w.run({ createdAt: ago(200 * DAY), finishedAt: ago(199 * DAY) });
+      const failedAfter = await w.run({
+        status: 'failed',
+        createdAt: ago(150 * DAY),
+        finishedAt: ago(149 * DAY),
+      });
+      const other = await world(db);
+      const otherLast = await other.run({ createdAt: ago(400 * DAY), finishedAt: ago(399 * DAY) });
+
+      const counts = await cleanupImports(db.orm, NOW);
+
+      expect(counts.runs).toBe(2);
+      expect(await runOf(db, older.id)).toBeUndefined();
+      expect(await runOf(db, failedAfter.id)).toBeUndefined();
+      expect(await runOf(db, last.id)).toBeDefined();
+      expect(await notesOf(db, last.id)).toBe(1);
+      expect(await runOf(db, otherLast.id)).toBeDefined();
+    });
+  });
+
+  it('keeps the dry run that a kept run points to, and removes both when neither is kept', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      // Old pair: an import and its dry run, both over 90 days, both followed by a later import: removed together.
+      const dryOld = await w.run({
+        kind: 'dry_run',
+        createdAt: ago(300 * DAY),
+        finishedAt: ago(299 * DAY),
+      });
+      const importOld = await w.run({
+        dryRunId: dryOld.id,
+        createdAt: ago(298 * DAY),
+        finishedAt: ago(297 * DAY),
+      });
+      // The last finished import points to a dry run that is itself over 90 days old: the dry run stays.
+      const dryOfLast = await w.run({
+        kind: 'dry_run',
+        createdAt: ago(200 * DAY),
+        finishedAt: ago(199 * DAY),
+      });
+      const last = await w.run({
+        dryRunId: dryOfLast.id,
+        createdAt: ago(198 * DAY),
+        finishedAt: ago(197 * DAY),
+      });
+      // A run inside the window points to an old dry run too.
+      const dryOfRecent = await w.run({
+        kind: 'dry_run',
+        createdAt: ago(120 * DAY),
+        finishedAt: ago(119 * DAY),
+      });
+      const recent = await w.run({
+        status: 'failed',
+        dryRunId: dryOfRecent.id,
+        createdAt: ago(10 * DAY),
+        finishedAt: ago(9 * DAY),
+      });
+
+      const counts = await cleanupImports(db.orm, NOW);
+
+      expect(counts.runs).toBe(2);
+      expect(await runOf(db, importOld.id)).toBeUndefined();
+      expect(await runOf(db, dryOld.id)).toBeUndefined();
+      expect(await runOf(db, last.id)).toBeDefined();
+      expect(await runOf(db, dryOfLast.id)).toBeDefined();
+      expect(await notesOf(db, dryOfLast.id)).toBe(1);
+      expect(await runOf(db, recent.id)).toBeDefined();
+      expect(await runOf(db, dryOfRecent.id)).toBeDefined();
+      // Nothing is dangling and a second pass is quiet.
+      expect(await cleanupImports(db.orm, NOW)).toEqual({ items: 0, runs: 0 });
+    });
+  });
+
+  it('never removes a run that is still active, whatever its age', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      const active = await w.run({
+        status: 'paused',
+        createdAt: ago(500 * DAY),
+        finishedAt: null,
+        leaseUntil: later(HOURS),
+      });
+
+      await cleanupImports(db.orm, NOW);
+
+      expect(await runOf(db, active.id)).toMatchObject({ status: 'paused' });
+    });
+  });
+
+  it('removes a large staging table in more than one batch, and a second pass finds nothing', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      const run = await w.run({ status: 'done', items: 2500 });
+
+      const first = await cleanupImports(db.orm, NOW, { batch: 1000 });
+      const second = await cleanupImports(db.orm, NOW, { batch: 1000 });
+
+      expect(first.items).toBe(2500);
+      expect(second.items).toBe(0);
+      expect(await itemsOf(db, run.id)).toBe(0);
+    });
+  });
+
+  it('is part of the 6-hour cleanup: counts in the result and in the log line, nothing else', async () => {
+    await withTempDatabase(async (db) => {
+      const w = await world(db);
+      await w.run({ status: 'done', items: 2 });
+      const second = await world(db);
+      await second.run({ status: 'failed', createdAt: ago(200 * DAY), finishedAt: ago(199 * DAY) });
+      await second.run({ createdAt: ago(100 * DAY), finishedAt: ago(99 * DAY) });
+      const lines: string[] = [];
+
+      const first = await cleanupExpiredRows(db.orm, NOW);
+      expect(first.imports).toEqual({ items: 2, runs: 1 });
+      expect((await cleanupExpiredRows(db.orm, NOW)).imports).toEqual({ items: 0, runs: 0 });
+
+      const stop = startCleanupSchedule(db.orm, {
+        now: () => NOW,
+        log: (line) => lines.push(line),
+      });
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      stop();
+      expect(lines[0]).toContain('import rows: 0, runs: 0');
     });
   });
 });

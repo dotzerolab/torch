@@ -13,6 +13,7 @@ import { startHandoffRelease } from './handoffs/release.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
 import { startNotificationConsumer } from './notifications/schedule.ts';
 import { McpConfigError, readMcpConfig } from './oauth/config.ts';
+import { readSecretsConfig, SecretsConfigError } from './secrets/config.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -63,6 +64,18 @@ try {
   console.error(error.message);
   process.exit(1);
 }
+
+// Secrets at rest (the key of the tool an import reads from) and the import's size limits. A wrong value stops the server
+// here; the message names the variable and never the value. Without SECRETS_KEY the import is off.
+let secrets: ReturnType<typeof readSecretsConfig>;
+try {
+  secrets = readSecretsConfig(process.env);
+} catch (error) {
+  if (!(error instanceof SecretsConfigError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
+if (!secrets.key) console.info('SECRETS_KEY is not set: the import is off');
 
 // Attachments need object storage. Without S3_ENDPOINT the server runs without them and says so.
 let storageConfig: ReturnType<typeof readStorageConfig>;

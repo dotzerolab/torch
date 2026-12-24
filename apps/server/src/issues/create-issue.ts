@@ -24,7 +24,13 @@ import { type ClientActor, withClientOf } from '../permissions/load-actor.ts';
 import { landingState } from '../triage/landing.ts';
 import { isUniqueViolation } from '../util/pg-error.ts';
 import { type ExternalRefDto, type IssueDto, toIssueDto } from './dto.ts';
-import { type IssueApiError, IssueRefusal, invalidReference, refusal } from './errors.ts';
+import {
+  type IssueApiError,
+  IssueRefusal,
+  invalidReference,
+  refusal,
+  TEAM_MOVING_MESSAGE,
+} from './errors.ts';
 import { resolvePlanning } from './planning-refs.ts';
 import {
   keepLastLabelPerGroup,
@@ -74,6 +80,8 @@ export async function createIssue(
 
 const fail = (error: IssueApiError): CreateIssueResult => ({ ok: false, error });
 
+const teamMoving = () => refusal('team_moving', 409, { message: TEAM_MOVING_MESSAGE });
+
 async function createInTransaction(
   tx: Tx,
   requested: ClientActor,
@@ -112,7 +120,13 @@ async function createRows(
   const actor: ClientActor = withClientOf(fresh, requested);
 
   const [teamRow] = await tx
-    .select({ id: team.id, workspaceId: team.workspaceId, private: team.private, key: team.key })
+    .select({
+      id: team.id,
+      workspaceId: team.workspaceId,
+      private: team.private,
+      key: team.key,
+      movingFrom: team.movingFrom,
+    })
     .from(team)
     .where(and(eq(team.workspaceId, actor.workspaceId), eq(team.id, data.teamId)));
   if (!teamRow) throw refusal('not_found', 404);
@@ -123,8 +137,13 @@ async function createRows(
   };
   if (!canSeeTeam(actor, access)) throw refusal('not_found', 404);
   if (!canCreateIssue(actor, access)) throw refusal('forbidden', 403);
+  // A team that is being moved in from another tool takes no new issue: its numbers belong to the import. This comes
+  // after the permission checks, so a person who cannot see the team still learns nothing, and before the counter.
+  if (teamRow.movingFrom !== null) throw teamMoving();
 
   // ---- the number ----
+  // The hold is checked again by the update that takes the number: the row read above is not locked, so a hold that was
+  // set after the read (the import's first step) is seen here, once the update has the lock, and the number is not used.
   // The team row lock comes FIRST, before the state lock below: the archive of a state locks the team, then the state,
   // so a create that took the state first and the team second would close a deadlock cycle with it. The update takes
   // the lock: creates in one team queue here, so numbers are 1, 2, 3 with no gap and no duplicate. Every refusal
@@ -132,9 +151,16 @@ async function createRows(
   const [counter] = await tx
     .update(team)
     .set({ issueCounter: sql`${team.issueCounter} + 1` })
-    .where(and(eq(team.workspaceId, actor.workspaceId), eq(team.id, teamRow.id)))
+    .where(
+      and(
+        eq(team.workspaceId, actor.workspaceId),
+        eq(team.id, teamRow.id),
+        isNull(team.movingFrom),
+      ),
+    )
     .returning({ number: team.issueCounter });
-  if (!counter) throw refusal('not_found', 404);
+  // The team was read a moment ago, so no row here means that it was held in between.
+  if (!counter) throw teamMoving();
 
   // ---- references: all of them are checked before the row is written ----
   const states = await tx

@@ -26,14 +26,23 @@ import type { McpScope } from '../mcp-scopes.ts';
 import {
   ACTIVITY_CLIENTS,
   EMAIL_STATUSES,
+  EMBEDDED_FILE_OWNER_TYPES,
+  EMBEDDED_FILE_STATUSES,
   ESTIMATE_SCALES,
   HANDOFF_STATUSES,
+  IMPORT_KINDS,
+  IMPORT_NOTE_SEVERITIES,
+  IMPORT_PHASES,
+  IMPORT_RUN_KINDS,
+  IMPORT_RUN_STATUSES,
+  IMPORT_SOURCES,
   ISSUE_RELATION_TYPES,
   MEMBER_KINDS,
   MEMBER_LOCALES,
   MEMBER_ROLES,
   PROJECT_HEALTHS,
   PROJECT_STATUSES,
+  STAGED_KINDS,
   WORKFLOW_STATE_TYPES,
 } from './enums.ts';
 
@@ -41,11 +50,27 @@ export {
   ACTIVITY_CLIENTS,
   type ActivityClient,
   EMAIL_STATUSES,
+  EMBEDDED_FILE_OWNER_TYPES,
+  EMBEDDED_FILE_STATUSES,
   type EmailStatus,
+  type EmbeddedFileOwnerType,
+  type EmbeddedFileStatus,
   ESTIMATE_SCALES,
   type EstimateScale,
   HANDOFF_STATUSES,
   type HandoffStatus,
+  IMPORT_KINDS,
+  IMPORT_NOTE_SEVERITIES,
+  IMPORT_PHASES,
+  IMPORT_RUN_KINDS,
+  IMPORT_RUN_STATUSES,
+  IMPORT_SOURCES,
+  type ImportKind,
+  type ImportNoteSeverity,
+  type ImportPhase,
+  type ImportRunKind,
+  type ImportRunStatus,
+  type ImportSource,
   ISSUE_RELATION_TYPES,
   type IssueRelationType,
   MEMBER_KINDS,
@@ -58,6 +83,8 @@ export {
   PROJECT_STATUSES,
   type ProjectHealth,
   type ProjectStatus,
+  STAGED_KINDS,
+  type StagedKind,
   WORKFLOW_STATE_TYPES,
   type WorkflowStateType,
 } from './enums.ts';
@@ -90,6 +117,13 @@ export const AUDIT_ACTIONS = [
   'mcp_grant.created',
   'mcp_grant.revoked',
   'mcp_grant.refresh_reuse_detected',
+  'import.connected',
+  'import.disconnected',
+  'import.dry_run_started',
+  'import.started',
+  'import.completed',
+  'import.canceled',
+  'import.finished',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -103,6 +137,8 @@ export const AUDIT_TARGET_TYPES = [
   'service_token',
   'member_token',
   'mcp_grant',
+  'import_connection',
+  'import_run',
 ] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
@@ -185,6 +221,13 @@ export const team = pgTable(
       .$type<(typeof ESTIMATE_SCALES)[number]>()
       .notNull()
       .default('fibonacci'),
+    /**
+     * Set from the first import until an admin finishes the move: the team is still being moved from another tool.
+     * While it is set, whatever gives an issue a number in this team (creating one today, moving one between teams
+     * if that is ever built) must respect the hold, so an identifier can never clash with the ones the import brings;
+     * the cycle tick skips the team too. Edits, comments and files stay allowed.
+     */
+    movingFrom: text('moving_from').$type<(typeof IMPORT_SOURCES)[number]>(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -195,6 +238,10 @@ export const team = pgTable(
     check('team_cycle_start_weekday_range', sql`${t.cycleStartWeekday} between 1 and 7`),
     check('team_cycle_start_minute_range', sql`${t.cycleStartMinute} between 0 and 1439`),
     check('team_cycle_upcoming_range', sql`${t.cycleUpcoming} between 1 and 6`),
+    check(
+      'team_moving_from_known',
+      sql`${t.movingFrom} is null or ${t.movingFrom} in (${sql.raw(IMPORT_SOURCES.map((v) => `'${v}'`).join(', '))})`,
+    ),
     check(
       'team_estimate_scale_known',
       sql`${t.estimateScale} in (${sql.raw(ESTIMATE_SCALES.map((v) => `'${v}'`).join(', '))})`,
@@ -1016,6 +1063,11 @@ export const externalRef = pgTable(
     source: text('source').notNull(),
     externalId: text('external_id').notNull(),
     url: text('url'),
+    /**
+     * What the last import saw in the source, per field: a fingerprint, or the sorted ids of a set. The next import
+     * compares it with the source and with the row here to tell who changed what. Null for a reference made by hand.
+     */
+    base: jsonb('base').$type<Record<string, string | string[]>>(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1888,6 +1940,238 @@ export const initiativeProject = pgTable(
   ],
 );
 
+const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
+
+/**
+ * The link to the tool an import reads from, one per workspace at a time (`ended_at` null). The key of that tool is
+ * kept here only sealed (`key_ciphertext`, AES-256-GCM bound to this row), until the import ends, the connection is
+ * dropped or `expires_at` passes; after that the column is null and the key has to be typed again. Never synced.
+ */
+export const importConnection = pgTable(
+  'import_connection',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id),
+    source: text('source').$type<(typeof IMPORT_SOURCES)[number]>().notNull(),
+    /** The organization on the other side, as that tool names it; shown to the admin to confirm the right one. */
+    orgId: text('org_id').notNull(),
+    orgName: text('org_name').notNull(),
+    orgUrlKeys: text('org_url_keys').array().notNull().default(sql`'{}'::text[]`),
+    /** The name of the person whose key it is, so the screen can say "connected as ...". */
+    keyOwnerName: text('key_owner_name').notNull(),
+    keyCiphertext: text('key_ciphertext'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [
+    // Target of the composite foreign key of a run.
+    unique('import_connection_workspace_id_unique').on(t.workspaceId, t.id),
+    // One open connection per workspace.
+    uniqueIndex('import_connection_open_unique').on(t.workspaceId).where(sql`${t.endedAt} is null`),
+    check('import_connection_source_known', sql`${t.source} in (${sqlList(IMPORT_SOURCES)})`),
+    check(
+      'import_connection_text_length',
+      sql`char_length(${t.orgName}) <= 200 and char_length(${t.keyOwnerName}) <= 200`,
+    ),
+    foreignKey({
+      name: 'import_connection_creator_fk',
+      columns: [t.workspaceId, t.createdBy],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/**
+ * One pass over the source: a dry run (reads and plans, writes nothing outside the `import_*` tables) or an import.
+ * `position` is where a restarted run picks up; `lease_until` is how a crashed run is told from a live one. A
+ * workspace has at most one run that is queued, running or paused. `error_code` is a code, never a message.
+ */
+export const importRun = pgTable(
+  'import_run',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    connectionId: uuid('connection_id').notNull(),
+    kind: text('kind').$type<(typeof IMPORT_RUN_KINDS)[number]>().notNull(),
+    status: text('status')
+      .$type<(typeof IMPORT_RUN_STATUSES)[number]>()
+      .notNull()
+      .default('queued'),
+    phase: text('phase').$type<(typeof IMPORT_PHASES)[number]>().notNull().default('fetch'),
+    position: jsonb('position').$type<Record<string, unknown>>().notNull().default({}),
+    options: jsonb('options').$type<Record<string, unknown>>().notNull(),
+    /** Hash of the options, so an import can tell that the dry run it follows was made with the same ones. */
+    optionsHash: text('options_hash').notNull(),
+    dryRunId: uuid('dry_run_id'),
+    progress: jsonb('progress').$type<Record<string, unknown>>().notNull().default({}),
+    summary: jsonb('summary').$type<Record<string, unknown>>(),
+    startedBy: uuid('started_by').notNull(),
+    createdAt: createdAt(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    errorCode: text('error_code'),
+  },
+  (t) => [
+    // Target of the composite foreign keys of items, notes and the import that follows a dry run.
+    unique('import_run_workspace_id_unique').on(t.workspaceId, t.id),
+    // One run in flight per workspace.
+    uniqueIndex('import_run_active_unique')
+      .on(t.workspaceId)
+      .where(sql`${t.status} in ('queued', 'running', 'paused')`),
+    index('import_run_connection_idx').on(t.connectionId),
+    check('import_run_kind_known', sql`${t.kind} in (${sqlList(IMPORT_RUN_KINDS)})`),
+    check('import_run_status_known', sql`${t.status} in (${sqlList(IMPORT_RUN_STATUSES)})`),
+    check('import_run_phase_known', sql`${t.phase} in (${sqlList(IMPORT_PHASES)})`),
+    check('import_run_error_code_length', sql`char_length(${t.errorCode}) <= 64`),
+    foreignKey({
+      name: 'import_run_connection_fk',
+      columns: [t.workspaceId, t.connectionId],
+      foreignColumns: [importConnection.workspaceId, importConnection.id],
+    }),
+    foreignKey({
+      name: 'import_run_dry_run_fk',
+      columns: [t.workspaceId, t.dryRunId],
+      foreignColumns: [t.workspaceId, t.id],
+    }),
+    foreignKey({
+      name: 'import_run_starter_fk',
+      columns: [t.workspaceId, t.startedBy],
+      foreignColumns: [member.workspaceId, member.id],
+    }),
+  ],
+);
+
+/**
+ * Raw objects read from the source, kept until the run ends (or goes idle for 24 hours). Never synced, never shown.
+ * `seq` is the order they arrived in, so a resumed run reads them back the same way.
+ */
+export const importItem = pgTable(
+  'import_item',
+  {
+    workspaceId: uuid('workspace_id').notNull(),
+    runId: uuid('run_id').notNull(),
+    kind: text('kind').$type<(typeof STAGED_KINDS)[number]>().notNull(),
+    externalId: text('external_id').notNull(),
+    teamExternalId: text('team_external_id'),
+    parentExternalId: text('parent_external_id'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.kind, t.externalId] }),
+    index('import_item_run_kind_seq_idx').on(t.runId, t.kind, t.seq),
+    check('import_item_kind_known', sql`${t.kind} in (${sqlList(STAGED_KINDS)})`),
+    foreignKey({
+      name: 'import_item_run_fk',
+      columns: [t.workspaceId, t.runId],
+      foreignColumns: [importRun.workspaceId, importRun.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * One line of a run's report: a blocker, a warning or an information, with a code and the scalars that fill its
+ * sentence. Text is composed when it is shown, never stored. Kept with the run.
+ */
+export const importNote = pgTable(
+  'import_note',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').notNull(),
+    runId: uuid('run_id').notNull(),
+    code: text('code').notNull(),
+    severity: text('severity').$type<(typeof IMPORT_NOTE_SEVERITIES)[number]>().notNull(),
+    kind: text('kind').$type<(typeof IMPORT_KINDS)[number]>(),
+    teamExternalId: text('team_external_id'),
+    identifier: text('identifier'),
+    url: text('url'),
+    data: jsonb('data')
+      .$type<Record<string, string | number | boolean | null>>()
+      .notNull()
+      .default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('import_note_run_severity_code_idx').on(t.runId, t.severity, t.code),
+    check('import_note_severity_known', sql`${t.severity} in (${sqlList(IMPORT_NOTE_SEVERITIES)})`),
+    check('import_note_code_length', sql`char_length(${t.code}) between 1 and 64`),
+    check(
+      'import_note_kind_known',
+      sql`${t.kind} is null or ${t.kind} in (${sqlList(IMPORT_KINDS)})`,
+    ),
+    foreignKey({
+      name: 'import_note_run_fk',
+      columns: [t.workspaceId, t.runId],
+      foreignColumns: [importRun.workspaceId, importRun.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A file that a text holds as `embed:<uuid>`: an image or any other file pasted into an issue, a document, a project, a
+ * project update or an initiative. The row exists before the file has arrived (the text is written once); the bytes
+ * live in object storage under `storage_key`, never synced and never shown to a client. `source_key` is where the
+ * file comes from (an upload address of the source, or `text:` plus a hash for a text kept as a file), checked here so
+ * no row can ever name another host. The owner is not a foreign key (it can be any of five tables); access is checked
+ * against the owner. Never synced.
+ */
+export const embeddedFile = pgTable(
+  'embedded_file',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id),
+    ownerType: text('owner_type').$type<(typeof EMBEDDED_FILE_OWNER_TYPES)[number]>().notNull(),
+    ownerId: uuid('owner_id').notNull(),
+    sourceKey: text('source_key').notNull(),
+    fileName: text('file_name'),
+    contentType: text('content_type').notNull().default('application/octet-stream'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    storageKey: text('storage_key'),
+    status: text('status')
+      .$type<(typeof EMBEDDED_FILE_STATUSES)[number]>()
+      .notNull()
+      .default('pending'),
+    errorCode: text('error_code'),
+    createdAt: createdAt(),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('embedded_file_owner_source_unique').on(
+      t.workspaceId,
+      t.ownerType,
+      t.ownerId,
+      t.sourceKey,
+    ),
+    uniqueIndex('embedded_file_storage_key_unique')
+      .on(t.storageKey)
+      .where(sql`${t.storageKey} is not null`),
+    index('embedded_file_owner_idx').on(t.workspaceId, t.ownerType, t.ownerId),
+    index('embedded_file_status_idx').on(t.workspaceId, t.status),
+    check(
+      'embedded_file_owner_type_known',
+      sql`${t.ownerType} in (${sqlList(EMBEDDED_FILE_OWNER_TYPES)})`,
+    ),
+    check('embedded_file_status_known', sql`${t.status} in (${sqlList(EMBEDDED_FILE_STATUSES)})`),
+    check(
+      'embedded_file_source_key_host',
+      sql`${t.sourceKey} ~ '^(https://uploads\\.linear\\.app/|text:)'`,
+    ),
+    check('embedded_file_size_range', sql`${t.sizeBytes} is null or ${t.sizeBytes} >= 0`),
+    check('embedded_file_error_code_length', sql`char_length(${t.errorCode}) <= 64`),
+    check(
+      'embedded_file_ready_complete',
+      sql`${t.status} <> 'ready' or (${t.fileName} is not null and ${t.sizeBytes} is not null and ${t.storageKey} is not null)`,
+    ),
+  ],
+);
+
 export type WorkspaceRow = typeof workspace.$inferSelect;
 export type MemberRow = typeof member.$inferSelect;
 export type TeamRow = typeof team.$inferSelect;
@@ -1927,3 +2211,8 @@ export type SessionRow = typeof session.$inferSelect;
 export type InviteRow = typeof invite.$inferSelect;
 export type InviteTeamRow = typeof inviteTeam.$inferSelect;
 export type AuditLogRow = typeof auditLog.$inferSelect;
+export type ImportConnectionRow = typeof importConnection.$inferSelect;
+export type ImportRunRow = typeof importRun.$inferSelect;
+export type ImportItemRow = typeof importItem.$inferSelect;
+export type ImportNoteRow = typeof importNote.$inferSelect;
+export type EmbeddedFileRow = typeof embeddedFile.$inferSelect;
