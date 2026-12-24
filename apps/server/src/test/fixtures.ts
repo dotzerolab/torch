@@ -87,13 +87,15 @@ type OpenConnection = {
 /**
  * Connections to `name` other than this admin session. A closed connection can stay listed for a few milliseconds
  * while its server process exits, so this polls briefly; whatever is still there at the deadline is a real leftover.
+ * An autovacuum worker is not one: the server starts it on its own, and no test can close it.
  */
 async function waitForNoConnections(admin: pg.Client, name: string): Promise<OpenConnection[]> {
   const deadline = Date.now() + 2000;
   for (;;) {
     const { rows } = await admin.query<OpenConnection>(
       `select pid, state, application_name, left(query, 120) as query
-         from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()`,
+         from pg_stat_activity
+        where datname = $1 and pid <> pg_backend_pid() and backend_type is distinct from 'autovacuum worker'`,
       [name],
     );
     if (rows.length === 0 || Date.now() >= deadline) return rows;

@@ -36,7 +36,8 @@ const proved = (gate: string, text: string) => console.info(`[exit gate: ${gate}
 describe.skipIf(!databaseUrl)('the exit gates of the integrator API', () => {
   const getDb = useSharedDatabase();
 
-  describe('the feed under concurrent writers', () => {
+  // 350 requests and a poller on a real database: two seconds alone, more than the default five on a busy machine.
+  describe('the feed under concurrent writers', { timeout: 60_000 }, () => {
     const ROUNDS = 5;
 
     it(`20 creates, 20 updates, 5 comments and 5 refused writes at once, with one poller: no event missed or repeated, in commit order (${ROUNDS} rounds)`, async () => {
