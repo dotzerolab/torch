@@ -303,6 +303,38 @@ describe.skipIf(!databaseUrl)('import tables (Postgres)', () => {
       ]);
     });
 
+    it('takes the three staged kinds that are never counted in an item, and refuses them in a note', async () => {
+      const db = database();
+      const f = await createWorkspaceFixture(db.orm);
+      const connection = await insertConnection(db, f);
+      const run = await insertRun(db, f, connection.id);
+
+      for (const kind of ['membership', 'initiative_project', 'initiative_update'] as const) {
+        await expect(
+          outcome(
+            db.orm.insert(importItem).values({
+              workspaceId: f.workspaceId,
+              runId: run.id,
+              kind,
+              externalId: kind,
+              payload: {},
+            }),
+          ),
+        ).resolves.toBe('inserted');
+        await expect(
+          outcome(
+            db.orm.insert(importNote).values({
+              workspaceId: f.workspaceId,
+              runId: run.id,
+              code: 'not_imported',
+              severity: 'info',
+              kind: kind as 'issue',
+            }),
+          ),
+        ).resolves.toBe('23514');
+      }
+    });
+
     it('items and notes of another workspace cannot hang on this run, and go with the run', async () => {
       const db = database();
       const f = await createWorkspaceFixture(db.orm);

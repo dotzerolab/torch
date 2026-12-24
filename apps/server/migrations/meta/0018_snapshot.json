@@ -1,5 +1,5 @@
 {
-  "id": "62f5eee6-5693-4203-bea7-be1c4476b64b",
+  "id": "fd8060eb-b2f6-47c3-aebe-282d107babfa",
   "prevId": "fb5fa73d-6508-4fb1-bce7-6458501b17d6",
   "version": "7",
   "dialect": "postgresql",
@@ -3012,7 +3012,7 @@
       "checkConstraints": {
         "import_item_kind_known": {
           "name": "import_item_kind_known",
-          "value": "\"import_item\".\"kind\" in ('user', 'team', 'state', 'label', 'cycle', 'project', 'milestone', 'project_update', 'initiative', 'document', 'issue', 'relation', 'comment', 'link', 'view', 'template')"
+          "value": "\"import_item\".\"kind\" in ('user', 'team', 'state', 'label', 'cycle', 'project', 'milestone', 'project_update', 'initiative', 'document', 'issue', 'relation', 'comment', 'link', 'view', 'template', 'membership', 'initiative_project', 'initiative_update')"
         }
       },
       "isRLSEnabled": false

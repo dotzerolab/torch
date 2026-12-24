@@ -42,6 +42,7 @@ import {
   MEMBER_ROLES,
   PROJECT_HEALTHS,
   PROJECT_STATUSES,
+  STAGED_KINDS,
   WORKFLOW_STATE_TYPES,
 } from './enums.ts';
 
@@ -82,6 +83,8 @@ export {
   PROJECT_STATUSES,
   type ProjectHealth,
   type ProjectStatus,
+  STAGED_KINDS,
+  type StagedKind,
   WORKFLOW_STATE_TYPES,
   type WorkflowStateType,
 } from './enums.ts';
@@ -222,7 +225,7 @@ export const team = pgTable(
      * Set from the first import until an admin finishes the move: the team is still being moved from another tool.
      * While it is set, whatever gives an issue a number in this team (creating one today, moving one between teams
      * if that is ever built) must respect the hold, so an identifier can never clash with the ones the import brings;
-     * the cycle tick skips the team too. Edits, comments and files stay allowed. Never synced.
+     * the cycle tick skips the team too. Edits, comments and files stay allowed.
      */
     movingFrom: text('moving_from').$type<(typeof IMPORT_SOURCES)[number]>(),
     createdAt: createdAt(),
@@ -2052,7 +2055,7 @@ export const importItem = pgTable(
   {
     workspaceId: uuid('workspace_id').notNull(),
     runId: uuid('run_id').notNull(),
-    kind: text('kind').$type<(typeof IMPORT_KINDS)[number]>().notNull(),
+    kind: text('kind').$type<(typeof STAGED_KINDS)[number]>().notNull(),
     externalId: text('external_id').notNull(),
     teamExternalId: text('team_external_id'),
     parentExternalId: text('parent_external_id'),
@@ -2062,7 +2065,7 @@ export const importItem = pgTable(
   (t) => [
     primaryKey({ columns: [t.runId, t.kind, t.externalId] }),
     index('import_item_run_kind_seq_idx').on(t.runId, t.kind, t.seq),
-    check('import_item_kind_known', sql`${t.kind} in (${sqlList(IMPORT_KINDS)})`),
+    check('import_item_kind_known', sql`${t.kind} in (${sqlList(STAGED_KINDS)})`),
     foreignKey({
       name: 'import_item_run_fk',
       columns: [t.workspaceId, t.runId],

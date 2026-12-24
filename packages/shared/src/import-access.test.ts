@@ -5,6 +5,7 @@ import {
   IMPORT_PHASES,
   IMPORT_RUN_STATUSES,
   importOptions,
+  STAGED_KINDS,
 } from './import-access.ts';
 
 const valid = {
@@ -93,6 +94,14 @@ describe('the lists', () => {
       'canceled',
     ]);
     expect(IMPORT_KINDS).toHaveLength(16);
+  });
+
+  it('the staged kinds hold every counted kind, the three parts that are only read, and no duplicate', () => {
+    expect(new Set(STAGED_KINDS).size).toBe(STAGED_KINDS.length);
+    for (const kind of IMPORT_KINDS) expect(STAGED_KINDS).toContain(kind);
+    expect(
+      STAGED_KINDS.filter((kind) => !(IMPORT_KINDS as readonly string[]).includes(kind)),
+    ).toEqual(['membership', 'initiative_project', 'initiative_update']);
   });
 
   it('keeps every note code short enough for the column that stores it', () => {

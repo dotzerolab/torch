@@ -13,6 +13,8 @@ import {
   type ImportPhase,
   type ImportRunKind,
   type ImportRunStatus,
+  STAGED_KINDS,
+  type StagedKind,
 } from './db/enums.ts';
 
 export {
@@ -26,6 +28,8 @@ export {
   type ImportPhase,
   type ImportRunKind,
   type ImportRunStatus,
+  STAGED_KINDS,
+  type StagedKind,
 };
 
 /** Most teams one run can take, and the longest id of an object of the source (they are UUIDs; this is only a bound). */

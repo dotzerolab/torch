@@ -49,7 +49,7 @@ CREATE TABLE "import_item" (
 	"payload" jsonb NOT NULL,
 	"seq" bigint GENERATED ALWAYS AS IDENTITY (sequence name "import_item_seq_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	CONSTRAINT "import_item_run_id_kind_external_id_pk" PRIMARY KEY("run_id","kind","external_id"),
-	CONSTRAINT "import_item_kind_known" CHECK ("import_item"."kind" in ('user', 'team', 'state', 'label', 'cycle', 'project', 'milestone', 'project_update', 'initiative', 'document', 'issue', 'relation', 'comment', 'link', 'view', 'template'))
+	CONSTRAINT "import_item_kind_known" CHECK ("import_item"."kind" in ('user', 'team', 'state', 'label', 'cycle', 'project', 'milestone', 'project_update', 'initiative', 'document', 'issue', 'relation', 'comment', 'link', 'view', 'template', 'membership', 'initiative_project', 'initiative_update'))
 );
 --> statement-breakpoint
 CREATE TABLE "import_note" (

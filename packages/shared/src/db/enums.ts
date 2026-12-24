@@ -74,6 +74,19 @@ export const IMPORT_KINDS = [
 ] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
+/**
+ * What is read from the source and staged: every counted kind, and three that are parts of a team or an initiative
+ * (a membership, a project of an initiative, an update of an initiative). Those three are never counted or reported on
+ * their own, so notes, counts and derived ids stay on `ImportKind`.
+ */
+export const STAGED_KINDS = [
+  ...IMPORT_KINDS,
+  'membership',
+  'initiative_project',
+  'initiative_update',
+] as const;
+export type StagedKind = (typeof STAGED_KINDS)[number];
+
 /** The steps of one run, in the order they happen. */
 export const IMPORT_PHASES = ['fetch', 'plan', 'write', 'publish', 'files', 'close'] as const;
 export type ImportPhase = (typeof IMPORT_PHASES)[number];
