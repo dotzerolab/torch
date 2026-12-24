@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../design/components/Toast.tsx';
 import { LocaleProvider } from '../../design/locale.tsx';
-import { workspace } from '../../test/mcp-access.ts';
+import { token, workspace } from '../../test/mcp-access.ts';
 
 const api = vi.hoisted(() => ({
   fetchMcpStatus: vi.fn(),
@@ -108,10 +108,31 @@ describe('the Connect an app page', () => {
     expect(await screen.findByText(/Signing in from an app is not set up/)).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Your app' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'How to connect' })).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Personal tokens' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create token' })).toBeVisible();
     // The address is still needed to use a token.
     expect(screen.getByRole('textbox', { name: 'Address of the connector' })).toHaveValue(
       URL_OF_THE_CONNECTOR,
     );
+  });
+
+  it('lists the personal tokens of the person and reads them again after a revoke', async () => {
+    const user = userEvent.setup();
+    api.fetchMcpAccess
+      .mockResolvedValueOnce({ tokens: [token()], connections: [] })
+      .mockResolvedValue({
+        tokens: [token({ revokedAt: '2026-12-22T10:00:00.000Z' })],
+        connections: [],
+      });
+    api.revokePersonalToken.mockResolvedValue(undefined);
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Revoke Release script' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke token' }),
+    );
+    await waitFor(() => expect(screen.getByText(/Revoked Dec 22, 2026/)).toBeVisible());
+    expect(screen.queryByRole('button', { name: 'Revoke Release script' })).toBeNull();
+    expect(api.fetchMcpAccess).toHaveBeenCalledWith('w1');
   });
 
   it('says so when the status cannot be read', async () => {

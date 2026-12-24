@@ -4,9 +4,10 @@ import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
 import { adminFailureMessage } from '../../errors.ts';
 import { useRest } from '../useRest.ts';
-import { fetchMcpStatus, type McpStatus } from './api.ts';
+import { fetchMcpAccess, fetchMcpStatus, type McpStatus } from './api.ts';
 import { CopyField } from './CopyField.tsx';
 import { CONNECT_CLIENTS } from './clients.ts';
+import { TokensSection } from './TokensSection.tsx';
 import { useCopy } from './useCopy.ts';
 
 /**
@@ -44,7 +45,10 @@ export function ConnectAppScreen({ workspace }: { workspace: SessionWorkspace })
         </p>
       ) : null}
       {status.state.status === 'ready' && status.state.data.enabled ? (
-        <ConnectSection status={status.state.data} />
+        <>
+          <ConnectSection status={status.state.data} />
+          <AccessPanel workspace={workspace} status={status.state.data} />
+        </>
       ) : null}
     </div>
   );
@@ -129,5 +133,30 @@ function ConnectSection({ status }: { status: McpStatus }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/** What the person on screen holds: their personal tokens (and, next, connections and calls). */
+function AccessPanel({ workspace, status }: { workspace: SessionWorkspace; status: McpStatus }) {
+  const locale = useLocale();
+  const access = useRest(() => fetchMcpAccess(workspace.id));
+  if (access.state.status === 'error') {
+    return (
+      <p className="form__error" role="alert">
+        {adminFailureMessage(locale, access.state.error)}
+      </p>
+    );
+  }
+  if (access.state.status === 'loading') return null;
+  return (
+    <TokensSection
+      workspaceId={workspace.id}
+      memberRole={workspace.role}
+      offeredScopes={status.offeredScopes}
+      tokens={access.state.data.tokens}
+      viewedName={null}
+      canCreate
+      onChanged={() => void access.reload()}
+    />
   );
 }
