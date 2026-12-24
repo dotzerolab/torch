@@ -14,6 +14,8 @@
 }
 .settings__tab {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   height: var(--control-height);
   padding: 0 var(--space-3);
@@ -441,5 +443,129 @@
   .state-row__reason {
     flex-basis: 100%;
     order: 3;
+  }
+}
+
+/* connect an app: the address with its copy button, the steps and the snippet to paste */
+.copy-field {
+  display: flex;
+  gap: var(--space-2);
+}
+.copy-field .field {
+  flex: 1;
+  min-width: 0;
+}
+.connect-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+.snippet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.snippet__code {
+  align-self: stretch;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font: var(--id-font);
+}
+
+/* connect an app: rows of tokens and connections (wrap on a phone), the scope choices of the create dialog */
+.access-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.access-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.access-row:last-child {
+  border-bottom: 0;
+}
+.access-row__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.access-row__name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.access-row[data-ended="true"] {
+  color: var(--fg-subtle);
+}
+.access-row[data-ended="true"] .access-row__name {
+  color: var(--fg-subtle);
+  font-weight: 400;
+}
+.access-row__mono {
+  color: var(--fg-subtle);
+  font: var(--id-font);
+}
+.access-row__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.access-row__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  color: var(--fg-subtle);
+  font: var(--count-font);
+}
+.scope-option {
+  align-items: flex-start;
+  padding-block: var(--space-1);
+}
+.scope-option input {
+  margin-top: 3px;
+}
+.scope-option__name {
+  display: block;
+  font-weight: 600;
+}
+.scope-option__text {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.form__warning {
+  margin: 0;
+  color: var(--fg);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .access-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .access-row > .btn {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .access-row__meta {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
   }
 }

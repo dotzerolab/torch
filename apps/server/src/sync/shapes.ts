@@ -284,6 +284,7 @@ export function issueActivityShape(issueId: string): ShapeDefinition {
       'issue_id',
       'actor_id',
       'client',
+      'client_name',
       'type',
       'field',
       'from_value',

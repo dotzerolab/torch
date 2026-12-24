@@ -118,12 +118,12 @@ describe('persistence', () => {
     files.add(`${scope}-v5`);
     files.add(`${scope}-v5-journal`);
     // A store of the layout the page writes now (a second tab opened it earlier) stays.
-    files.add(`${scope}-v6`);
+    files.add(`${scope}-v7`);
 
     const store = await openWorkspaceStore(WS_A, platform);
 
-    expect(LOCAL_SCHEMA_VERSION).toBe(6);
-    expect(store.name).toBe(`${scope}-v6`);
+    expect(LOCAL_SCHEMA_VERSION).toBe(7);
+    expect(store.name).toBe(`${scope}-v7`);
     for (const old of [
       'v1',
       'v1-journal',
@@ -135,29 +135,31 @@ describe('persistence', () => {
       'v4-journal',
       'v5',
       'v5-journal',
+      'v6',
+      'v6-journal',
     ]) {
       expect(files.has(`${scope}-${old}`)).toBe(false);
     }
-    expect(files.has(`${scope}-v6`)).toBe(true);
+    expect(files.has(`${scope}-v7`)).toBe(true);
   });
 
-  it('a device copy of version 5 is reset once, and what is stored after that stays', async () => {
+  it('a device copy of version 6 is reset once, and what is stored after that stays', async () => {
     const { platform, files } = fakePlatform();
     const scope = deviceScope(WS_A);
-    // The device copy of the version before the planning columns, with a collection on it.
-    const old = await openWorkspaceStore(WS_A, platform, 5);
+    // The device copy of the version before the history's client name, with a collection on it.
+    const old = await openWorkspaceStore(WS_A, platform, 6);
     await old.database.execute('CREATE TABLE collection_registry (collection_id TEXT)');
     await old.database.execute("INSERT INTO collection_registry VALUES ('issues-old')");
     await closeWorkspaceStore(WS_A);
-    expect(files.has(`${scope}-v5`)).toBe(true);
+    expect(files.has(`${scope}-v6`)).toBe(true);
     resetStoresForTests();
 
     // The page of the new version opens it: the old copy is gone, the new one is empty, so every shape reads cold and the
     // signed-in rows come back from the server.
     const fresh = await openWorkspaceStore(WS_A, platform);
-    expect(fresh.name).toBe(`${scope}-v6`);
-    expect(files.has(`${scope}-v5`)).toBe(false);
-    expect(files.has(`${scope}-v5-journal`)).toBe(false);
+    expect(fresh.name).toBe(`${scope}-v7`);
+    expect(files.has(`${scope}-v6`)).toBe(false);
+    expect(files.has(`${scope}-v6-journal`)).toBe(false);
     expect(hasDeviceCopy(WS_A, 'issues-old')).toBe(false);
     expect(await fresh.database.execute('SELECT name FROM sqlite_master')).toEqual([]);
 

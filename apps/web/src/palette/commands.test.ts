@@ -62,7 +62,9 @@ describe('buildCommands', () => {
     const guest = buildCommands(context({ workspace: workspace('w1', 'guest') }));
     const owner = buildCommands(context());
 
-    expect(ids(guest)).toEqual(expect.arrayContaining(['settings:profile', 'settings:teams']));
+    expect(ids(guest)).toEqual(
+      expect.arrayContaining(['settings:profile', 'settings:teams', 'settings:connect-app']),
+    );
     for (const hidden of [
       'settings:workflow',
       'settings:labels',

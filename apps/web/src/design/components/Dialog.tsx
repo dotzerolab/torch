@@ -21,6 +21,7 @@ export function Dialog({
   variant = 'center',
   hideTitle = false,
   className,
+  closeOnOutsideClick = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -31,6 +32,8 @@ export function Dialog({
   variant?: 'center' | 'drawer';
   hideTitle?: boolean;
   className?: string;
+  /** `false` keeps a click or tap outside from closing it (Escape and the close button still do). */
+  closeOnOutsideClick?: boolean;
 }) {
   const t = useT();
   // The dialog is controlled and has no Radix trigger, so remember what had focus when it opened.
@@ -41,6 +44,9 @@ export function Dialog({
         <RadixDialog.Overlay className="dialog-overlay" />
         <RadixDialog.Content
           className={cx('dialog', variant === 'drawer' && 'dialog--drawer', className)}
+          onInteractOutside={(event) => {
+            if (!closeOnOutsideClick) event.preventDefault();
+          }}
           onOpenAutoFocus={() => {
             returnFocusTo.current = document.activeElement as HTMLElement | null;
           }}

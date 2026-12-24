@@ -20,6 +20,7 @@ describe('settingsSections', () => {
       'labels',
       'templates',
       'members',
+      'connect-app',
     ]);
     expect(settingsSections(as('admin'))).toEqual([
       'profile',
@@ -29,9 +30,21 @@ describe('settingsSections', () => {
       'labels',
       'templates',
       'members',
+      'connect-app',
     ]);
-    expect(settingsSections(as('member'))).toEqual(['profile', 'notifications', 'teams', 'labels']);
-    expect(settingsSections(as('guest'))).toEqual(['profile', 'notifications', 'teams']);
+    expect(settingsSections(as('member'))).toEqual([
+      'profile',
+      'notifications',
+      'teams',
+      'labels',
+      'connect-app',
+    ]);
+    expect(settingsSections(as('guest'))).toEqual([
+      'profile',
+      'notifications',
+      'teams',
+      'connect-app',
+    ]);
   });
 });
 

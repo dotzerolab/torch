@@ -199,6 +199,8 @@ export type SyncedActivity = {
   issue_id: string;
   actor_id: string | null;
   client: string;
+  /** The name of the connected app behind `client = 'mcp'`; null for every other way in and for older rows. */
+  client_name?: string | null;
   type: string;
   field: string | null;
   from_value: unknown;

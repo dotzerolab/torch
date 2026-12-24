@@ -1515,6 +1515,7 @@ const HTTP_ROWS: HttpRow[] = [
   // answers 204.
   http('mcp access: list', 200, 200, 200, 200),
   http('mcp access: list every member', 200, 200, 403, 403),
+  http("mcp access: list one member's", 200, 200, 404, 404),
   http('mcp calls: list (own history)', 200, 200, 200, 200),
   http('mcp tokens: make a token', 201, 201, 201, 201),
   http('mcp tokens: revoke (own)', 204, 204, 204, 204),

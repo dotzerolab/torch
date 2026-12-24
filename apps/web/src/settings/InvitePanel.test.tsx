@@ -60,7 +60,7 @@ describe('InvitePanel', () => {
 
     expect(onSubmit).toHaveBeenCalled();
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Questa email appartiene già a un membro dello spazio di lavoro.',
+      'Questa email appartiene già a un membro del workspace.',
     );
   });
 

@@ -28,6 +28,42 @@ function Harness({ onChange }: { onChange?: (open: boolean) => void }) {
   );
 }
 
+function Outside({ closeOnOutsideClick }: { closeOnOutsideClick?: boolean }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Rename issue"
+      {...(closeOnOutsideClick === undefined ? {} : { closeOnOutsideClick })}
+    >
+      <button type="button">Save</button>
+    </Dialog>
+  );
+}
+describe('Dialog outside clicks', () => {
+  const clickOutside = () =>
+    userEvent
+      .setup({ pointerEventsCheck: 0 })
+      .click(document.querySelector('.dialog-overlay') as HTMLElement);
+
+  it('closes on a click outside by default', async () => {
+    render(<Outside />);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await clickOutside();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('stays open on a click outside with closeOnOutsideClick false, and Escape still closes it', async () => {
+    render(<Outside closeOnOutsideClick={false} />);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await clickOutside();
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
 describe('Dialog', () => {
   it('focuses the first focusable element when it opens', async () => {
     render(<Harness />);

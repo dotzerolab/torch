@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { LocaleProvider } from '../design/locale.tsx';
 import { MembersPage } from './MembersPage.tsx';
@@ -42,6 +42,24 @@ describe('SettingsLayout', () => {
   });
 });
 
+describe('SettingsLayout tab strip', () => {
+  it('scrolls the active tab into view, so a long strip on a phone shows where the person is', () => {
+    window.history.replaceState({}, '', '/settings/connect-app');
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    render(
+      <LocaleProvider locale="en">
+        <SettingsLayout workspace={workspace('member')}>
+          <p>page</p>
+        </SettingsLayout>
+      </LocaleProvider>,
+    );
+    const active = screen.getByRole('link', { name: 'Connect an app' });
+    expect(spy.mock.contexts).toContain(active);
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    spy.mockRestore();
+  });
+});
+
 describe('SettingsLayout tabs for workflow and labels', () => {
   const tabsOf = (role: SessionWorkspace['role']) => {
     render(
@@ -63,15 +81,22 @@ describe('SettingsLayout tabs for workflow and labels', () => {
       'Labels',
       'Templates',
       'Members',
+      'Connect an app',
     ]);
   });
 
   it('member sees Labels but not Workflow', () => {
-    expect(tabsOf('member')).toEqual(['Profile', 'Notifications', 'Teams', 'Labels']);
+    expect(tabsOf('member')).toEqual([
+      'Profile',
+      'Notifications',
+      'Teams',
+      'Labels',
+      'Connect an app',
+    ]);
   });
 
-  it('guest sees neither', () => {
-    expect(tabsOf('guest')).toEqual(['Profile', 'Notifications', 'Teams']);
+  it('guest sees neither, and still can connect an app', () => {
+    expect(tabsOf('guest')).toEqual(['Profile', 'Notifications', 'Teams', 'Connect an app']);
   });
 });
 

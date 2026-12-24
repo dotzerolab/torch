@@ -9,6 +9,7 @@ import { makeConnection, makePersonalToken } from '../test/member-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import type { ServiceResult } from '../util/result.ts';
 import { createMemberTokenAuth } from './authenticate.ts';
+import { generateSecret } from './format.ts';
 import { createPersonalToken, listMcpAccess, revokePersonalToken } from './personal.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -449,5 +450,94 @@ describe.skipIf(!databaseUrl)('personal access tokens', () => {
     });
     // The access tokens of a connection are not personal tokens and are not listed as such.
     expect(mine.tokens).toEqual([]);
+  });
+
+  describe('one member, ?member=', () => {
+    it("lists one member's tokens and connections, even when 500 newer rows of other people exist", async () => {
+      const { db, f, admin } = await setup();
+      const day = 86_400_000;
+      const older = new Date(Date.now() - 10 * day);
+      const target = await makePersonalToken(db, f, {
+        memberId: f.members.member.id,
+        name: 'Old but wanted',
+        now: older,
+      });
+      const targetGrant = await makeConnection(db, f, {
+        memberId: f.members.member.id,
+        now: older,
+      });
+      // 501 newer rows of somebody else: they fill the page of an "everybody" list.
+      const rows = Array.from({ length: 501 }, (_, i) => {
+        const made = generateSecret('personal');
+        return {
+          workspaceId: f.workspaceId,
+          memberId: f.members.guest.id,
+          kind: 'personal' as const,
+          name: `noise ${i}`,
+          prefix: made.prefix,
+          tokenHash: made.hash,
+          scopes: ['read' as const],
+          createdBy: f.members.guest.id,
+          createdAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * day),
+        };
+      });
+      await db.orm.insert(memberToken).values(rows);
+
+      const everybody = successOf(await listMcpAccess(db.orm, admin, { all: true }));
+      expect(everybody.tokens).toHaveLength(500);
+      expect(everybody.tokens.map((t) => t.id)).not.toContain(target.tokenId);
+
+      const one = successOf(await listMcpAccess(db.orm, admin, { memberId: f.members.member.id }));
+      expect(one.tokens.map((t) => t.id)).toEqual([target.tokenId]);
+      expect(one.connections.map((c) => c.id)).toEqual([targetGrant.grantId]);
+    });
+
+    it('an owner or admin may ask for anybody in the workspace, and a person for themself', async () => {
+      const { db, f, admin, owner, member: actor } = await setup();
+      const mine = await makePersonalToken(db, f, { memberId: f.members.member.id });
+      await makePersonalToken(db, f, { memberId: f.members.guest.id });
+
+      for (const who of [admin, owner]) {
+        const one = successOf(await listMcpAccess(db.orm, who, { memberId: f.members.member.id }));
+        expect(
+          one.tokens.map((t) => t.id),
+          who.role,
+        ).toEqual([mine.tokenId]);
+      }
+      const self = successOf(await listMcpAccess(db.orm, actor, { memberId: f.members.member.id }));
+      expect(self.tokens.map((t) => t.id)).toEqual([mine.tokenId]);
+    });
+
+    it("a member and a guest cannot ask for somebody else's: the answer is the one for nobody (404)", async () => {
+      const { db, f, member: actor, guest } = await setup();
+      await makePersonalToken(db, f, { memberId: f.members.owner.id });
+      for (const who of [actor, guest]) {
+        expect(
+          refusal(await listMcpAccess(db.orm, who, { memberId: f.members.owner.id })),
+          who.role,
+        ).toEqual({
+          code: 'not_found',
+          status: 404,
+        });
+        expect(
+          refusal(await listMcpAccess(db.orm, who, { memberId: crypto.randomUUID() })),
+        ).toEqual({
+          code: 'not_found',
+          status: 404,
+        });
+      }
+    });
+
+    it('an unknown id, a malformed id and a member of another workspace are 404 for an owner too', async () => {
+      const { db, owner } = await setup();
+      const other = await createWorkspaceFixture(db.orm);
+      for (const id of [crypto.randomUUID(), 'not-an-id', other.members.member.id]) {
+        expect(refusal(await listMcpAccess(db.orm, owner, { memberId: id })), id).toEqual({
+          code: 'not_found',
+          status: 404,
+        });
+      }
+    });
   });
 });

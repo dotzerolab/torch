@@ -716,6 +716,13 @@ export const ENDPOINTS: EndpointCase[] = [
     minRole: 'admin',
   },
   {
+    name: "mcp access: list one member's",
+    method: 'GET',
+    path: (ids) => `${api(ids)}/mcp/access`,
+    query: (ids) => `member=${ids.newcomerId}`,
+    minRole: 'admin',
+  },
+  {
     name: 'mcp tokens: make a token',
     method: 'POST',
     path: (ids) => `${api(ids)}/mcp/tokens`,
