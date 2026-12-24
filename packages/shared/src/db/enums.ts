@@ -52,3 +52,62 @@ export type ProjectHealth = (typeof PROJECT_HEALTHS)[number];
 /** How a team sizes issues; drives the estimate picker and the weighting of the cycle charts. */
 export const ESTIMATE_SCALES = ['off', 'linear', 'fibonacci', 'exponential'] as const;
 export type EstimateScale = (typeof ESTIMATE_SCALES)[number];
+
+/** The kinds of object an import reads, stages and writes (the staging table and the report use the same names). */
+export const IMPORT_KINDS = [
+  'user',
+  'team',
+  'state',
+  'label',
+  'cycle',
+  'project',
+  'milestone',
+  'project_update',
+  'initiative',
+  'document',
+  'issue',
+  'relation',
+  'comment',
+  'link',
+  'view',
+  'template',
+] as const;
+export type ImportKind = (typeof IMPORT_KINDS)[number];
+
+/** The steps of one run, in the order they happen. */
+export const IMPORT_PHASES = ['fetch', 'plan', 'write', 'publish', 'files', 'close'] as const;
+export type ImportPhase = (typeof IMPORT_PHASES)[number];
+
+export const IMPORT_RUN_KINDS = ['dry_run', 'import'] as const;
+export type ImportRunKind = (typeof IMPORT_RUN_KINDS)[number];
+
+/** `queued`, `running` and `paused` are the active ones: a workspace has at most one run in them. */
+export const IMPORT_RUN_STATUSES = [
+  'queued',
+  'running',
+  'paused',
+  'done',
+  'failed',
+  'canceled',
+] as const;
+export type ImportRunStatus = (typeof IMPORT_RUN_STATUSES)[number];
+
+export const IMPORT_NOTE_SEVERITIES = ['blocker', 'warning', 'info'] as const;
+export type ImportNoteSeverity = (typeof IMPORT_NOTE_SEVERITIES)[number];
+
+/** The products an import can come from, and the one a team can be "being moved from". */
+export const IMPORT_SOURCES = ['linear'] as const;
+export type ImportSource = (typeof IMPORT_SOURCES)[number];
+
+/** The objects that can hold a file inside their text. */
+export const EMBEDDED_FILE_OWNER_TYPES = [
+  'issue',
+  'document',
+  'project',
+  'project_update',
+  'initiative',
+] as const;
+export type EmbeddedFileOwnerType = (typeof EMBEDDED_FILE_OWNER_TYPES)[number];
+
+export const EMBEDDED_FILE_STATUSES = ['pending', 'ready', 'failed'] as const;
+export type EmbeddedFileStatus = (typeof EMBEDDED_FILE_STATUSES)[number];
