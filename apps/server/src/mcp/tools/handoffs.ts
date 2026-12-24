@@ -33,6 +33,7 @@ import { errorResponse } from '../../issues/errors.ts';
 import { isUuid } from '../../util/uuid.ts';
 import { type BoundTool, bindTool, type ToolOutcome } from '../context.ts';
 import { resolveHandoffRef, resolveIssueRef, resolveMemberRef } from '../refs.ts';
+import { notFound } from './failure.ts';
 import { uploadCurlLine } from './handoffs-curl.ts';
 import { refOf, toItem } from './handoffs-shape.ts';
 
@@ -54,9 +55,6 @@ export async function refusedBy(failure: Failure): Promise<ToolOutcome> {
     ...(typeof wait === 'number' ? { retryAfterSeconds: wait } : {}),
   };
 }
-
-/** The answer for "no such thing, or not yours to see": the one the services give, word for word. */
-export const notFound = () => refusedBy(refuse('not_found', 404));
 
 const storageUnavailable = () => refusedBy(refuse('storage_unavailable', 503));
 
