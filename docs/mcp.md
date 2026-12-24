@@ -140,7 +140,10 @@ exist for you, and handoffs are private even from owners and admins who are not 
   Counts are kept in the server's memory, per process.
 - **Per request: 1 MiB** of body (`413` above it).
 - The endpoints for sign-in have their own limits per client address (registration, token and authorization requests).
-- The write limits of the app apply inside the tools as they do in the web app.
+- **Per person, whatever the token: 60 changes a minute and 120 searches a minute** (the numbers the web app uses). Every
+  tool that changes something counts as a change; `issue_search` and `view_run` count as searches. Past the number the
+  tool answers `rate_limited` with `retryAfterSeconds` and does not run. The budget belongs to the person, so many
+  tokens of one person share it.
 
 ## For the operator
 

@@ -28,6 +28,7 @@ import type { McpConfig } from '../oauth/config.ts';
 import { oauthUrls } from '../oauth/urls.ts';
 import { createMemberTokenAuth, type McpCaller } from '../tokens/authenticate.ts';
 import { createTokenLimiter } from '../v1/rate-limit.ts';
+import { createToolBudget } from './budget.ts';
 import { createRateLimitedLogGate, type McpCallRow, recordMcpCall } from './calls.ts';
 import { type BoundTool, describeError, type ToolContext } from './context.ts';
 import { createToolServer, type RecordCall } from './server.ts';
@@ -108,6 +109,7 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
   const limit = createTokenLimiter({ now: () => now().getTime() });
   const recordCall: RecordCall = deps.recordCall ?? ((row) => recordMcpCall(deps.orm, row));
   const logRateLimited = createRateLimitedLogGate(now);
+  const budget = createToolBudget({ now });
   const known = new Map(deps.tools.map((tool) => [tool.def.name, tool]));
 
   // The caller of each request, handed to the factory through the `authInfo` object the SDK passes along. Nothing
@@ -136,6 +138,7 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
           instructions,
           context: contextOf,
           record: recordCall,
+          budget,
           tools: deps.tools,
           visible: deps.toolVisibility,
         },

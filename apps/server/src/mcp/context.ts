@@ -22,7 +22,7 @@ export type ToolContext = {
 /** A tool's answer: data for `structuredContent`, or a failure the client can read (`isError`), never a throw. */
 export type ToolOutcome =
   | { ok: true; data: unknown }
-  | { ok: false; error: string; message: string };
+  | { ok: false; error: string; message: string; retryAfterSeconds?: number };
 
 export type BoundTool = {
   def: ToolDefinition;
