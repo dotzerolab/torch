@@ -98,6 +98,6 @@ describe('the call history', () => {
     api.fetchMcpCalls.mockResolvedValue({ items: [call()], nextCursor: null });
     show(undefined, 'it');
     expect(await screen.findByRole('heading', { name: 'Chiamate recenti' })).toBeVisible();
-    expect(screen.getByText('Riuscita')).toBeVisible();
+    expect(await screen.findByText('Riuscita')).toBeVisible();
   });
 });

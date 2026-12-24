@@ -148,7 +148,7 @@ describe('the Connect an app page', () => {
   it('renders in Italian', async () => {
     show('it');
     expect(await screen.findByRole('heading', { name: "Collega un'app" })).toBeVisible();
-    expect(screen.getByRole('textbox', { name: 'Indirizzo del connettore' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Indirizzo del connettore' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copia indirizzo' })).toBeVisible();
     await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
   });
@@ -207,18 +207,21 @@ describe('the member picker', () => {
     show('en', 'admin');
 
     const picker = await screen.findByRole('combobox', { name: 'Member' });
+    // The picker is there before the members are: wait for them, then read the list.
+    await within(picker).findByRole('option', { name: 'Ada Example' });
     expect(
       within(picker)
         .getAllByRole('option')
         .map((o) => o.textContent),
     ).toEqual(['Me', 'Ada Example', 'Bob Example (deactivated)']);
-    expect(screen.getByRole('button', { name: 'Create token' })).toBeVisible();
+    // And the person's own tokens (with the button to add one) arrive on their own.
+    expect(await screen.findByRole('button', { name: 'Create token' })).toBeVisible();
 
     await user.selectOptions(picker, 'm2');
     expect(await screen.findByText('Ada script')).toBeVisible();
     expect(api.fetchMcpAccess).toHaveBeenCalledWith('w1', { memberId: 'm2' });
-    // Only that member's rows, read and revoke only.
-    expect(screen.queryByText('Release script')).toBeNull();
+    // Only that member's rows, read and revoke only (the other person's list is gone once Ada's has arrived).
+    await waitFor(() => expect(screen.queryByText('Release script')).toBeNull());
     expect(screen.queryByText('Example client', { selector: '.access-row__name' })).toBeNull();
     expect(screen.getByText('Ada client', { selector: '.access-row__name' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Create token' })).toBeNull();
