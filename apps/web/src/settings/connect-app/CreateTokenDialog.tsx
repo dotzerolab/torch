@@ -6,7 +6,7 @@ import {
 } from '@torch/shared/mcp-access';
 import { allowedScopes, type McpScope } from '@torch/shared/mcp-scopes';
 import type { Role } from '@torch/shared/permissions';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Button } from '../../design/components/Button.tsx';
 import { Dialog } from '../../design/components/Dialog.tsx';
 import { Input } from '../../design/components/Input.tsx';
@@ -39,10 +39,23 @@ export function CreateTokenDialog({
   onCreated: (token: MemberTokenDto) => void;
 }) {
   const t = useT();
+  // What the body is doing decides what may close the dialog: nothing while the request runs (the answer would arrive
+  // with nobody to show the secret to), and not a stray click outside once the secret is on screen.
+  const [phase, setPhase] = useState<Phase>('form');
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={t('connectApp.create.title')}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && phase === 'busy') return;
+        if (!next) setPhase('form');
+        onOpenChange(next);
+      }}
+      title={t('connectApp.create.title')}
+      closeOnOutsideClick={phase === 'form'}
+    >
       {open ? (
         <CreateTokenBody
+          onPhase={setPhase}
           workspaceId={workspaceId}
           memberRole={memberRole}
           offeredScopes={offeredScopes}
@@ -54,13 +67,17 @@ export function CreateTokenDialog({
   );
 }
 
+type Phase = 'form' | 'busy' | 'secret';
+
 function CreateTokenBody({
+  onPhase,
   workspaceId,
   memberRole,
   offeredScopes,
   onCreated,
   onDone,
 }: {
+  onPhase: (phase: Phase) => void;
   workspaceId: string;
   memberRole: Role;
   offeredScopes: readonly McpScope[];
@@ -78,6 +95,9 @@ function CreateTokenBody({
   const [busy, setBusy] = useState(false);
   // The only copy of the secret in the page. It is read by `CopyField` and by nothing else.
   const [secret, setSecret] = useState<string | null>(null);
+  useEffect(() => {
+    onPhase(secret !== null ? 'secret' : busy ? 'busy' : 'form');
+  }, [secret, busy, onPhase]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

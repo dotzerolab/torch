@@ -47,6 +47,12 @@ async function openAndName(user: ReturnType<typeof userEvent.setup>, name = 'Rel
   return dialog;
 }
 
+/** A click on the dimmed area behind the dialog (the body has pointer events off while it is open). */
+const clickOutside = () =>
+  userEvent
+    .setup({ pointerEventsCheck: 0 })
+    .click(document.querySelector('.dialog-overlay') as HTMLElement);
+
 const storageDump = () =>
   JSON.stringify([
     ...Object.entries(localStorage),
@@ -117,6 +123,50 @@ describe('creating a personal token', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.documentElement.outerHTML).not.toContain(secret);
+  });
+
+  it('does not close on a click outside while the secret is shown, and the X still closes it', async () => {
+    const user = userEvent.setup();
+    const secret = makeSecret();
+    api.createPersonalToken.mockResolvedValue({ token: token(), secret });
+    render(<Harness onCreated={vi.fn()} />);
+    const dialog = await openAndName(user);
+    // Before the secret exists a click outside closes it, as in every dialog.
+    await clickOutside();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    const again = await screen.findByRole('dialog');
+    await user.type(within(again).getByRole('textbox', { name: 'Name' }), 'Release script');
+    await user.click(within(again).getByRole('button', { name: 'Create token' }));
+    await within(again).findByDisplayValue(secret);
+
+    await clickOutside();
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByDisplayValue(secret)).toBeVisible();
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(dialog).toBeDefined();
+  });
+
+  it('cannot be closed while the request runs, by Escape, the X or a click outside', async () => {
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => {};
+    api.createPersonalToken.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    render(<Harness onCreated={vi.fn()} />);
+    const dialog = await openAndName(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await clickOutside();
+    expect(screen.getByRole('dialog')).toBeVisible();
+
+    // The answer arrives in the dialog that is still open: the secret is shown, not lost.
+    const secret = makeSecret();
+    release({ token: token(), secret });
+    expect(await within(screen.getByRole('dialog')).findByDisplayValue(secret)).toBeVisible();
   });
 
   it('copies the secret, and says so when copying is refused while the field stays selectable', async () => {
