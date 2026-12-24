@@ -14,5 +14,6 @@
   "{identifier} {title}",
   "+{count}",
   "…",
-  "{ms} ms"
+  "{ms} ms",
+  "Workspace"
 ]
