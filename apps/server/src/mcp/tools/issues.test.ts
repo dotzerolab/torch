@@ -4,6 +4,7 @@ import type { McpScope } from '@torch/shared/mcp-scopes';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createComment } from '../../comments/service.ts';
+import { createProject } from '../../projects/service.ts';
 import { createAuthTestApp } from '../../test/auth-app.ts';
 import { createWorkspaceFixture, type WorkspaceFixture } from '../../test/fixtures.ts';
 import { actorOf, makeIssue, newLabel } from '../../test/issue-helpers.ts';

@@ -13,9 +13,7 @@ import {
   issueLink,
   label,
   member,
-  project,
   projectMilestone,
-  projectTeam,
   teamMember,
   workflowState,
 } from '@torch/shared/db/schema';
@@ -26,6 +24,7 @@ import type { CommentDto } from '../../comments/dto.ts';
 import { listComments } from '../../comments/service.ts';
 import { getIssue } from '../../issues/get-issue.ts';
 import { listRelations } from '../../issues/relations.ts';
+import { loadVisibleProject } from '../../projects/visible.ts';
 import { listVisibleTeams } from '../../teams/visible.ts';
 import type { ToolContext, ToolOutcome } from '../context.ts';
 import { failed } from './failure.ts';
@@ -85,28 +84,17 @@ async function visibleTeamKeys(ctx: ToolContext): Promise<Map<string, string> | 
   return teams.ok ? new Map(teams.value.map((entry) => [entry.id, entry.key])) : null;
 }
 
-/** Projects by id, named only when one of their teams is visible to the caller. */
+/** Projects by id, named only when one of their teams is visible to the caller (the one rule of projects/visible.ts). */
 async function visibleProjects(
   ctx: ToolContext,
   ids: readonly string[],
-  teamIds: readonly string[],
 ): Promise<Map<string, { id: string; name: string }>> {
-  if (ids.length === 0 || teamIds.length === 0) return new Map();
-  const rows = await ctx.orm
-    .selectDistinct({ id: project.id, name: project.name })
-    .from(project)
-    .innerJoin(
-      projectTeam,
-      and(eq(projectTeam.workspaceId, project.workspaceId), eq(projectTeam.projectId, project.id)),
-    )
-    .where(
-      and(
-        eq(project.workspaceId, ctx.actor.workspaceId),
-        inArray(project.id, [...ids]),
-        inArray(projectTeam.teamId, [...teamIds]),
-      ),
-    );
-  return new Map(rows.map((row) => [row.id, row]));
+  const found = await Promise.all(ids.map((id) => loadVisibleProject(ctx.orm, ctx.actor, id)));
+  return new Map(
+    found.flatMap((access) =>
+      access ? [[access.row.id, { id: access.row.id, name: access.row.name }] as const] : [],
+    ),
+  );
 }
 
 const compactOf = (
@@ -178,7 +166,7 @@ export async function describeIssues(
   const projectIds = [
     ...new Set(rows.map((row) => row.projectId).filter((id): id is string => id !== null)),
   ];
-  const projects = await visibleProjects(ctx, projectIds, [...keys.keys()]);
+  const projects = await visibleProjects(ctx, projectIds);
   const cycleIds = [
     ...new Set(rows.map((row) => row.cycleId).filter((id): id is string => id !== null)),
   ];
