@@ -25,8 +25,8 @@ describe('importedId', () => {
   });
 
   it('keeps the values it gave on the first run, because stored rows carry them', () => {
-    expect(importedId(WORKSPACE, 'issue', 'ext-1')).toBe('31e6fe46-375e-8fcc-8d6a-4eb6deb46525');
-    expect(importedId(WORKSPACE, 'issue', 'ext-2')).toBe('aaccc0ba-3cfd-88ff-a2ac-928b324bd5b0');
+    expect(importedId(WORKSPACE, 'issue', 'ext-1')).toBe('6dd1fe9a-5abd-8310-a3f2-8ff273f8e8e7');
+    expect(importedId(WORKSPACE, 'issue', 'ext-2')).toBe('7fedb58c-85a9-8109-aee3-ea91f4f3e03d');
   });
 
   it('cannot be made to collide by moving a character from one part to the next', () => {

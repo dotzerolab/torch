@@ -9,7 +9,7 @@ type IdKind = ImportKind | 'embedded_file' | 'service_member';
 const KINDS: readonly string[] = [...IMPORT_KINDS, 'embedded_file', 'service_member'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Part of what is hashed, so the ids of this scheme never collide with any other use of the same three values. */
-const SCHEME = 'torch.import.v1';
+const SCHEME = 'import.v1';
 
 /**
  * SHA-256 of the list (scheme, workspace, kind, external id) as JSON, the first 16 bytes, written as a UUID of
