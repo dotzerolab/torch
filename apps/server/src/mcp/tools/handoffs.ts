@@ -99,6 +99,19 @@ export const handoffTools: readonly BoundTool[] = [
   }),
 
   bindTool(handoff_send, async (ctx, input) => {
+    // What the send points at comes first: a handoff or an issue the sender may not see is the one "not found", before
+    // anything about the recipients is looked at.
+    let issueId: string | undefined;
+    if (input.issue !== undefined) {
+      issueId = (await resolveIssueRef(ctx.orm, ctx.actor, input.issue)) ?? undefined;
+      if (!issueId) return notFound();
+    }
+    let replyToId: string | undefined;
+    if (input.replyTo !== undefined) {
+      replyToId = (await resolveHandoffRef(ctx.orm, ctx.actor, input.replyTo)) ?? undefined;
+      if (!replyToId) return notFound();
+    }
+
     // People: any that does not resolve (missing, hidden, not allowed to the caller) is named by its position only.
     const recipientIds: string[] = [];
     const unresolved: number[] = [];
@@ -113,17 +126,6 @@ export const handoffTools: readonly BoundTool[] = [
         error: 'invalid_input',
         message: `No person you can send to matches the recipients at position ${unresolved.join(', ')}.`,
       };
-    }
-
-    let issueId: string | undefined;
-    if (input.issue !== undefined) {
-      issueId = (await resolveIssueRef(ctx.orm, ctx.actor, input.issue)) ?? undefined;
-      if (!issueId) return notFound();
-    }
-    let replyToId: string | undefined;
-    if (input.replyTo !== undefined) {
-      replyToId = (await resolveHandoffRef(ctx.orm, ctx.actor, input.replyTo)) ?? undefined;
-      if (!replyToId) return notFound();
     }
 
     // Files: each staged file is finished first (a no-op for one that is ready). A file that is not the sender's own

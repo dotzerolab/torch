@@ -20,10 +20,11 @@ export type ToolAnswer = { isError: boolean; data: unknown };
 // biome-ignore lint/suspicious/noExplicitAny: a test reads fields of an answer it has just shaped.
 export const asObject = (answer: ToolAnswer) => answer.data as Record<string, any>;
 
-export async function handoffWorld(db: Db) {
+export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
   const f = await createWorkspaceFixture(db.orm);
   const storage = createFakeStorage();
   const t = createAuthTestApp(db, { files: storage });
+  if (opts.at) t.clock.current = opts.at;
   const clients: Client[] = [];
   const connected = new Map<string, Client>();
 
@@ -44,6 +45,23 @@ export async function handoffWorld(db: Db) {
     return callTool(await clientOf(who), tool, args);
   }
 
+  const cookies = new Map<Who, string>();
+  /** A call of the web app's own API as a person signed in with a session (the other door to the same services). */
+  async function rest(
+    who: Who,
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) {
+    let cookie = cookies.get(who);
+    if (!cookie) {
+      cookie = (await t.signIn(f.members[who].email as string)).cookie;
+      cookies.set(who, cookie);
+    }
+    return t.request(method, `/api/w/${f.workspaceId}${path}`, body, { cookie, headers });
+  }
+
   /** Moves the server clock `seconds` ahead of where it is. */
   const advance = (seconds: number) => {
     t.clock.current = new Date(t.clock.current.getTime() + seconds * 1000);
@@ -54,6 +72,9 @@ export async function handoffWorld(db: Db) {
     advance(61);
     await releaseDue(db.orm, { now: t.now, workspaceId: f.workspaceId });
   }
+
+  /** One run of the release job at the current time, without moving the clock. */
+  const release0 = () => releaseDue(db.orm, { now: t.now, workspaceId: f.workspaceId });
 
   const eventsOf = (type: string) =>
     db.orm
@@ -78,9 +99,11 @@ export async function handoffWorld(db: Db) {
     storage,
     t,
     call,
+    rest,
     clientOf,
     advance,
     release,
+    release0,
     eventsOf,
     notifications,
     putUpload,

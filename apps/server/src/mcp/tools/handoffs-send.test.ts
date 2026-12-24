@@ -215,6 +215,18 @@ describe.skipIf(!databaseUrl)('handoff tools: send, cancel, upload', () => {
       expect(answer).toMatchObject({ isError: true, data: { error: 'not_found' } });
     });
 
+    it('what the send points at is judged before the recipients: a hidden parent is not_found even when a recipient does not resolve', async () => {
+      const w = await world();
+      const other = asObject(await sendAs(w, 'owner', ['member']));
+      const answer = await w.call('admin', 'handoff_send', {
+        to: ['nobody@example.test'],
+        title: 'x',
+        body: 'y',
+        replyTo: other.handoff.ref,
+      });
+      expect(answer).toMatchObject({ isError: true, data: { error: 'not_found' } });
+    });
+
     it('a reply to a handoff the sender is not a party to is not_found', async () => {
       const w = await world();
       const other = asObject(await sendAs(w, 'owner', ['member']));
