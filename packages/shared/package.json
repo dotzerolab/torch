@@ -15,6 +15,7 @@
     "./mcp-scopes": "./src/mcp-scopes.ts",
     "./mcp-access": "./src/mcp-access.ts",
     "./handoff": "./src/handoff.ts",
+    "./import-access": "./src/import-access.ts",
     "./handoff-period": "./src/handoff-period.ts",
     "./oauth-redirect": "./src/oauth-redirect.ts",
     "./client-name": "./src/client-name.ts",
