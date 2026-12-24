@@ -613,7 +613,7 @@ export function canSeeMcpCalls(actor: Actor, row: McpAccessRow): boolean {
   return canManageMcpAccess(actor, row);
 }
 
-// ---- Moving a workspace in from another tool (P5) ----
+// ---- Moving a workspace in from another tool ----
 
 /**
  * Connect to the other tool, read it, import, and finish the move: owners and admins, as the workspace's people are
