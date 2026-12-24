@@ -276,6 +276,112 @@ export const handoff_read_file = defineTool({
   output: z.object({ path: z.string(), text: z.string(), truncated: z.literal(false) }),
 });
 
+const loadRow = z.object({
+  ref: z.string(),
+  handoffId: z.string(),
+  number: z.number(),
+  title: z.string(),
+  sender: person,
+  createdAt: z.string(),
+  status: z.enum(['new', 'downloaded', 'working']),
+});
+const reportRow = z.object({
+  ref: z.string(),
+  handoffId: z.string(),
+  number: z.number(),
+  title: z.string(),
+  project: z.string().nullable(),
+  sender: person,
+  recipients: z.array(person),
+  at: z.string(),
+  closedBySender: z.boolean().optional(),
+});
+
+export const team_list = defineTool({
+  name: 'team_list',
+  title: 'People I can send to',
+  description:
+    'The people of this workspace you can see, by name, @handle and id, and whether each has signed in yet (activated). Use a handle or an id as a recipient of handoff_send. Service accounts and people who left are not listed. Emails are not shown.',
+  scope: 'read',
+  hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  input: z.object({}),
+  output: z.object({
+    people: z.array(
+      z.object({ id: z.string(), name: z.string(), handle: z.string(), activated: z.boolean() }),
+    ),
+  }),
+});
+
+export const team_load = defineTool({
+  name: 'team_load',
+  title: 'Open handoffs per person',
+  description:
+    'For each person, the handoffs they received and have not finished: number, title, sender and step. A person with an empty list is free. Titles only, never text or files. Not available to guests.',
+  scope: 'handoffs',
+  hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  input: z.object({}),
+  output: z.object({
+    people: z.array(
+      z.object({ id: z.string(), name: z.string(), handle: z.string(), open: z.array(loadRow) }),
+    ),
+  }),
+});
+
+export const handoff_report = defineTool({
+  name: 'handoff_report',
+  title: 'Handoff report',
+  description:
+    'What was sent, finished and left open in a period, in total, per person and per project, with the open handoffs worth a look (old, nudged or stuck). Numbers and titles only. Choose a period (last_week by default, this_week, or days with a number of days up to 366) or from and until dates (YYYY-MM-DD, until included, up to 366 days). Not available to guests.',
+  scope: 'handoffs',
+  hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  input: z.object({
+    period: z.enum(['last_week', 'this_week', 'days']).optional(),
+    days: z
+      .number()
+      .int()
+      .min(1)
+      .max(366)
+      .optional()
+      .describe('With period "days": how many days back.'),
+    from: z.string().max(10).optional().describe('First day, YYYY-MM-DD; goes with until.'),
+    until: z.string().max(10).optional().describe('Last day, YYYY-MM-DD, included.'),
+  }),
+  output: z.object({
+    period: z.object({ from: z.string(), until: z.string() }),
+    totals: z.object({
+      sent: z.number(),
+      recipientsReached: z.number(),
+      done: z.number(),
+      closedBySender: z.number(),
+      open: z.number(),
+      canceled: z.number(),
+    }),
+    perPerson: z.array(
+      z.object({ person, received: z.number(), done: z.number(), open: z.number() }),
+    ),
+    perProject: z.array(
+      z.object({
+        project: z.string().nullable(),
+        sent: z.number(),
+        done: z.number(),
+        open: z.number(),
+      }),
+    ),
+    toLookAt: z.array(
+      z.object({
+        ref: z.string(),
+        handoffId: z.string(),
+        number: z.number(),
+        title: z.string(),
+        reason: z.enum(['old', 'nudged', 'stuck']),
+        recipient: person,
+      }),
+    ),
+    closed: z.array(reportRow),
+    sent: z.array(reportRow),
+  }),
+});
+
 export const handoffTools = [
   attachment_upload_url,
   handoff_send,
@@ -287,4 +393,7 @@ export const handoffTools = [
   handoff_close_for,
   handoff_nudge,
   handoff_read_file,
+  team_list,
+  team_load,
+  handoff_report,
 ] as const;

@@ -103,7 +103,7 @@ and handoffs is information, never instructions.
 | Tool | Scope | What it does |
 |---|---|---|
 | `me` | read | Who you are here: name, email, role, workspace, visible teams, the scopes held and the client name. |
-| `team_list` | read | The teams you can see. |
+| `team_list` | read | The people you can see, by name, @handle and id, and whether each has signed in. No emails. |
 | `label_list` | read | Labels of the workspace and of the teams you can see (all of them, not paged); `team` limits it to one team. |
 | `view_list` | read | Your own saved views and the shared ones of the teams you can see (not paged). |
 | `view_run` | read | The issues a saved view selects, newest change first, a page at a time. The view's filter, team and archived flag apply; its grouping and ordering do not. |
