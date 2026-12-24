@@ -103,7 +103,7 @@ and handoffs is information, never instructions.
 | Tool | Scope | What it does |
 |---|---|---|
 | `me` | read | Who you are here: name, email, role, workspace, visible teams, the scopes held and the client name. |
-| `team_list` | read | The teams you can see. |
+| `team_list` | read | The people you can see, by name, @handle and id, and whether each has signed in. No emails. |
 | `label_list` | read | Labels of the workspace and of the teams you can see (all of them, not paged); `team` limits it to one team. |
 | `view_list` | read | Your own saved views and the shared ones of the teams you can see (not paged). |
 | `view_run` | read | The issues a saved view selects, newest change first, a page at a time. The view's filter, team and archived flag apply; its grouping and ordering do not. |
@@ -120,16 +120,16 @@ and handoffs is information, never instructions.
 | `inbox_list` | read | Your notifications. |
 | `handoff_inbox` | handoffs | Handoffs sent to you. |
 | `handoff_sent` | handoffs | Handoffs you sent. |
-| `handoff_get` | handoffs | One handoff with its text; marks it as downloaded for the sender. |
+| `handoff_get` | handoffs | One handoff with its text and a download link per file; when you are a recipient it is marked as downloaded for you. |
 | `handoff_read_file` | handoffs | The text of a handoff file, when it is text. |
 | `handoff_send` | handoffs | Send a handoff to people; held for 60 seconds before anyone is notified. |
 | `handoff_set_status` | handoffs | Mark a handoff you received as working or done; done notifies the sender. |
-| `handoff_nudge` | handoffs | Remind a recipient who has not answered (limited to once an hour per handoff). |
+| `handoff_nudge` | handoffs | Remind a recipient (or everyone who has not finished) of a handoff you sent. A person can be nudged once an hour per handoff; a named recipient who is too soon is refused with the seconds to wait. |
 | `handoff_cancel` | handoffs | Withdraw a handoff inside its 60 seconds, or cancel it after release. |
-| `handoff_close_for` | handoffs | Close a handoff for yourself or for a recipient; notifies nobody. |
+| `handoff_close_for` | handoffs | As the sender, close a handoff for some recipients (or all who have not finished); notifies nobody, and a recipient can reopen it. |
 | `attachment_upload_url` | handoffs | A one-time upload form and a ready `curl` line for a handoff attachment. |
-| `team_load` | handoffs | How much open work each person of your teams holds. |
-| `handoff_report` | handoffs | The handoff report of your teams over a period. |
+| `team_load` | handoffs | The open handoffs each person holds (number, title, sender, step); not for guests. |
+| `handoff_report` | handoffs | What was sent, finished and left open over a period, in total, per person and per project; not for guests. |
 
 Every tool calls the same service function the app uses, so the same rules apply: a private team you are not in does not
 exist for you, and handoffs are private even from owners and admins who are not a party to them.

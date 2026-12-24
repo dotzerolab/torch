@@ -4,6 +4,7 @@
 import type { Client } from '@modelcontextprotocol/client';
 import { CATALOGUE, SPEC_TOOL_NAMES } from '@torch/mcp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createFakeStorage } from '../files/fake-storage.ts';
 import { createAuthTestApp } from '../test/auth-app.ts';
 import { callTool, connectMcp } from '../test/mcp.ts';
 import { type McpWorld, PEOPLE, type PersonKey, seedMcpWorld } from '../test/mcp-fixtures.ts';
@@ -74,7 +75,7 @@ describe.skipIf(!databaseUrl)('who may call which tool on what', () => {
   beforeAll(async () => {
     const db = getDb();
     world = await seedMcpWorld(db);
-    app = createAuthTestApp(db).app;
+    app = createAuthTestApp(db, { files: createFakeStorage() }).app;
     for (const person of PEOPLE) {
       clients.set(person, await connectMcp(app, world.people[person].secret));
     }

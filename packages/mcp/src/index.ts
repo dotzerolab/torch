@@ -1,3 +1,4 @@
+export * from './catalogue/handoffs.ts';
 export { CATALOGUE } from './catalogue/index.ts';
 export {
   commentAdd,
