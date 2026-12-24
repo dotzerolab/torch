@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../design/components/Toast.tsx';
 import { LocaleProvider } from '../../design/locale.tsx';
-import { token, workspace } from '../../test/mcp-access.ts';
+import { call, grant, token, workspace } from '../../test/mcp-access.ts';
 
 const api = vi.hoisted(() => ({
   fetchMcpStatus: vi.fn(),
@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   revokeMcpConnection: vi.fn(),
 }));
 vi.mock('./api.ts', () => api);
+const admin = vi.hoisted(() => ({ adminApi: { members: vi.fn() } }));
+vi.mock('../admin-api.ts', () => admin);
 
 const { ConnectAppScreen } = await import('./ConnectAppScreen.tsx');
 
@@ -27,11 +29,11 @@ const status = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function show(locale: 'en' | 'it' = 'en') {
+function show(locale: 'en' | 'it' = 'en', role: 'owner' | 'admin' | 'member' | 'guest' = 'member') {
   return render(
     <LocaleProvider locale={locale}>
       <ToastProvider>
-        <ConnectAppScreen workspace={workspace('member')} />
+        <ConnectAppScreen workspace={workspace(role)} />
       </ToastProvider>
     </LocaleProvider>,
   );
@@ -42,6 +44,7 @@ beforeEach(() => {
   api.fetchMcpStatus.mockResolvedValue(status());
   api.fetchMcpAccess.mockResolvedValue({ tokens: [], connections: [] });
   api.fetchMcpCalls.mockResolvedValue({ items: [], nextCursor: null });
+  admin.adminApi.members.mockReset().mockResolvedValue({ members: [] });
 });
 afterEach(() => cleanup());
 
@@ -148,5 +151,88 @@ describe('the Connect an app page', () => {
     expect(screen.getByRole('textbox', { name: 'Indirizzo del connettore' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copia indirizzo' })).toBeVisible();
     await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+  });
+
+  it('shows the connections and the calls of the person', async () => {
+    api.fetchMcpAccess.mockResolvedValue({ tokens: [], connections: [grant()] });
+    api.fetchMcpCalls.mockResolvedValue({ items: [call()], nextCursor: null });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Connected apps' })).toBeVisible();
+    expect(within(screen.getByTestId('connections')).getByText('Example client')).toBeVisible();
+    expect(await within(screen.getByTestId('calls')).findByText('issue_search')).toBeVisible();
+  });
+
+  it('hides the connections when signing in from an app is off and there are none', async () => {
+    api.fetchMcpStatus.mockResolvedValue(status({ oauth: false }));
+    show();
+    await screen.findByRole('heading', { name: 'Personal tokens' });
+    expect(screen.queryByRole('heading', { name: 'Connected apps' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recent calls' })).toBeVisible();
+  });
+});
+
+describe('the member picker', () => {
+  const members = {
+    members: [
+      { id: 'm1', name: 'Me Myself', deactivatedAt: null },
+      { id: 'm2', name: 'Ada Example', deactivatedAt: null },
+      { id: 'm3', name: 'Bob Example', deactivatedAt: '2026-11-01T00:00:00.000Z' },
+    ],
+  };
+
+  it('is not offered to a member or a guest, and they never ask for the others', async () => {
+    for (const role of ['member', 'guest'] as const) {
+      show('en', role);
+      await screen.findByRole('heading', { name: 'Personal tokens' });
+      expect(screen.queryByRole('combobox', { name: 'Member' })).toBeNull();
+      cleanup();
+    }
+    expect(admin.adminApi.members).not.toHaveBeenCalled();
+    expect(api.fetchMcpAccess).not.toHaveBeenCalledWith('w1', { all: true });
+  });
+
+  it('lets an admin look at another member, end their connection and revoke their token, but not add one', async () => {
+    const user = userEvent.setup();
+    admin.adminApi.members.mockResolvedValue(members);
+    api.fetchMcpAccess.mockImplementation(async (_ws: string, opts?: { all?: boolean }) =>
+      opts?.all
+        ? {
+            tokens: [token(), token({ id: 't2', memberId: 'm2', name: 'Ada script' })],
+            connections: [grant(), grant({ id: 'g2', memberId: 'm2', clientName: 'Ada client' })],
+          }
+        : { tokens: [token()], connections: [grant()] },
+    );
+    api.revokeMcpConnection.mockResolvedValue(undefined);
+    show('en', 'admin');
+
+    const picker = await screen.findByRole('combobox', { name: 'Member' });
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Me', 'Ada Example', 'Bob Example (deactivated)']);
+    expect(screen.getByRole('button', { name: 'Create token' })).toBeVisible();
+
+    await user.selectOptions(picker, 'm2');
+    expect(await screen.findByText('Ada script')).toBeVisible();
+    expect(api.fetchMcpAccess).toHaveBeenCalledWith('w1', { all: true });
+    // Only that member's rows, read and revoke only.
+    expect(screen.queryByText('Release script')).toBeNull();
+    expect(screen.queryByText('Example client', { selector: '.access-row__name' })).toBeNull();
+    expect(screen.getByText('Ada client', { selector: '.access-row__name' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Create token' })).toBeNull();
+    expect(screen.getByText(/looking at the access of Ada Example/)).toBeVisible();
+    await waitFor(() => expect(api.fetchMcpCalls).toHaveBeenCalledWith('w1', { member: 'm2' }));
+
+    await user.click(screen.getByRole('button', { name: 'Disconnect Ada client' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect Ada client?' });
+    expect(within(dialog).getAllByText(/Ada Example/).length).toBeGreaterThan(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(api.revokeMcpConnection).toHaveBeenCalledWith('w1', 'g2'));
+
+    // Back to oneself: their own list, and the button to add a token is back.
+    await user.selectOptions(picker, 'm1');
+    expect(await screen.findByRole('button', { name: 'Create token' })).toBeVisible();
+    expect(screen.queryByText('Ada script')).toBeNull();
   });
 });

@@ -1,10 +1,15 @@
+import { canSeeAllMcpAccess } from '@torch/shared/permissions';
 import { useId, useState } from 'react';
 import type { SessionWorkspace } from '../../auth/useSession.ts';
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
 import { adminFailureMessage } from '../../errors.ts';
+import { actorOf } from '../access.ts';
+import { adminApi } from '../admin-api.ts';
 import { useRest } from '../useRest.ts';
 import { fetchMcpAccess, fetchMcpStatus, type McpStatus } from './api.ts';
+import { CallsSection } from './CallsSection.tsx';
+import { ConnectionsSection } from './ConnectionsSection.tsx';
 import { CopyField } from './CopyField.tsx';
 import { CONNECT_CLIENTS } from './clients.ts';
 import { TokensSection } from './TokensSection.tsx';
@@ -136,27 +141,136 @@ function ConnectSection({ status }: { status: McpStatus }) {
   );
 }
 
-/** What the person on screen holds: their personal tokens (and, next, connections and calls). */
+/** Who the sections below show: the signed-in person, or (owners and admins) another member. */
+type Viewed = { id: string; name: string | null };
+
+/**
+ * What the person on screen holds: personal tokens, connections and calls. Owners and admins may pick another member to
+ * look at theirs, read and end only: the picker is not rendered for anybody else, and the server refuses it anyway.
+ */
 function AccessPanel({ workspace, status }: { workspace: SessionWorkspace; status: McpStatus }) {
+  const t = useT();
+  const [viewed, setViewed] = useState<Viewed>({ id: workspace.memberId, name: null });
+  const canPick = canSeeAllMcpAccess(actorOf(workspace));
+  return (
+    <>
+      {canPick ? (
+        <MemberPicker workspace={workspace} value={viewed.id} onChange={setViewed} />
+      ) : null}
+      {viewed.name ? (
+        <p className="settings-note" data-testid="viewing-other">
+          {t('connectApp.member.viewing', { name: viewed.name })}
+        </p>
+      ) : null}
+      {/* A fresh panel for every member: nothing of the last one's lists stays on screen. */}
+      <AccessOf key={viewed.id} workspace={workspace} status={status} viewed={viewed} />
+    </>
+  );
+}
+
+function MemberPicker({
+  workspace,
+  value,
+  onChange,
+}: {
+  workspace: SessionWorkspace;
+  value: string;
+  onChange: (viewed: Viewed) => void;
+}) {
+  const t = useT();
   const locale = useLocale();
-  const access = useRest(() => fetchMcpAccess(workspace.id));
-  if (access.state.status === 'error') {
+  const id = useId();
+  const list = useRest(() => adminApi.members(workspace.id));
+  if (list.state.status === 'error') {
     return (
       <p className="form__error" role="alert">
-        {adminFailureMessage(locale, access.state.error)}
+        {adminFailureMessage(locale, list.state.error)}
       </p>
     );
   }
-  if (access.state.status === 'loading') return null;
+  const others =
+    list.state.status === 'ready'
+      ? list.state.data.members.filter((member) => member.id !== workspace.memberId)
+      : [];
+  const nameOf = (member: (typeof others)[number]) =>
+    member.deactivatedAt
+      ? t('connectApp.member.deactivatedOption', { name: member.name })
+      : member.name;
   return (
-    <TokensSection
-      workspaceId={workspace.id}
-      memberRole={workspace.role}
-      offeredScopes={status.offeredScopes}
-      tokens={access.state.data.tokens}
-      viewedName={null}
-      canCreate
-      onChanged={() => void access.reload()}
-    />
+    <div className="form__row form--wide">
+      <label className="form__label" htmlFor={id}>
+        {t('connectApp.member.label')}
+      </label>
+      <select
+        id={id}
+        className="field"
+        value={value}
+        onChange={(event) => {
+          const chosen = others.find((member) => member.id === event.target.value);
+          onChange({ id: event.target.value, name: chosen ? chosen.name : null });
+        }}
+      >
+        <option value={workspace.memberId}>{t('connectApp.member.self')}</option>
+        {others.map((member) => (
+          <option key={member.id} value={member.id}>
+            {nameOf(member)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function AccessOf({
+  workspace,
+  status,
+  viewed,
+}: {
+  workspace: SessionWorkspace;
+  status: McpStatus;
+  viewed: Viewed;
+}) {
+  const locale = useLocale();
+  const own = viewed.id === workspace.memberId;
+  const access = useRest(async () => {
+    if (own) return fetchMcpAccess(workspace.id);
+    const everybody = await fetchMcpAccess(workspace.id, { all: true });
+    return {
+      tokens: everybody.tokens.filter((row) => row.memberId === viewed.id),
+      connections: everybody.connections.filter((row) => row.memberId === viewed.id),
+    };
+  });
+  const reload = () => void access.reload();
+
+  return (
+    <>
+      {access.state.status === 'error' ? (
+        <p className="form__error" role="alert">
+          {adminFailureMessage(locale, access.state.error)}
+        </p>
+      ) : null}
+      {access.state.status === 'ready' ? (
+        <>
+          <TokensSection
+            workspaceId={workspace.id}
+            memberRole={workspace.role}
+            offeredScopes={status.offeredScopes}
+            tokens={access.state.data.tokens}
+            viewedName={own ? null : viewed.name}
+            canCreate={own}
+            onChanged={reload}
+          />
+          {status.oauth || access.state.data.connections.length > 0 ? (
+            <ConnectionsSection
+              workspaceId={workspace.id}
+              connections={access.state.data.connections}
+              viewedName={own ? null : viewed.name}
+              onChanged={reload}
+            />
+          ) : null}
+        </>
+      ) : null}
+      <CallsSection workspaceId={workspace.id} memberId={own ? undefined : viewed.id} />
+    </>
   );
 }
