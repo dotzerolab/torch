@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { CATALOGUE } from './catalogue/index.ts';
 import type { ToolHints, ToolScope } from './define.ts';
 import { serverIdentity, serverInstructions } from './index.ts';
-import { decodeCursor, encodeCursor, pageInput, pageOutput } from './page.ts';
+import {
+  decodeCursor,
+  decodeStampCursor,
+  encodeCursor,
+  isCursorStamp,
+  pageInput,
+  pageOutput,
+} from './page.ts';
 import { SPEC_TOOL_NAMES } from './spec-tools.ts';
 
 type Row = { scope: ToolScope; hints: ToolHints };
@@ -127,6 +134,58 @@ describe('pages', () => {
     ]) {
       expect(decodeCursor(garbage)).toBeNull();
     }
+  });
+});
+
+describe('cursor timestamps', () => {
+  const ID = '6f1c2f56-3a53-4c6b-9a07-5d3b6a6b0e11';
+
+  it('accepts a real time with microseconds', () => {
+    for (const stamp of [
+      '2026-12-24T10:00:00.123456Z',
+      '2024-02-29T23:59:59.999999Z',
+      '0001-01-01T00:00:00.000000Z',
+    ]) {
+      expect(isCursorStamp(stamp), stamp).toBe(true);
+    }
+  });
+
+  it('refuses a time that does not exist, even when Date.parse lets it through', () => {
+    for (const stamp of [
+      '2026-02-30T10:00:00.000000Z',
+      '2026-02-29T10:00:00.000000Z',
+      '2026-04-31T10:00:00.000000Z',
+      '2026-13-01T10:00:00.000000Z',
+      '2026-12-24T24:00:00.000000Z',
+      '2026-12-24T10:60:00.000000Z',
+      '2026-12-24T10:00:60.000000Z',
+      '0000-01-01T00:00:00.000000Z',
+      '2026-12-24T10:00:00.000Z',
+      '2026-12-24 10:00:00.000000Z',
+      '2026-12-24T10:00:00.000000+01:00',
+      '',
+      "2026-12-24T10:00:00.000000Z'; select 1",
+    ]) {
+      expect(isCursorStamp(stamp), stamp).toBe(false);
+    }
+  });
+
+  it('decodeStampCursor reads { u, i } and nothing else', () => {
+    const good = { u: '2026-12-24T10:00:00.123456Z', i: ID };
+    expect(decodeStampCursor(encodeCursor(good))).toEqual({ stamp: good.u, id: ID });
+    expect(decodeStampCursor(encodeCursor({ ...good, i: ID.toUpperCase() }))?.id).toBe(ID);
+    for (const bad of [
+      { ...good, u: '2026-02-30T10:00:00.000000Z' },
+      { ...good, i: 'not-an-id' },
+      { ...good, extra: 1 },
+      { u: good.u },
+      'text',
+      [],
+      null,
+    ]) {
+      expect(decodeStampCursor(encodeCursor(bad)), JSON.stringify(bad)).toBeNull();
+    }
+    expect(decodeStampCursor('%%%')).toBeNull();
   });
 });
 

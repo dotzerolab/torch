@@ -29,3 +29,34 @@ export function decodeCursor(cursor: string): unknown | null {
     return null;
   }
 }
+
+const STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})Z$/;
+
+/**
+ * A time as a keyset cursor carries it: `YYYY-MM-DDTHH:MM:SS.ffffffZ`, microseconds (a JavaScript date keeps
+ * milliseconds only) and a real moment. `Date.parse` lets impossible times through (`2026-02-30`, hour `24`) and the
+ * database refuses them, so the date is written back and compared with the text. Year `0000` is refused too.
+ */
+export function isCursorStamp(text: string): boolean {
+  const found = STAMP.exec(text);
+  if (!found || found[1] === '0000') return false;
+  const date = new Date(`${text.slice(0, 19)}.${(found[7] as string).slice(0, 3)}Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 19) === text.slice(0, 19);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The position a keyset cursor `{ u, i }` stands for (the time of the last row of a page and its id, as `isCursorStamp`
+ * and a uuid), or null for anything else, extra keys included. The cursor says where to go on and nothing more: what may
+ * be read is still decided by the service that gets it.
+ */
+export function decodeStampCursor(cursor: string): { stamp: string; id: string } | null {
+  const decoded = decodeCursor(cursor);
+  if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) return null;
+  const { u, i, ...rest } = decoded as { u?: unknown; i?: unknown };
+  if (Object.keys(rest).length > 0) return null;
+  if (typeof u !== 'string' || !isCursorStamp(u)) return null;
+  if (typeof i !== 'string' || !UUID.test(i)) return null;
+  return { stamp: u, id: i.toLowerCase() };
+}

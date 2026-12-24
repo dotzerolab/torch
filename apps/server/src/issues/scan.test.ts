@@ -437,6 +437,10 @@ describe.skipIf(!databaseUrl)('scanning issues', () => {
       encodeCursor({ u: "2026-01-01T00:00:00.000000Z'; select 1 --", i: randomUUID() }),
       encodeCursor({ u: '2026-01-01T00:00:00.000000Z', i: randomUUID(), extra: 1 }),
       encodeCursor({ u: 5, i: randomUUID() }),
+      // Times that do not exist: Date.parse lets them through and the database refuses them.
+      encodeCursor({ u: '2026-02-30T10:00:00.000000Z', i: randomUUID() }),
+      encodeCursor({ u: '0000-01-01T00:00:00.000000Z', i: randomUUID() }),
+      encodeCursor({ u: '2026-12-24T24:00:00.000000Z', i: randomUUID() }),
     ];
     for (const cursor of bad) {
       expect(await page(f, 'owner', { cursor }), cursor).toMatchObject({
@@ -469,6 +473,9 @@ describe.skipIf(!databaseUrl)('scanning issues', () => {
     await refused({ limit: 0 });
     await refused({ limit: 501 });
     await refused({ q: 'x'.repeat(201) });
+    // A NUL byte is no text the database takes: refused up front, not an error from it.
+    await refused({ q: 'quo\u0000kka' });
+    await refused({ filter: { text: 'bill\u0000ing' } });
   });
 
   it('q narrows with the words of the search, and today moves what is overdue', async () => {

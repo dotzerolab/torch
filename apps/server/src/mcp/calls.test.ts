@@ -359,7 +359,13 @@ describe.skipIf(!databaseUrl)('the call log', () => {
       if (!cursor) break;
     }
     expect(seen).toEqual(['tool_4', 'tool_3', 'tool_2', 'tool_1', 'tool_0']);
+    // A time that does not exist is no cursor, however it is spelled: 400, not a database error.
+    const forged = (stamp: string) =>
+      Buffer.from(`${stamp}|${crypto.randomUUID()}`, 'utf8').toString('base64url');
     for (const query of [
+      `?cursor=${forged('2026-02-30T10:00:00.000000Z')}`,
+      `?cursor=${forged('0000-01-01T00:00:00.000000Z')}`,
+      `?cursor=${forged('2026-12-24T24:00:00.000000Z')}`,
       '?limit=0',
       '?limit=101',
       '?limit=x',

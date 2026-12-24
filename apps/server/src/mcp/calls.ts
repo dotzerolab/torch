@@ -4,6 +4,7 @@
 //
 // A log that cannot be written must not take a call down with it: `recordMcpCall` never throws; it says what failed
 // (the class and the Postgres code, never the message, which carries the SQL and its parameters).
+import { isCursorStamp } from '@torch/mcp';
 import { mcpCall, member } from '@torch/shared/db/schema';
 import type { McpCallDto } from '@torch/shared/mcp-access';
 import { type Actor, canSeeMcpCalls } from '@torch/shared/permissions';
@@ -74,14 +75,13 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 // A cursor is the creation time of the last row of a page, with microseconds (a JavaScript Date keeps milliseconds
 // only), and its id. Opaque to callers.
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const encodeCursor = (stamp: string, id: string) =>
   Buffer.from(`${stamp}|${id}`, 'utf8').toString('base64url');
 
 function decodeCursor(cursor: string): { stamp: string; id: string } | null {
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   const [stamp, id, extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
-  if (extra !== undefined || !stamp || !id || !STAMP.test(stamp) || !isUuid(id)) return null;
+  if (extra !== undefined || !stamp || !id || !isCursorStamp(stamp) || !isUuid(id)) return null;
   return { stamp, id };
 }
 

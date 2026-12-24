@@ -6,7 +6,7 @@
 //
 // Each key of a view filter has one clause below, and `matchesFilter` (packages/shared/src/views-match.ts) has the same
 // rule in code: the agreement test runs both on the same data. A new key without a clause fails to compile.
-import { decodeCursor, encodeCursor } from '@torch/mcp';
+import { decodeStampCursor, encodeCursor } from '@torch/mcp';
 import { type IssueRow, issue, issueLabel, team, workflowState } from '@torch/shared/db/schema';
 import { canSeeTeam } from '@torch/shared/permissions';
 import { MAX_QUERY_LENGTH } from '@torch/shared/search';
@@ -117,20 +117,7 @@ function filterClauses(filter: ViewFilter, ctx: ScanContext): SQL[] {
   return clauses;
 }
 
-// A cursor holds the update time of the last row of a page, with microseconds (a JavaScript Date keeps milliseconds
-// only), and its id.
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-function readCursor(cursor: string): { stamp: string; id: string } | null {
-  const decoded = decodeCursor(cursor);
-  if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) return null;
-  const { u, i, ...rest } = decoded as { u?: unknown; i?: unknown };
-  if (Object.keys(rest).length > 0) return null;
-  if (typeof u !== 'string' || !STAMP.test(u) || Number.isNaN(Date.parse(u))) return null;
-  if (typeof i !== 'string' || !isUuid(i)) return null;
-  return { stamp: u, id: i.toLowerCase() };
-}
 
 const isRealDay = (text: string): boolean =>
   DAY.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && addDays(text, 0) === text;
@@ -150,7 +137,11 @@ export async function scanIssues(
   if (!isRealDay(input.today)) return invalid('today must be a day as YYYY-MM-DD.');
   const q = input.q?.trim();
   if (q !== undefined && q.length > MAX_QUERY_LENGTH) return invalid('The text is too long.');
-  const cursor = input.cursor === undefined ? null : readCursor(input.cursor);
+  // A NUL byte is no text the database takes: refused here, not an error from it.
+  if (q?.includes('\0') || filter.data.text?.includes('\0')) {
+    return invalid('The text holds a character that is not allowed.');
+  }
+  const cursor = input.cursor === undefined ? null : decodeStampCursor(input.cursor);
   if (input.cursor !== undefined && !cursor) return invalid('The cursor is not valid.');
   if (input.teamId !== undefined && !isUuid(input.teamId)) return refuse('not_found', 404);
 
