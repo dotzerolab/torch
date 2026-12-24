@@ -40,6 +40,7 @@ type Full = Compact & {
   labels: { id: string; name: string }[];
   project: { id: string; name: string } | null;
   dueDate: string | null;
+  creator: { id: string; name: string | null };
   comments: { id: string; body: string; author: { id: string; name: string | null } }[];
   commentsCursor: string | null;
   relations: unknown[];
@@ -542,6 +543,113 @@ describe.skipIf(!databaseUrl)('the issue tools', () => {
       expect(answer.data).toMatchObject({ error: 'forbidden' });
     } finally {
       await client.close();
+    }
+  });
+
+  it("an issue in a project shows the project, to a person who sees one of the project's teams", async () => {
+    const { db, f, open } = await setup();
+    const admin = await open('admin');
+    try {
+      const made = await createProject(db.orm, await actorOf(db, f, 'owner', 'mcp'), {
+        name: 'Spans both teams',
+        teamIds: [f.teams.eng.id, f.teams.ops.id],
+      });
+      if (!made.ok) throw new Error('project setup');
+      const row = await makeIssue(db, f, f.teams.eng.id, 'In a project', {
+        projectId: made.value.id,
+      });
+      // The admin sees only the public team of the project, which is enough to see the project.
+      const read = (await ask(admin, 'issue_get', { ref: row.id })).data as Full;
+      expect(read.project).toEqual({ id: made.value.id, name: 'Spans both teams' });
+      const listed = (await ask(admin, 'issue_search', { q: 'In a project', detail: true }))
+        .data as Page & {
+        items: { project: { name: string } | null }[];
+      };
+      expect(listed.items[0]?.project?.name).toBe('Spans both teams');
+      // Cleared and set again through the tool.
+      const cleared = (await ask(admin, 'issue_update', { ref: row.id, project: null }))
+        .data as Full;
+      expect(cleared.project).toBeNull();
+      const set = (await ask(admin, 'issue_update', { ref: row.id, project: made.value.id }))
+        .data as Full;
+      expect(set.project?.id).toBe(made.value.id);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it('a cursor given to issue_get or issue_search is untrusted text: a bad one is invalid_input', async () => {
+    const { db, f, open } = await setup();
+    const client = await open('member');
+    try {
+      const row = await makeIssue(db, f, f.teams.eng.id, 'Cursor target');
+      const stamped = (u: string) =>
+        Buffer.from(JSON.stringify({ v: 1, d: { u, i: crypto.randomUUID() } })).toString(
+          'base64url',
+        );
+      const forged = (stamp: string) =>
+        Buffer.from(`${stamp}|${crypto.randomUUID()}`, 'utf8').toString('base64url');
+      for (const cursor of [
+        'garbage',
+        '%%',
+        forged('2026-02-30T10:00:00.000000Z'),
+        forged('0000-01-01T00:00:00.000000Z'),
+      ]) {
+        const read = await ask(client, 'issue_get', { ref: row.id, commentsCursor: cursor });
+        expect(read.data, cursor).toMatchObject({ error: 'invalid_input' });
+      }
+      for (const cursor of [
+        'garbage',
+        stamped('2026-02-30T10:00:00.000000Z'),
+        stamped('0000-01-01T00:00:00.000000Z'),
+      ]) {
+        const search = await ask(client, 'issue_search', { cursor });
+        expect(search.data, cursor).toMatchObject({ error: 'invalid_input' });
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('a name of a person the caller cannot see is not given: a guest gets the id of a creator outside their teams, not the name', async () => {
+    const { db, f, open } = await setup();
+    const guest = await open('guest');
+    const member = await open('member');
+    try {
+      // The outsider is in no team: a guest cannot see them, a member can.
+      const row = await makeIssue(db, f, f.teams.eng.id, 'Made by a stranger', {}, 'outsider');
+      const seenByGuest = (await ask(guest, 'issue_get', { ref: row.id })).data as Full;
+      expect(seenByGuest.creator).toEqual({ id: f.members.outsider.id, name: null });
+      const seenByMember = (await ask(member, 'issue_get', { ref: row.id })).data as Full;
+      expect(seenByMember.creator).toEqual({
+        id: f.members.outsider.id,
+        name: 'Outsider Example',
+      });
+    } finally {
+      await guest.close();
+      await member.close();
+    }
+  });
+
+  it('issue_search can be limited to one team, and a team that is not visible is not_found', async () => {
+    const { db, f, open } = await setup();
+    const member = await open('member');
+    const admin = await open('admin');
+    try {
+      const inOps = await makeIssue(db, f, f.teams.ops.id, 'Only in operations', {}, 'member');
+      const found = (await ask(member, 'issue_search', { team: 'ops', limit: 100 })).data as Page;
+      expect(found.items.length).toBeGreaterThan(0);
+      for (const item of found.items) expect(item.team.key).toBe('OPS');
+      expect(found.items.map((item) => item.id)).toContain(inOps.id);
+      expect((await ask(admin, 'issue_search', { team: 'OPS' })).data).toMatchObject({
+        error: 'not_found',
+      });
+      expect((await ask(admin, 'issue_search', { q: 'Only in operations' })).data).toMatchObject({
+        items: [],
+      });
+    } finally {
+      await member.close();
+      await admin.close();
     }
   });
 });
