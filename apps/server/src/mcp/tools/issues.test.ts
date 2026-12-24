@@ -500,7 +500,7 @@ describe.skipIf(!databaseUrl)('the issue tools', () => {
       for (const hidden of ['issue_create', 'issue_update', 'comment_add']) {
         expect(names).not.toContain(hidden);
       }
-      for (const shown of ['issue_search', 'issue_get']) {
+      for (const shown of ['issue_search', 'issue_get', 'label_list', 'view_list', 'view_run']) {
         expect(names).toContain(shown);
       }
     } finally {
