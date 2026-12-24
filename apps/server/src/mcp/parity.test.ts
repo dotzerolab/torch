@@ -432,7 +432,7 @@ describe.skipIf(!databaseUrl)('limits that hold across the doors', () => {
     expect(events).toHaveLength(1);
     // The release is the system's doing, whichever door the send came through.
     expect(events[0]).toMatchObject({ subjectId: sent.id, client: 'system' });
-    expect((events[0]?.data as { recipientIds: string[] }).recipientIds.sort()).toEqual(
+    expect(((events[0]?.data ?? {}) as { recipientIds: string[] }).recipientIds.sort()).toEqual(
       [id(w, 'member'), id(w, 'admin')].sort(),
     );
   });
