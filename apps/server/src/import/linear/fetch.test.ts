@@ -317,6 +317,54 @@ describe.skipIf(!databaseUrl)('fetchPhase (Postgres)', () => {
     expect((error as LinearError).code).toBe('invalid_answer');
   });
 
+  it('a service that keeps giving the same cursor ends the run with invalid_answer, and does not read for ever', async () => {
+    const faults: Faults = {};
+    const stuck = JSON.stringify({
+      data: {
+        users: { nodes: [{ id: 'u1' }], pageInfo: { hasNextPage: true, endCursor: 'same' } },
+      },
+    });
+    faults.intercept = () => ({ status: 200, body: stuck });
+    const { fake, run } = await setup(faults, { teamIds: ['team-eng'] });
+    const error = await fetchPhase(await run.context()).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((error as LinearError).code).toBe('invalid_answer');
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it('the same in the follow-up of the subscribers of an issue', async () => {
+    const faults: Faults = {};
+    const { fake, run } = await setup(faults, { teamIds: ['team-eng'] });
+    const stuck = JSON.stringify({
+      data: {
+        issue: {
+          subscribers: {
+            nodes: [{ id: 'u1' }],
+            pageInfo: { hasNextPage: true, endCursor: 'same' },
+          },
+        },
+      },
+    });
+    faults.intercept = (r) => {
+      const document = JSON.parse(r.body).query as string;
+      return document.startsWith('query IssueSubscribers(')
+        ? { status: 200, body: stuck }
+        : undefined;
+    };
+    const error = await fetchPhase(await run.context()).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((error as LinearError).code).toBe('invalid_answer');
+    expect(
+      fake.requests.filter((r) =>
+        (JSON.parse(r.body).query as string).startsWith('query IssueSubscribers('),
+      ).length,
+    ).toBe(2);
+  });
+
   it('an issue that moved from ENG to OPS between pages is stored once, in OPS', async () => {
     const world = smallWorld();
     const faults: Faults = {};

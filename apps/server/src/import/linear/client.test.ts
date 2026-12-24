@@ -212,6 +212,57 @@ describe('createLinearClient', () => {
     });
   });
 
+  describe('a longest wait', () => {
+    it('a limit that asks for more than the time allowed is refused at once, with or without Retry-After', async () => {
+      faults.intercept = () => ({ rateLimited: { retryAfter: 30 } });
+      const error = await failure(client({ maxWaitMs: 5_000 }).run('users', {}));
+      expect(error.code).toBe('rate_limited');
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+      fake.requests.length = 0;
+      faults.intercept = () => ({ rateLimited: {} });
+      expect((await failure(client({ maxWaitMs: 5_000 }).run('users', {}))).code).toBe(
+        'rate_limited',
+      );
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+    });
+
+    it('a low reserve whose reset is further away than the time allowed is refused before the next request', async () => {
+      faults.intercept = (r) =>
+        r.n === 1 ? { quota: { requestsRemaining: 5, resetInMs: 60_000 } } : undefined;
+      const c = client({ maxWaitMs: 5_000 });
+      await c.run('users', {});
+      expect((await failure(c.run('users', {}))).code).toBe('rate_limited');
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+    });
+
+    it('waits that fit are taken, and all of them together may not pass the time allowed', async () => {
+      faults.intercept = (r) =>
+        r.n === 1
+          ? { rateLimited: { retryAfter: 3 } }
+          : r.n === 2
+            ? { rateLimited: { retryAfter: 3 } }
+            : undefined;
+      const error = await failure(client({ maxWaitMs: 5_000 }).run('users', {}));
+      expect(error.code).toBe('rate_limited');
+      expect(slept).toEqual([3_000]);
+      fake.requests.length = 0;
+      slept.length = 0;
+      faults.intercept = (r) => (r.n === 1 ? { rateLimited: { retryAfter: 4 } } : undefined);
+      await client({ maxWaitMs: 5_000 }).run('users', {});
+      expect(slept).toEqual([4_000]);
+    });
+
+    it('retries count against it too', async () => {
+      faults.intercept = () => ({ status: 502 });
+      const error = await failure(client({ maxWaitMs: 5_000 }).run('users', {}));
+      expect(error.code).toBe('server');
+      expect(slept).toEqual([1_000, 2_000]);
+    });
+  });
+
   describe('retries', () => {
     it('retries a 502 five times', async () => {
       faults.intercept = () => ({ status: 502, body: 'bad gateway' });

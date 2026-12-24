@@ -6,10 +6,15 @@ import { inspectKey } from './inspect.ts';
 let fake: FakeLinear;
 let faults: Faults;
 const slept: number[] = [];
-const quick = { sleep: async (ms: number) => void slept.push(ms), requestTimeoutMs: 2_000 };
+const CLOCK = 1_700_000_000_000;
+const quick = {
+  sleep: async (ms: number) => void slept.push(ms),
+  now: () => CLOCK,
+  requestTimeoutMs: 2_000,
+};
 
 async function start() {
-  faults = {};
+  faults = { now: () => CLOCK };
   fake = await startFakeLinear(smallWorld(), faults);
 }
 afterEach(async () => {
@@ -123,20 +128,103 @@ describe('inspectKey', () => {
     fake = await startFakeLinear(smallWorld());
   });
 
-  it('a service that answers with errors, limits or rubbish is unreachable', async () => {
+  it('a service that answers with errors or rubbish is unreachable', async () => {
     await start();
-    for (const fault of [
-      { status: 502 },
-      { status: 429, headers: { 'retry-after': '1' } },
-      { badJson: true as const },
-      { partial: true as const },
-    ]) {
+    for (const fault of [{ status: 502 }, { badJson: true as const }, { partial: true as const }]) {
       faults.intercept = () => fault;
       expect(await inspectKey(fake.http, fake.keys.owner, quick), JSON.stringify(fault)).toEqual({
         ok: false,
         code: 'unreachable',
       });
     }
+  });
+
+  describe('when the account is busy', () => {
+    it('short limits that come again and again end in busy, after the little time there is', async () => {
+      await start();
+      faults.intercept = () => ({ rateLimited: { retryAfter: 1 } });
+      expect(await inspectKey(fake.http, fake.keys.owner, quick)).toEqual({
+        ok: false,
+        code: 'busy',
+      });
+      expect(slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(5_000);
+    });
+
+    const extraTeams = () => {
+      for (let i = 0; i < 14; i++) {
+        fake.world.teams.push({
+          id: `team-extra-${i}`,
+          archivedAt: null,
+          key: `X${String(i).padStart(2, '0')}`,
+          name: `Extra ${i}`,
+          visibility: 'public',
+          retiredAt: null,
+          createdAt: `2025-06-${String(i + 10).padStart(2, '0')}T09:00:00.000Z`,
+        });
+      }
+    };
+
+    it('a limit with a long Retry-After answers busy at once', async () => {
+      await start();
+      faults.intercept = () => ({ rateLimited: { retryAfter: 600 } });
+      expect(await inspectKey(fake.http, fake.keys.owner, quick)).toEqual({
+        ok: false,
+        code: 'busy',
+      });
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+    });
+
+    it('a limit with no Retry-After answers busy at once', async () => {
+      await start();
+      faults.intercept = () => ({ rateLimited: {} });
+      expect(await inspectKey(fake.http, fake.keys.owner, quick)).toEqual({
+        ok: false,
+        code: 'busy',
+      });
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+    });
+
+    it('a low reserve after the first of two pages answers busy at once', async () => {
+      await start();
+      extraTeams();
+      faults.intercept = (r) =>
+        r.n === 1 ? { quota: { requestsRemaining: 3, resetInMs: 3_000_000 } } : undefined;
+      expect(await inspectKey(fake.http, fake.keys.owner, quick)).toEqual({
+        ok: false,
+        code: 'busy',
+      });
+      expect(slept).toEqual([]);
+      expect(fake.requests).toHaveLength(1);
+    });
+
+    it('a short wait is taken: the check goes on', async () => {
+      await start();
+      extraTeams();
+      faults.intercept = (r) =>
+        r.n === 1 ? { quota: { requestsRemaining: 3, resetInMs: 2_000 } } : undefined;
+      const result = await inspectKey(fake.http, fake.keys.owner, quick);
+      expect(result.ok).toBe(true);
+      expect(slept).toEqual([2_000]);
+    });
+  });
+
+  it('a service that keeps giving the same cursor is unreachable, not an endless read', async () => {
+    await start();
+    const stuck = JSON.stringify({
+      data: {
+        viewer: { id: 'u', name: 'N', email: 'n@example.test', admin: false, owner: false },
+        organization: { id: 'o', name: 'O', urlKey: 'o', previousUrlKeys: [] },
+        teams: { nodes: [], pageInfo: { hasNextPage: true, endCursor: 'same' } },
+      },
+    });
+    faults.intercept = () => ({ status: 200, body: stuck });
+    expect(await inspectKey(fake.http, fake.keys.owner, quick)).toEqual({
+      ok: false,
+      code: 'unreachable',
+    });
+    expect(fake.requests.length).toBeLessThanOrEqual(3);
   });
 
   it('reads every page of teams, ten at a time', async () => {

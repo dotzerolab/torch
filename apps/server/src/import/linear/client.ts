@@ -52,6 +52,12 @@ export type LinearClientOptions = {
   signal?: AbortSignal;
   /** Time one request may take, from sending to the last byte of the answer. Default 60 s. */
   requestTimeoutMs?: number;
+  /**
+   * The longest the client may wait in all, for a limit, a low reserve or a retry. A wait that would pass it is not taken:
+   * a limit or a reserve then ends the call with `rate_limited` at once, a retry with the error that caused it. Default:
+   * no bound, as a whole run needs.
+   */
+  maxWaitMs?: number;
   /** Pauses between the tries of a request to a service that does not answer; the default is 1, 2, 4, 8 and 16 seconds. */
   retryPausesMs?: readonly number[];
   /** Called with the time a wait ends, and with `null` when it is over. */
@@ -95,6 +101,13 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
   const log = options.log ?? (() => undefined);
   const timeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const retryPauses = options.retryPausesMs ?? RETRY_PAUSES_MS;
+  let budgetMs = options.maxWaitMs ?? Number.POSITIVE_INFINITY;
+  /** Takes `ms` out of the time allowed for waiting; false when there is not enough left. */
+  const spend = (ms: number): boolean => {
+    if (ms > budgetMs) return false;
+    budgetMs -= ms;
+    return true;
+  };
   assertAllowedAddress(http);
 
   const quota: { requests: number | null; points: number | null } = {
@@ -122,6 +135,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
     quota.requests = null;
     quota.points = null;
     if (ms <= 0) return;
+    if (!spend(ms)) throw new LinearError('rate_limited');
     log({ event: 'reserve', waitMs: ms });
     await wait(ms);
   }
@@ -185,6 +199,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
         limited++;
         if (limited >= MAX_LIMITED_IN_A_ROW) throw new LinearError('rate_limited');
         const ms = outcome.retryAfterMs ?? DEFAULT_LIMITED_WAIT_MS;
+        if (!spend(ms)) throw new LinearError('rate_limited');
         log({ event: 'limited', waitMs: ms, inARow: limited });
         holdUntil = null;
         await wait(ms);
@@ -192,7 +207,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
       }
       limited = 0;
       const pause = retryPauses[attempt];
-      if (pause === undefined) throw new LinearError(outcome.code);
+      if (pause === undefined || !spend(pause)) throw new LinearError(outcome.code);
       attempt++;
       log({ event: 'retry', code: outcome.code, attempt, waitMs: pause });
       await wait(pause);

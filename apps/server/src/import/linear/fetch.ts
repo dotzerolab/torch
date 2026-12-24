@@ -177,7 +177,9 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
           }
           throw error;
         }
-        if (page.hasNextPage && !page.endCursor) throw new LinearError('invalid_answer');
+        // No cursor, or the one just used again: a service that would keep us reading for ever.
+        if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor))
+          throw new LinearError('invalid_answer');
         const next: Position = page.hasNextPage
           ? { query: index, cursor: page.endCursor }
           : { query: index + 1, cursor: null };
@@ -230,7 +232,7 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
           );
           for (const item of page.items) nodes.push({ id: item.externalId });
           if (!page.hasNextPage) break;
-          if (!page.endCursor) throw new LinearError('invalid_answer');
+          if (!page.endCursor || page.endCursor === after) throw new LinearError('invalid_answer');
           after = page.endCursor;
         }
         const payload = {

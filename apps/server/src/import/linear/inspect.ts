@@ -23,7 +23,7 @@ export type InspectResult =
       owner: { name: string; email: string; admin: boolean };
       teams: InspectedTeam[];
     }
-  | { ok: false; code: 'unauthorized' | 'unreachable' };
+  | { ok: false; code: 'unauthorized' | 'unreachable' | 'busy' };
 
 const team = z.looseObject({
   id: z.string(),
@@ -51,8 +51,9 @@ const answer = z.looseObject({
   teams: z.looseObject({ nodes: z.array(team) }),
 });
 
-/** A person at a screen is waiting: two short tries, not the patience of a whole run. */
+/** A person at a screen is waiting: two short tries and at most this long in all, not the patience of a whole run. */
 const QUICK_RETRIES_MS = [1_000, 2_000] as const;
+const MAX_WAIT_MS = 5_000;
 /** More pages than any workspace has teams; a service that never stops paging is not believed. */
 const MAX_PAGES = 50;
 
@@ -61,7 +62,13 @@ export async function inspectKey(
   key: string,
   options: Partial<Pick<LinearClientOptions, 'sleep' | 'now' | 'signal' | 'requestTimeoutMs'>> = {},
 ): Promise<InspectResult> {
-  const client = createLinearClient({ http, key, retryPausesMs: QUICK_RETRIES_MS, ...options });
+  const client = createLinearClient({
+    http,
+    key,
+    retryPausesMs: QUICK_RETRIES_MS,
+    maxWaitMs: MAX_WAIT_MS,
+    ...options,
+  });
   try {
     let first: z.infer<typeof answer> | undefined;
     const teams: InspectedTeam[] = [];
@@ -83,7 +90,8 @@ export async function inspectKey(
         });
       }
       if (!page.hasNextPage) break;
-      if (!page.endCursor) return { ok: false, code: 'unreachable' };
+      // No cursor, or the one just used again: a service that would keep us reading for ever.
+      if (!page.endCursor || page.endCursor === after) return { ok: false, code: 'unreachable' };
       after = page.endCursor;
     }
     if (!first) return { ok: false, code: 'unreachable' };
@@ -105,6 +113,7 @@ export async function inspectKey(
     };
   } catch (error) {
     if (error instanceof LinearError) {
+      if (error.code === 'rate_limited') return { ok: false, code: 'busy' };
       return {
         ok: false,
         code:
