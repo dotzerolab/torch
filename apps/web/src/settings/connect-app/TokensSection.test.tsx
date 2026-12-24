@@ -138,6 +138,14 @@ describe('the personal tokens', () => {
     expect(within(dialog).getByText(/Ada Example/)).toBeVisible();
   });
 
+  it('keeps the "acts as you" intro for oneself and leaves it out when looking at somebody else', () => {
+    show();
+    expect(screen.getByText(/A token acts as you/)).toBeVisible();
+    cleanup();
+    show({ viewedName: 'Ada Example', canCreate: false });
+    expect(screen.queryByText(/A token acts as you/)).toBeNull();
+  });
+
   it('offers Create token to the person themself and opens the dialog', async () => {
     const user = userEvent.setup();
     show();

@@ -73,7 +73,7 @@ export function TokensSection({
           </Button>
         ) : null}
       </div>
-      <p className="settings-note">{t('connectApp.tokens.intro')}</p>
+      {viewedName ? null : <p className="settings-note">{t('connectApp.tokens.intro')}</p>}
 
       {tokens.length === 0 ? (
         <p className="settings-note">{t('connectApp.tokens.none')}</p>

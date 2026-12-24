@@ -129,6 +129,14 @@ describe('the connections', () => {
     expect(within(dialog).getAllByText(/Ada Example/).length).toBeGreaterThan(0);
   });
 
+  it('keeps the "you allowed" intro for oneself and leaves it out when looking at somebody else', () => {
+    render(ui({}).element({}));
+    expect(screen.getByText(/Apps you allowed to act as you/)).toBeVisible();
+    cleanup();
+    render(ui({ viewedName: 'Ada Example' }).element({}));
+    expect(screen.queryByText(/Apps you allowed/)).toBeNull();
+  });
+
   it('renders in Italian', () => {
     render(ui({}, 'it').element({}));
     expect(screen.getByRole('heading', { name: 'App collegate' })).toBeVisible();

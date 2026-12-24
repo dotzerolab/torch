@@ -56,7 +56,7 @@ export function ConnectionsSection({
       <h3 className="settings-section__title" id="connections-title">
         {t('connectApp.connections.title')}
       </h3>
-      <p className="settings-note">{t('connectApp.connections.intro')}</p>
+      {viewedName ? null : <p className="settings-note">{t('connectApp.connections.intro')}</p>}
 
       {connections.length === 0 ? (
         <p className="settings-note">{t('connectApp.connections.none')}</p>
