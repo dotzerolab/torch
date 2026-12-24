@@ -142,6 +142,11 @@ export function smallWorld(): LinearWorld {
     team('long', { key: 'LONGKEYED', name: 'Long Key Team', displayName: 'Long Key Team' }),
   ];
 
+  // Created one after the other, so that Linear's order (oldest first) is the order they are written in.
+  teams.forEach((t, i) => {
+    t.createdAt = at(0, i);
+  });
+
   const member = (teamName: string, userName: string, owner = false) =>
     rec(`mem-${teamName}-${userName}`, {
       userId: ID.user(userName),

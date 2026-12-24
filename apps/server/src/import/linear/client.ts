@@ -52,6 +52,8 @@ export type LinearClientOptions = {
   signal?: AbortSignal;
   /** Time one request may take, from sending to the last byte of the answer. Default 60 s. */
   requestTimeoutMs?: number;
+  /** Pauses between the tries of a request to a service that does not answer; the default is 1, 2, 4, 8 and 16 seconds. */
+  retryPausesMs?: readonly number[];
   /** Called with the time a wait ends, and with `null` when it is over. */
   onWait?: (until: Date | null) => void | Promise<void>;
 };
@@ -92,6 +94,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
   const sleep = options.sleep ?? defaultSleep;
   const log = options.log ?? (() => undefined);
   const timeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  const retryPauses = options.retryPausesMs ?? RETRY_PAUSES_MS;
   assertAllowedAddress(http);
 
   const quota: { requests: number | null; points: number | null } = {
@@ -188,7 +191,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
         continue;
       }
       limited = 0;
-      const pause = RETRY_PAUSES_MS[attempt];
+      const pause = retryPauses[attempt];
       if (pause === undefined) throw new LinearError(outcome.code);
       attempt++;
       log({ event: 'retry', code: outcome.code, attempt, waitMs: pause });
