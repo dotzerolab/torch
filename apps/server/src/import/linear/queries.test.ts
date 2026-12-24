@@ -4,7 +4,13 @@ import { buildSchema, Kind, parse, validate } from 'graphql';
 import { getVariableValues } from 'graphql/execution/values';
 import { describe, expect, it } from 'vitest';
 import { estimateComplexity } from '../../test/linear/complexity.ts';
-import { QUERIES, QUERY_NAMES, type QueryName, type QueryOptions, readingPlan } from './queries.ts';
+import {
+  QUERIES,
+  QUERY_NAMES,
+  type QueryName,
+  type QueryOptions,
+  readingOrder,
+} from './queries.ts';
 
 const schema = buildSchema(
   readFileSync(new URL('./schema-subset.graphql', import.meta.url), 'utf8'),
@@ -102,19 +108,19 @@ describe('queries', () => {
     expect([...produced].sort()).toEqual([...STAGED_KINDS].sort());
   });
 
-  describe('readingPlan', () => {
+  describe('readingOrder', () => {
     it('is the same every time and covers every query a run reads', () => {
-      const plan = readingPlan(['team-b', 'team-a']);
-      expect(readingPlan(['team-b', 'team-a'])).toEqual(plan);
-      const names = new Set(plan.map((step) => step.query));
+      const order = readingOrder(['team-b', 'team-a']);
+      expect(readingOrder(['team-b', 'team-a'])).toEqual(order);
+      const names = new Set(order.map((step) => step.query));
       const notRead = new Set(['viewer', 'inspect', 'issueSubscribers']);
       for (const name of QUERY_NAMES) expect(names.has(name), name).toBe(!notRead.has(name));
     });
 
     it('asks team by team for what is filtered by one team, and workspace labels once', () => {
-      const plan = readingPlan(['team-b', 'team-a']);
+      const order = readingOrder(['team-b', 'team-a']);
       const of = (query: string) =>
-        plan.filter((step) => step.query === query).map((s) => s.teamId);
+        order.filter((step) => step.query === query).map((s) => s.teamId);
       expect(of('issues')).toEqual(['team-b', 'team-a']);
       expect(of('workflowStates')).toEqual(['team-b', 'team-a']);
       expect(of('cycles')).toEqual(['team-b', 'team-a']);
@@ -125,7 +131,7 @@ describe('queries', () => {
     });
 
     it('reads people and teams before what refers to them, and issues before their comments', () => {
-      const order = readingPlan(['t']).map((step) => step.query);
+      const order = readingOrder(['t']).map((step) => step.query);
       const before = (a: QueryName, b: QueryName) =>
         expect(order.indexOf(a)).toBeLessThan(order.indexOf(b));
       before('users', 'teams');

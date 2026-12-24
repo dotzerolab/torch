@@ -614,15 +614,15 @@ function commentQuery(
   };
 }
 
-// ---------------------------------------------------------------- the reading plan
+// ---------------------------------------------------------------- the reading order
 
 export type ReadingStep = { query: QueryName; teamId?: string | null };
 
 /**
  * The order in which a run reads, for the chosen teams. The index of a step is what a run saves as its position,
- * so the plan must be the same every time it is built from the same team list.
+ * so the order must be the same every time it is built from the same team list.
  */
-export function readingPlan(teamIds: readonly string[]): ReadingStep[] {
+export function readingOrder(teamIds: readonly string[]): ReadingStep[] {
   const steps: ReadingStep[] = [
     { query: 'users' },
     { query: 'teams' },

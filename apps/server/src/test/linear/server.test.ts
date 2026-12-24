@@ -3,7 +3,7 @@ import {
   QUERIES,
   type QueryName,
   type QueryOptions,
-  readingPlan,
+  readingOrder,
 } from '../../import/linear/queries.ts';
 import {
   addComment,
@@ -60,7 +60,7 @@ async function post(
   };
 }
 
-/** Reads every page of one step of the reading plan. */
+/** Reads every page of one step of the reading order. */
 async function readAll(
   fake: FakeLinear,
   key: string,
@@ -225,11 +225,11 @@ describe('stand-in for Linear', () => {
     expect(Number(first.headers.get('x-complexity'))).toBeGreaterThan(0);
   });
 
-  it('reads every document of the reading plan to the end, with the exact counts of the world', async () => {
+  it('reads every document of the reading order to the end, with the exact counts of the world', async () => {
     const fake = await start();
     const teamIds = fake.world.teams.map((t) => t.id);
     const seen = new Map<string, Set<string>>();
-    for (const step of readingPlan(teamIds)) {
+    for (const step of readingOrder(teamIds)) {
       const options: QueryOptions = { teamId: step.teamId, teamIds };
       const { items } = await readAll(fake, fake.keys.owner, step.query, options);
       for (const item of items) {

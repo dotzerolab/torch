@@ -10,7 +10,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
 import { createLinearClient, LinearError } from './client.ts';
-import { type QueryName, type ReadingStep, readingPlan, type StagedItem } from './queries.ts';
+import { type QueryName, type ReadingStep, readingOrder, type StagedItem } from './queries.ts';
 
 /** More issues than this in the chosen teams is a blocker: the run stops. */
 export const MAX_ISSUES = 100_000;
@@ -49,10 +49,10 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
   return async function fetchPhase(ctx: PhaseContext): Promise<void> {
     let position = readPosition(ctx.run.position);
     if (position.stopped) throw new FetchStop(position.stopped);
-    const plan = readingPlan(ctx.options.teamIds);
-    const subscribersStage = plan.length;
-    const checksStage = plan.length + 1;
-    const doneStage = plan.length + 2;
+    const order = readingOrder(ctx.options.teamIds);
+    const subscribersStage = order.length;
+    const checksStage = order.length + 1;
+    const doneStage = order.length + 2;
     if (position.query >= doneStage) return;
     const chosen = new Set(ctx.options.teamIds);
 
@@ -148,9 +148,9 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
       position = next;
     }
 
-    // ---- the queries of the plan, one after the other
-    for (let index = position.query; index < plan.length; index++) {
-      const step = plan[index] as ReadingStep;
+    // ---- the queries, in order, one after the other
+    for (let index = position.query; index < order.length; index++) {
+      const step = order[index] as ReadingStep;
       let cursor = index === position.query ? position.cursor : null;
       let restarts = 0;
       for (;;) {
@@ -305,7 +305,7 @@ const parentOf = (payload: unknown): string | null =>
 /**
  * What a staged object needs before it is kept. `null`: it does not belong to the chosen teams. An empty list: it
  * stands on its own. Otherwise: the objects it refers to must be staged already (a relation of an issue that was not
- * read, a comment of a project that is not ours, ...). The plan reads parents before what refers to them.
+ * read, a comment of a project that is not ours, ...). The reading order puts parents before what refers to them.
  */
 function requirements(
   query: QueryName,
