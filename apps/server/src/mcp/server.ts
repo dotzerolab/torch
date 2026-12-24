@@ -8,6 +8,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { ToolDefinition } from '@torch/mcp';
 import type { McpCaller } from '../tokens/authenticate.ts';
+import type { ToolBudget } from './budget.ts';
 import type { McpCallOutcome, McpCallRow } from './calls.ts';
 import type { BoundTool, ToolContext, ToolOutcome } from './context.ts';
 import { describeError } from './context.ts';
@@ -19,6 +20,8 @@ export type ToolServerDeps = {
   instructions: string;
   context: (caller: McpCaller) => ToolContext;
   record: RecordCall;
+  /** The budget of each person (writes and scans), shared by every request of the process. */
+  budget: ToolBudget;
   tools: readonly BoundTool[];
   /** Which tools this caller sees. By default: the ones whose scope the token holds. Only a test replaces it. */
   visible?: (caller: McpCaller, def: ToolDefinition) => boolean;
@@ -38,7 +41,16 @@ function toResult(outcome: ToolOutcome) {
       structuredContent: outcome.data as Record<string, unknown>,
     };
   }
-  return { isError: true, content: asText({ error: outcome.error, message: outcome.message }) };
+  return {
+    isError: true,
+    content: asText({
+      error: outcome.error,
+      message: outcome.message,
+      ...(outcome.retryAfterSeconds === undefined
+        ? {}
+        : { retryAfterSeconds: outcome.retryAfterSeconds }),
+    }),
+  };
 }
 
 export function createToolServer(deps: ToolServerDeps, caller: McpCaller): McpServer {
@@ -62,9 +74,21 @@ export function createToolServer(deps: ToolServerDeps, caller: McpCaller): McpSe
         let outcome: McpCallOutcome = 'ok';
         let result: ReturnType<typeof toResult>;
         try {
-          const answer = await tool.run(deps.context(caller), args);
-          outcome = answer.ok ? 'ok' : 'tool_error';
-          result = toResult(answer);
+          // The budget of the person comes before the handler: a call over it does not run.
+          const turn = deps.budget.take(caller, def);
+          if (!turn.allowed) {
+            outcome = 'rate_limited';
+            result = toResult({
+              ok: false,
+              error: 'rate_limited',
+              message: 'Too many calls in a short time. Try again later.',
+              retryAfterSeconds: turn.retryAfterSeconds,
+            });
+          } else {
+            const answer = await tool.run(deps.context(caller), args);
+            outcome = answer.ok ? 'ok' : 'tool_error';
+            result = toResult(answer);
+          }
         } catch (error) {
           // The class, the code and the frames, never the message or the arguments (describeError).
           console.error(`mcp tool failed: ${def.name}: ${describeError(error)}`);

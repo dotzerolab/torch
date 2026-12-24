@@ -2,9 +2,9 @@
 // to draw. Pure: no clock (the caller says what day it is), no store, no React, so it is tested with plain objects and
 // runs the same for a list, a board and My Issues. 10,000 rows build in well under 150 ms.
 import { VIEW_STATE_TYPES, type ViewDisplay, type ViewFilter } from '@torch/shared/views';
+import { compileFilter, type MatchContext } from '@torch/shared/views-match';
 import type { SyncedIssue, SyncedWorkflowState } from '../../sync/collections.ts';
 import { type CycleLike, compareCycles } from './cycles.ts';
-import { addDays } from './day.ts';
 
 export type IssueRow = {
   id: string;
@@ -39,73 +39,16 @@ export type Section = {
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
-const DONE_TYPES = new Set(['completed', 'canceled']);
-
-/** A cycle, project or milestone filter: ids, and `none` for an issue that has none; null when the filter is not set. */
-function planningTest(
-  values: readonly string[] | undefined,
-): ((id: string | null) => boolean) | null {
-  if (!values?.length) return null;
-  const ids = new Set(values);
-  return (id) => (id === null ? ids.has('none') : ids.has(id));
-}
+/** What the shared matcher needs from the web's context: the type of a state, read from the synced states. */
+const matchContextOf = (ctx: ViewContext): MatchContext => ({
+  meId: ctx.meId,
+  today: ctx.today,
+  stateTypeOf: (stateId) => ctx.states.get(stateId)?.type,
+});
 
 /** The test of a filter, made once for a whole list. */
-function compile(filter: ViewFilter, ctx: ViewContext): (row: IssueRow) => boolean {
-  const set = <T>(items: readonly T[] | undefined) => (items?.length ? new Set(items) : null);
-  const states = set(filter.state);
-  const types = set(filter.stateType);
-  const assignees = set(filter.assignee?.map((id) => (id === 'me' ? ctx.meId : id)));
-  const creators = set(filter.creator?.map((id) => (id === 'me' ? ctx.meId : id)));
-  const priorities = set(filter.priority);
-  const labels = set(filter.label);
-  const due = set(filter.due);
-  const cycles = planningTest(filter.cycle);
-  const projects = planningTest(filter.project);
-  const milestones = planningTest(filter.milestone);
-  const text = filter.text?.trim().toLowerCase() || null;
-  // "This week" is the seven days from today, today included.
-  const weekEnd = addDays(ctx.today, 6);
-  // `none` is its own word in the filter, but an assignee id cannot be it: a row with no assignee is looked up as `none`.
-  const wantsUnassigned = filter.assignee?.includes('none') ?? false;
-
-  return (row) => {
-    const { issue } = row;
-    if (states && !states.has(issue.state_id)) return false;
-    if (types) {
-      const type = ctx.states.get(issue.state_id)?.type;
-      if (!type || !types.has(type as never)) return false;
-    }
-    if (assignees || wantsUnassigned) {
-      const assignee = issue.assignee_id;
-      const hit = assignee === null ? wantsUnassigned : assignees?.has(assignee) === true;
-      if (!hit) return false;
-    }
-    if (creators && !creators.has(issue.creator_id)) return false;
-    if (cycles && !cycles(issue.cycle_id)) return false;
-    if (projects && !projects(issue.project_id)) return false;
-    if (milestones && !milestones(issue.project_milestone_id)) return false;
-    if (priorities && !priorities.has(issue.priority)) return false;
-    if (labels && !row.labelIds.some((id) => labels.has(id))) return false;
-    if (due) {
-      const day = issue.due_date;
-      const open = !DONE_TYPES.has(ctx.states.get(issue.state_id)?.type ?? '');
-      const hit =
-        (due.has('none') && day === null) ||
-        (day !== null && due.has('overdue') && open && day < ctx.today) ||
-        (day !== null && due.has('week') && day >= ctx.today && day <= weekEnd);
-      if (!hit) return false;
-    }
-    if (
-      text &&
-      !row.issue.title.toLowerCase().includes(text) &&
-      !row.identifier.toLowerCase().includes(text)
-    ) {
-      return false;
-    }
-    return true;
-  };
-}
+const compile = (filter: ViewFilter, ctx: ViewContext): ((row: IssueRow) => boolean) =>
+  compileFilter(filter, matchContextOf(ctx));
 
 export function matchesFilter(row: IssueRow, filter: ViewFilter, ctx: ViewContext): boolean {
   return compile(filter, ctx)(row);

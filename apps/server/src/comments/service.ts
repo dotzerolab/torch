@@ -8,6 +8,7 @@
 // a person who sees the issue but may not do this (editing another person's comment). An archived issue is read-only.
 // The issue's `updated_at` moves with every change, in the same transaction: the web refreshes its snapshot reads of
 // comments from that change.
+import { isCursorStamp } from '@torch/mcp';
 import { type CommentRow, comment, commentEdit } from '@torch/shared/db/schema';
 import {
   type CommentCreateInput,
@@ -47,14 +48,13 @@ export const MAX_LIST_LIMIT = 100;
 
 // A cursor is the creation time of the last comment seen, with microseconds (a JavaScript Date keeps milliseconds
 // only), and its id. Opaque to callers.
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const encodeCursor = (stamp: string, id: string) =>
   Buffer.from(`${stamp}|${id}`, 'utf8').toString('base64url');
 
 function decodeCursor(cursor: string): { stamp: string; id: string } | null {
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   const [stamp, id, extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
-  if (extra !== undefined || !stamp || !id || !STAMP.test(stamp) || !isUuid(id)) return null;
+  if (extra !== undefined || !stamp || !id || !isCursorStamp(stamp) || !isUuid(id)) return null;
   return { stamp, id };
 }
 export type CreateCommentResult =

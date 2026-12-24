@@ -15,6 +15,7 @@ import { makeConnection, makePersonalToken } from '../test/member-tokens.ts';
 import { makeServiceToken } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
 import { createMemberTokenAuth, type McpCaller } from '../tokens/authenticate.ts';
+import { createToolBudget } from './budget.ts';
 import { type BoundTool, bindTool } from './context.ts';
 import { createMcpRoutes } from './route.ts';
 import { createToolServer } from './server.ts';
@@ -814,6 +815,7 @@ describe.skipIf(!databaseUrl)('the /mcp endpoint', () => {
               now: () => new Date(),
             }),
             record: async () => undefined,
+            budget: createToolBudget(),
             tools: tools(),
           },
           caller as McpCaller,

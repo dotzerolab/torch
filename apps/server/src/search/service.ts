@@ -101,6 +101,17 @@ function predicates(terms: SearchTerms, scope: SearchScope) {
   };
 }
 
+/**
+ * The condition "this issue matches the text of the search": the issue named by an identifier, the words in the title or
+ * the description, a piece of the title. The same predicates as the search statement, without the typo match (which only
+ * fills a page and ranks last), as one SQL condition; null when the terms leave nothing to look for. A scan that narrows
+ * by text (the MCP tools) uses it, so a text means the same thing there as in the search.
+ */
+export function exactMatch(terms: SearchTerms, scope: SearchScope): SQL | null {
+  const { exact } = predicates(terms, scope);
+  return exact.length === 0 ? null : anyOf(exact);
+}
+
 /** True when the terms leave something to look for: a statement with nothing to match would only read the team. */
 const hasPredicate = (terms: SearchTerms, scope: SearchScope): boolean => {
   const found = predicates(terms, scope);

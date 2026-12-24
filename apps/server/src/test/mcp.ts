@@ -9,7 +9,7 @@ import { makePersonalToken } from './member-tokens.ts';
 const ORIGIN = 'http://app.example.test';
 const MODERN = '2026-07-28';
 
-type Fetching = { fetch(req: Request, env?: unknown): Promise<Response> };
+type Fetching = { fetch(req: Request, env?: unknown): Response | Promise<Response> };
 
 /**
  * A connected client. By default it speaks the current protocol (no handshake, one envelope per request); with
@@ -25,7 +25,7 @@ export async function connectMcp(
     { versionNegotiation: { mode: opts.legacy ? 'legacy' : { pin: MODERN } } },
   );
   const transport = new StreamableHTTPClientTransport(new URL(opts.url ?? `${ORIGIN}/mcp`), {
-    fetch: (input, init) => app.fetch(new Request(input, init)),
+    fetch: async (input, init) => app.fetch(new Request(input, init)),
     requestInit: { headers: { Authorization: `Bearer ${secret}` } },
   });
   await client.connect(transport);
