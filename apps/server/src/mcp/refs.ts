@@ -2,17 +2,18 @@
 // answers an id or null, and null is the one answer for "there is no such thing" and "you may not see it": a tool built
 // on these cannot be used to learn what exists. They look things up inside the actor's workspace only, and ask the same
 // permission rules as the app; the service a tool calls next checks again.
-import { cycle, handoff, member, team, teamMember } from '@torch/shared/db/schema';
+import { cycle, handoff, member, team, teamMember, workflowState } from '@torch/shared/db/schema';
 import {
   canSeeCycle,
   canSeeMember,
   canSeeMemberEmail,
   canSeeTeam,
 } from '@torch/shared/permissions';
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Orm } from '../db.ts';
 import { readableHandoff } from '../handoffs/query.ts';
 import { getIssue } from '../issues/get-issue.ts';
+import { listLabels } from '../labels/service.ts';
 import type { ClientActor } from '../permissions/load-actor.ts';
 import { getProject } from '../projects/service.ts';
 import { isUuid } from '../util/uuid.ts';
@@ -150,4 +151,59 @@ export async function resolveHandoffRef(
   }
   if (id === null) return null;
   return (await readableHandoff(orm, actor, id)) ? id : null;
+}
+
+/**
+ * A workflow state of the team: by id (it must belong to the team) or by name (any case, not archived). Null for
+ * anything else, so a state of another team cannot be used by naming its id.
+ */
+export async function resolveStateRef(
+  orm: Orm,
+  actor: ClientActor,
+  teamId: string,
+  ref: string,
+): Promise<string | null> {
+  const text = ref.trim();
+  if (text === '') return null;
+  const [row] = await orm
+    .select({ id: workflowState.id })
+    .from(workflowState)
+    .where(
+      and(
+        eq(workflowState.workspaceId, actor.workspaceId),
+        eq(workflowState.teamId, teamId),
+        isNull(workflowState.archivedAt),
+        isUuid(text)
+          ? eq(workflowState.id, text.toLowerCase())
+          : sql`lower(${workflowState.name}) = ${text.toLowerCase()}`,
+      ),
+    )
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * Labels a team's issue may carry (those of the workspace and of the team), by id or by name (any case). Null when any
+ * of them does not resolve; names that match two labels resolve to the one of the team.
+ */
+export async function resolveLabelRefs(
+  orm: Orm,
+  actor: ClientActor,
+  teamId: string,
+  refs: readonly string[],
+): Promise<string[] | null> {
+  if (refs.length === 0) return [];
+  const usable = await listLabels(orm, actor, { teamId });
+  if (!usable.ok) return null;
+  const ids: string[] = [];
+  for (const raw of refs) {
+    const text = raw.trim().toLowerCase();
+    const matches = usable.value.filter(
+      (entry) => !entry.isGroup && (entry.id === text || entry.name.toLowerCase() === text),
+    );
+    const chosen = matches.find((entry) => entry.teamId === teamId) ?? matches[0];
+    if (!chosen) return null;
+    ids.push(chosen.id);
+  }
+  return [...new Set(ids)];
 }

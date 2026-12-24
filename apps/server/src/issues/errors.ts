@@ -137,6 +137,9 @@ const MESSAGES: Record<IssueErrorCode, string> = {
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
+/** The text of a refusal that carries none of its own. */
+export const messageOf = (code: IssueErrorCode): string => MESSAGES[code];
+
 /** The response of a refusal: `{ error, message, details? }` with the status of the error. */
 export function errorResponse(error: IssueApiError): Response {
   return Response.json(

@@ -92,7 +92,11 @@ describe('the tool catalogue', () => {
   it('every input is an object schema and list tools take pageInput', () => {
     for (const tool of CATALOGUE) {
       expect(tool.input, tool.name).toBeInstanceOf(z.ZodObject);
-      if (/_(list|inbox|sent|search)$/.test(tool.name) && tool.name !== 'team_list') {
+      // The lists of everything a person has (teams, labels, views) are short and come whole, not paged.
+      if (
+        /_(list|inbox|sent|search)$/.test(tool.name) &&
+        !['team_list', 'label_list', 'view_list'].includes(tool.name)
+      ) {
         expect(Object.keys(tool.input.shape), tool.name).toEqual(
           expect.arrayContaining(['limit', 'cursor']),
         );

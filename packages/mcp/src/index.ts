@@ -1,4 +1,16 @@
 export { CATALOGUE } from './catalogue/index.ts';
+export {
+  commentAdd,
+  compactIssue,
+  fullIssue,
+  issueCreate,
+  issueGet,
+  issueSearch,
+  issueUpdate,
+  labelList,
+  viewList,
+  viewRun,
+} from './catalogue/issues.ts';
 export { me } from './catalogue/me.ts';
 export { defineTool, type ToolDefinition, type ToolHints, type ToolScope } from './define.ts';
 export { serverIdentity, serverInstructions } from './instructions.ts';

@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@torch/shared": "workspace:*",
     "zod": "^4.6.7"
   }
 }
