@@ -407,8 +407,8 @@ export function smallWorld(): LinearWorld {
       links: [
         {
           id: `${id}-link-1`,
-          label: 'Plan',
-          url: 'https://example.test/plan',
+          label: 'Outline',
+          url: 'https://example.test/outline',
           sortOrder: 1,
           createdAt: at(8),
         },
@@ -521,7 +521,7 @@ export function smallWorld(): LinearWorld {
   };
 
   // ENG (22): a 6-level sub-issue tree, estimates, labels, cycles, projects
-  const e1 = issue('eng', 'Plan the harvest board', {
+  const e1 = issue('eng', 'Outline the harvest board', {
     description:
       'Overview with a picture: ![pixel](FILES://pixel.png) and a drawing ![logo](FILES://logo.svg).\n\nA video: [demo](FILES://demo.mp4)\n\nNot an image: ![x](FILES://x.png)\n\nGone: ![gone](FILES://gone.png)',
     estimate: 8,
@@ -824,7 +824,7 @@ export function smallWorld(): LinearWorld {
   });
   comment('cmt-long', onIssue(e2), `${'long '.repeat(4_800)}`.slice(0, 24_000));
   comment('cmt-inline', { documentContent: { issueId: e1.id } }, 'This sentence needs a source.', {
-    quotedText: 'Description of "Plan the harvest board".',
+    quotedText: 'Description of "Outline the harvest board".',
   });
   comment(
     'cmt-hostile',
