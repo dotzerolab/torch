@@ -138,6 +138,8 @@ export async function seedMcpWorld(db: Db): Promise<McpWorld> {
   const issuePublic = await makeIssue(db, w1, w1.teams.eng.id, 'World public issue');
   const issuePrivate = await makeIssue(db, w1, w1.teams.ops.id, 'World private issue');
   const issueOther = await makeIssue(db, w2, w2.teams.eng.id, 'World other workspace issue');
+  // The second workspace has a private team of the same key too, and an issue in it with the number the first one has.
+  await makeIssue(db, w2, w2.teams.ops.id, 'World other private issue', {}, 'member');
   const labelPublic = await newLabel(db, w1, 'world-public-label', { teamId: w1.teams.eng.id });
   const labelPrivate = await newLabel(db, w1, 'world-private-label', { teamId: w1.teams.ops.id });
   const labelOther = await newLabel(db, w2, 'world-other-label', { teamId: w2.teams.eng.id });
