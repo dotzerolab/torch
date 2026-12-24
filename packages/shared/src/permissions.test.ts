@@ -42,6 +42,7 @@ import {
   canReadHandoff,
   canReadNotification,
   canRemoveAttachment,
+  canRunImport,
   canSearchIssues,
   canSeeCycle,
   canSeeInitiative,
@@ -259,7 +260,21 @@ describe('OBJECT_TYPES', () => {
       'member_token',
       'mcp_grant',
       'mcp_call',
+      'import',
     ]);
+  });
+});
+
+describe('importing', () => {
+  // Bringing a whole workspace in is for owners and admins. A service account is a guest, so it can never run one.
+  it.each([
+    ['owner', true],
+    ['admin', true],
+    ['member', false],
+    ['guest', false],
+  ] as [Role, boolean][])('canRunImport: %s -> %s', (role, expected) => {
+    expect(canRunImport(actor(role, []))).toBe(expected);
+    expect(canRunImport(actor(role, [TEAM]))).toBe(expected);
   });
 });
 

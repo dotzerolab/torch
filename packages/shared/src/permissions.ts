@@ -45,6 +45,7 @@ export const OBJECT_TYPES = [
   'member_token',
   'mcp_grant',
   'mcp_call',
+  'import',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -610,4 +611,16 @@ export function canManageMcpGrant(actor: Actor, row: McpAccessRow): boolean {
 /** See the call history of a member: the same rule as for a token. */
 export function canSeeMcpCalls(actor: Actor, row: McpAccessRow): boolean {
   return canManageMcpAccess(actor, row);
+}
+
+// ---- Moving a workspace in from another tool (P5) ----
+
+/**
+ * Connect to the other tool, read it, import, and finish the move: owners and admins, as the workspace's people are
+ * theirs to manage. It has no target (it acts on the actor's own workspace). A service account is a guest, so it can
+ * never run one; the routes also refuse a bearer token of any kind, because starting an import needs a person who has
+ * signed in recently.
+ */
+export function canRunImport(actor: Actor): boolean {
+  return isOwnerOrAdmin(actor);
 }
