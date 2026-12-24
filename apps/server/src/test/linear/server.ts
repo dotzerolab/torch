@@ -181,6 +181,13 @@ export async function startFakeLinear(
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req);
     const entry = record(requests, req, body);
+    // Read what the request says before a fault can answer it, so the test sees it even then.
+    try {
+      const sent = JSON.parse(body) as { variables?: Record<string, unknown> };
+      entry.variables = sent.variables ?? {};
+    } catch {
+      // not JSON: the request stays empty
+    }
     const done = () => {
       entry.status = res.statusCode;
       faults.afterAnswer?.(entry);
