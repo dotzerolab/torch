@@ -2,7 +2,7 @@
 // names of the operations, as in `handoffs/parity-*.test.ts`, and each test asserts what its service-level twin
 // asserts, through a connected client. The last group is about the limits that must hold across the doors: the same
 // person, the same handoff, a tool and the web app's own API.
-import { event, handoff, handoffRecipient } from '@torch/shared/db/schema';
+import { event, handoffRecipient } from '@torch/shared/db/schema';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
