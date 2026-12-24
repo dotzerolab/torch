@@ -6,6 +6,7 @@ import { ADMIN_ERROR_CODES } from '@torch/shared/mutations/admin';
 import { describe, expect, it } from 'vitest';
 import {
   HANDOFF_ERROR_CODES,
+  IMPORT_ERROR_CODES,
   INTEGRATOR_ONLY_ERROR_CODES,
   ISSUE_ERROR_CODES,
 } from '../../server/src/issues/errors.ts';
@@ -209,7 +210,10 @@ describe('every error code of the server', () => {
 
   it.each(
     ISSUE_ERROR_CODES.filter(
-      (code) => !INTEGRATOR_ONLY_ERROR_CODES.includes(code) && !HANDOFF_ERROR_CODES.includes(code),
+      (code) =>
+        !INTEGRATOR_ONLY_ERROR_CODES.includes(code) &&
+        !HANDOFF_ERROR_CODES.includes(code) &&
+        !IMPORT_ERROR_CODES.includes(code),
     ),
   )('%s has a text in each language for the screen that can show it', (code) => {
     for (const locale of LOCALES) {

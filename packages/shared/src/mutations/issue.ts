@@ -132,4 +132,5 @@ export type MutationErrorCode =
   | 'forbidden'
   | 'invalid_input'
   | 'invalid_state'
-  | 'invalid_assignee';
+  | 'invalid_assignee'
+  | 'team_moving';

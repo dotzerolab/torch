@@ -20,6 +20,7 @@ export type CycleErrorCode =
   | 'not_found'
   | 'invalid_input'
   | 'cycle_not_active'
+  | 'team_moving'
   | 'idempotency_key_reused';
 export type CycleFailure = {
   ok: false;
@@ -210,6 +211,7 @@ export async function completeCycle(
         requestHashOf({ op: 'cycle.complete', cycleId }),
         async () => {
           const done = await completeCycleEarly(tx, found.cycle.teamId, cycleId, now);
+          if (done.status === 'team_moving') throw new Refused(refuse('team_moving', 409));
           if (done.status !== 'done') throw new Refused(refuse('cycle_not_active', 409));
           await recordAudit(tx, {
             workspaceId: actor.workspaceId,

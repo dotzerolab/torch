@@ -84,6 +84,7 @@ type TeamSettingsRow = {
   cycleStartWeekday: number;
   cycleStartMinute: number;
   cycleUpcoming: number;
+  movingFrom: string | null;
 };
 
 const settingsOf = (t: TeamSettingsRow): TeamCycleSettings => ({
@@ -163,6 +164,8 @@ async function findDueTeams(orm: Orm, now: Date, teamIds: string[] | undefined):
     .where(
       and(
         sql`(${team.cyclesEnabled} or ${cycle.id} is not null)`,
+        // A team that is being moved in from another tool stands still: no start, close, rollover or new cycle.
+        isNull(team.movingFrom),
         teamIds ? inArray(team.id, teamIds) : undefined,
       ),
     );
@@ -501,6 +504,7 @@ async function lockTeam(
       cycleStartWeekday: team.cycleStartWeekday,
       cycleStartMinute: team.cycleStartMinute,
       cycleUpcoming: team.cycleUpcoming,
+      movingFrom: team.movingFrom,
     })
     .from(team)
     .where(eq(team.id, teamId))
@@ -515,6 +519,9 @@ async function lockTeam(
 export async function tickTeam(tx: Tx, teamId: string, now: Date): Promise<TickCounts | null> {
   const t = await lockTeam(tx, teamId, true);
   if (!t) return null;
+  // Held after the list of due teams was made: skipped here, under the lock, like a team another transaction holds. The
+  // first tick after the hold ends finds it due again and catches up.
+  if (t.movingFrom !== null) return null;
   const counts = zero();
   counts.teams = 1;
   for (let pass = 0; pass < 2; pass++) {
@@ -560,7 +567,7 @@ export async function tickCycles(orm: Orm, now: Date, opts: TickOptions = {}): P
 /**
  * Completes an active cycle by hand: it ends now, the next one starts now, and the unfinished issues move to it, by the
  * same pass the scheduler makes (the same lock order, the same move and history code). It waits for the team row instead
- * of skipping the team. `not_active` when the cycle is not running (not started, or already completed: the second of two
+ * of skipping the team. `team_moving` when the team is held for an import (nothing is written). `not_active` when the cycle is not running (not started, or already completed: the second of two
  * completions, or one that lost the race to the scheduler).
  */
 export async function completeCycleEarly(
@@ -568,9 +575,14 @@ export async function completeCycleEarly(
   teamId: string,
   cycleId: string,
   now: Date,
-): Promise<{ status: 'done'; counts: TickCounts; number: number } | { status: 'not_active' }> {
+): Promise<
+  | { status: 'done'; counts: TickCounts; number: number }
+  | { status: 'not_active' }
+  | { status: 'team_moving' }
+> {
   const t = await lockTeam(tx, teamId, false);
   if (!t) return { status: 'not_active' };
+  if (t.movingFrom !== null) return { status: 'team_moving' };
   const [c] = await tx
     .select()
     .from(cycle)

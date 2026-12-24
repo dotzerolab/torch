@@ -87,4 +87,5 @@ cycles after it are kept; the scheduler tops up the upcoming ones. The call is w
 | 403    | `forbidden`              | A guest renaming or completing.                                       |
 | 404    | `not_found`              | A cycle or team the person cannot see, one that does not exist, another workspace. |
 | 409    | `cycle_not_active`       | Completing a cycle that is not running.                               |
+| 409    | `team_moving`            | Completing a cycle of a team that is being moved in from another tool. |
 | 422    | `idempotency_key_reused` | The key belongs to another request.                                   |

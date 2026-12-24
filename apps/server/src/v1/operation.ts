@@ -31,6 +31,7 @@ export const V1_ERROR_STATUS = {
   parent_cycle: 422,
   issue_archived: 409,
   external_ref_exists: 409,
+  team_moving: 409,
   idempotency_key_required: 400,
   idempotency_key_reused: 422,
   rate_limited: 429,

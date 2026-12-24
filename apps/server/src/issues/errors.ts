@@ -57,6 +57,8 @@ export const ISSUE_ERROR_CODES = [
   'invalid_attachment',
   'file_too_large_to_read',
   'not_text',
+  // Moving a workspace in from another tool.
+  'team_moving',
 ] as const;
 /** The refusals only handoffs answer. Their screens arrive with the Inbox, which adds the texts the web check wants. */
 export const HANDOFF_ERROR_CODES: readonly IssueErrorCode[] = [
@@ -74,6 +76,8 @@ export const INTEGRATOR_ONLY_ERROR_CODES: readonly IssueErrorCode[] = [
   'cursor_expired',
   'idempotency_key_required',
 ];
+/** The refusal of a team that is being moved in. Its text for the web arrives with the import screen. */
+export const IMPORT_ERROR_CODES: readonly IssueErrorCode[] = ['team_moving'];
 export type IssueErrorCode = (typeof ISSUE_ERROR_CODES)[number];
 
 export type IssueApiError = {
@@ -82,6 +86,10 @@ export type IssueApiError = {
   message?: string;
   details?: Record<string, unknown>;
 };
+
+/** The same words on every surface that refuses a create in a held team, whatever builds the answer. */
+export const TEAM_MOVING_MESSAGE =
+  'This team is still being moved. Create the issue in the old tool until the move is finished.';
 
 const MESSAGES: Record<IssueErrorCode, string> = {
   unauthenticated: 'Sign in to continue.',
@@ -132,6 +140,7 @@ const MESSAGES: Record<IssueErrorCode, string> = {
   invalid_attachment: 'A file cannot be attached to this handoff.',
   file_too_large_to_read: 'This file is too large to read as text. Download it instead.',
   not_text: 'This file is not text. Download it instead.',
+  team_moving: TEAM_MOVING_MESSAGE,
 };
 
 // Every answer is about one person's data: nothing may be kept by a browser or a proxy.

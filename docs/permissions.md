@@ -277,6 +277,11 @@ A member or a guest gets 403, and a service account, which is a guest, can never
   token, never reaches these routes, whatever role the person has.
 - **Every step is in the audit log** (connected, disconnected, dry run started, started, completed, canceled, finished),
   with ids and counts only.
+- **While a team is being moved it takes no new issues.** Creating an issue in it answers 409 `team_moving` on every
+  surface (the web app, `/api/v1`, connected clients), after the permission check: a person who cannot see the team
+  still gets 404, and the number is not used. Editing, commenting and files go on as usual. The team's cycles are not
+  started, closed or rolled over, and completing one by hand answers 409 `team_moving`, until an administrator finishes
+  the move; the first pass after that catches up once.
 
 ## Who sees email addresses
 

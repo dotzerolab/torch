@@ -28,6 +28,8 @@ const MESSAGES: Record<CycleFailure['code'], string> = {
   not_found: 'Not found.',
   invalid_input: 'The request is not valid.',
   cycle_not_active: 'This cycle is not running.',
+  team_moving:
+    'This team is still being moved. Its cycles stay as they are until the move is finished.',
   idempotency_key_reused: 'This Idempotency-Key was used for another request.',
 };
 

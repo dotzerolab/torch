@@ -89,6 +89,7 @@ const createIssueOperation: Operation = {
     'not_found',
     'invalid_reference',
     'external_ref_exists',
+    'team_moving',
     'idempotency_key_reused',
   ],
   handler: async ({ orm, caller, body, idempotencyKey }) => {
