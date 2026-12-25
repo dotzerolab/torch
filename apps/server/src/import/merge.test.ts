@@ -25,6 +25,36 @@ describe('fingerprint', () => {
   });
 });
 
+describe('fingerprint of what a row holds', () => {
+  it('a Date is its ISO text, so a row read from the database equals the mapped value', () => {
+    const iso = '2025-03-06T09:00:00.000Z';
+    expect(fingerprint(new Date(iso))).toBe(fingerprint(iso));
+    expect(fingerprint({ at: new Date(iso) })).toBe(fingerprint({ at: iso }));
+    expect(fingerprint(new Date('2025-03-06T09:00:01.000Z'))).not.toBe(fingerprint(new Date(iso)));
+    expect(fingerprint([new Date(iso)])).toBe(fingerprint([iso]));
+  });
+  it('anything that is not plain data is refused, so a change of representation cannot go unnoticed', () => {
+    for (const value of [
+      new Map(),
+      new Set(),
+      10n,
+      () => 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      new Date('nope'),
+      new (class X {})(),
+      Symbol('s'),
+    ]) {
+      expect(() => fingerprint(value), String(value)).toThrow();
+    }
+    expect(() => fingerprint({ nested: [{ bad: new Set() }] })).toThrow();
+  });
+  it('plain data still works: null, undefined as null, strings, finite numbers, booleans, arrays, plain objects', () => {
+    expect(() => fingerprint({ a: [1, 'b', true, null, undefined, { c: 2.5 }] })).not.toThrow();
+    expect(fingerprint(undefined)).toBe(fingerprint(null));
+  });
+});
+
 describe('decideField: the whole table', () => {
   // source = base: here = base is "same", anything else here is kept. source != base: here = source is "rebase" (only
   // the fingerprint moves), here = base is "take", anything else is a conflict. No base at all counts as differing.

@@ -16,9 +16,28 @@ import type { Mapped } from './map/types.ts';
 /** The JSON of a value with the keys of every object in order, so the same value is always the same text. */
 function canonical(value: unknown): string {
   if (value === null || value === undefined) return 'null';
-  if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value + 0) : 'null';
-  if (typeof value !== 'object') return JSON.stringify(value);
+  if (value instanceof Date) {
+    // A moment is its ISO text: the mapped side writes text, a row read from the database holds a Date.
+    if (Number.isNaN(value.getTime())) throw new TypeError('fingerprint: an invalid Date');
+    return JSON.stringify(value.toISOString());
+  }
+  switch (typeof value) {
+    case 'number':
+      if (!Number.isFinite(value)) throw new TypeError('fingerprint: a number that is not finite');
+      return JSON.stringify(value + 0);
+    case 'string':
+    case 'boolean':
+      return JSON.stringify(value);
+    case 'object':
+      break;
+    default:
+      throw new TypeError(`fingerprint: a ${typeof value} is not plain data`);
+  }
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new TypeError('fingerprint: only plain objects, arrays and dates are data');
+  }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
