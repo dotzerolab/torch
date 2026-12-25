@@ -110,7 +110,32 @@ export type Hooks = {
   leave?: Leave;
   /** A row that must not be touched at all (a comment deleted here): the decision becomes `same`. */
   untouchable?(here: HereEntry): boolean;
+  /**
+   * The ids of the objects that refer to a row that is not here (an issue, a parent comment): they are left out and
+   * counted as skipped, and the next run brings them once what they refer to has come.
+   */
+  missing?(tx: Tx, mapped: Done[]): Promise<Set<string>>;
 };
+
+/** The ids among `ids` of a table that have a row of this workspace. */
+export async function rowsThatExist(
+  tx: Tx,
+  workspaceId: string,
+  table: PgTable,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const t = table as unknown as typeof team;
+  const out = new Set<string>();
+  for (const part of chunk([...new Set(ids)], 1000)) {
+    if (part.length === 0) continue;
+    const rows = await tx
+      .select({ id: t.id })
+      .from(t)
+      .where(and(eq(t.workspaceId, workspaceId), inArray(t.id, part)));
+    for (const r of rows) out.add(r.id);
+  }
+  return out;
+}
 
 /**
  * Maps the staged objects, locks, reads again and decides. `before` runs between the team locks and the row locks, for a
@@ -141,6 +166,27 @@ export async function decideBatch(
     ...mappedList.flatMap((m) => hooks.teamIds(m.mapped)),
     ...extraTeams,
   ]);
+  if (hooks.missing) {
+    const skip = await hooks.missing(
+      tx,
+      mappedList.map((m) => m.mapped),
+    );
+    for (let i = mappedList.length - 1; i >= 0; i--) {
+      const entry = mappedList[i] as (typeof mappedList)[number];
+      if (!skip.has(entry.mapped.id)) continue;
+      counts.skipped++;
+      env.notes.push({
+        code: 'reference_skipped',
+        severity: 'info',
+        kind,
+        teamExternalId: entry.mapped.teamExternalId,
+        identifier: null,
+        url: entry.mapped.url,
+        data: { reason: 'not_here_yet' },
+      });
+      mappedList.splice(i, 1);
+    }
+  }
   const ids = mappedList.map((m) => m.mapped.id);
   await lockRows(tx, env.workspaceId, kind, ids);
   const rows = await loadHere(tx, env.workspaceId, kind, ids);

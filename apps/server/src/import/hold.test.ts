@@ -431,12 +431,16 @@ describe('who gives an issue a number', () => {
       'the development seed: it makes new teams, which no import can hold',
     'apps/server/src/cli/seed-perf.ts':
       'the load-test seed: it makes new teams, which no import can hold',
+    'apps/server/src/import/write/issues.ts':
+      'the import itself: it makes the team it holds and raises the counter to the highest number the source ever used, so the first issue made after the hold ends cannot take one',
     'packages/shared/src/db/schema.ts': 'the column itself',
   };
   const ISSUE_INSERTERS: Record<string, string> = {
     'apps/server/src/issues/create-issue.ts': 'see above',
     'apps/server/src/db/seed.ts': 'see above',
     'apps/server/src/cli/seed-perf.ts': 'see above',
+    'apps/server/src/import/write/issues.ts':
+      "the import itself: the numbers are the source's own, in a team that is held, so nothing here can give one a person is waiting for",
   };
 
   const files = [

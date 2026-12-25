@@ -7,13 +7,15 @@
 // nothing here writes to `event`. A person who joined or left since the plan is met the way `people.ts` says.
 import { importItem } from '@torch/shared/db/schema';
 import type { ImportCounts, ImportKind } from '@torch/shared/import-access';
-import { and, asc, eq, gt, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import { loadMapContext } from '../context-load.ts';
 import type { SourceItem } from '../map/types.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
+import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable } from './engine.ts';
+import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
 import { writePeople } from './people.ts';
 
 export type StageId =
@@ -27,7 +29,14 @@ export type StageId =
   | 'milestone'
   | 'project_update'
   | 'document'
-  | 'template';
+  | 'template'
+  | 'issue'
+  | 'issue-parents'
+  | 'relation'
+  | 'comment-roots'
+  | 'comment-replies'
+  | 'link'
+  | 'counters';
 
 export type WriteState = {
   /** Index in `STAGES` of the stage being written; `STAGES.length` when done. */
@@ -65,6 +74,17 @@ const container = (id: StageId, kind: ImportKind, where?: SQL): Stage => ({
   run: (tx, env, items) => writeContainerBatch(tx, env, kind, items),
 });
 
+const NO_PARENT = sql`coalesce(jsonb_typeof(${importItem.payload} -> 'parent'), 'null') <> 'object'`;
+const HAS_PARENT = sql`jsonb_typeof(${importItem.payload} -> 'parent') = 'object'`;
+
+const attached = (id: StageId, kind: 'relation' | 'comment' | 'link', where?: SQL): Stage => ({
+  id,
+  kind,
+  where,
+  block: kind === 'comment' ? 500 : 500,
+  run: (tx, env, items) => writeAttachedBatch(tx, env, kind, items),
+});
+
 const IS_GROUP = sql`${importItem.payload} ->> 'isGroup' = 'true'`;
 
 export const STAGES: readonly Stage[] = [
@@ -85,6 +105,27 @@ export const STAGES: readonly Stage[] = [
   container('project_update', 'project_update'),
   container('document', 'document'),
   container('template', 'template'),
+  {
+    id: 'issue',
+    kind: 'issue',
+    block: BLOCK_ISSUES,
+    run: (tx, env, items) => writeIssueBatch(tx, env, items),
+  },
+  {
+    id: 'issue-parents',
+    kind: 'issue',
+    block: 500,
+    run: (tx, env, items) => writeParentBatch(tx, env, items),
+  },
+  attached('relation', 'relation'),
+  attached('comment-roots', 'comment', NO_PARENT),
+  attached('comment-replies', 'comment', HAS_PARENT),
+  attached('link', 'link'),
+  {
+    id: 'counters',
+    block: 0,
+    run: (tx, env) => writeCounters(tx, env),
+  },
 ];
 
 async function countStaged(pc: PhaseContext): Promise<number> {
@@ -188,6 +229,25 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           .limit(block);
         if (rows.length === 0) break;
         known.clear();
+        if (stage.kind === 'comment') {
+          // A reply needs its parent to be staged: the parents of this block are looked up.
+          const parents = rows
+            .map((r) => (r.payload as { parent?: { id?: string } | null }).parent?.id)
+            .filter((id): id is string => !!id);
+          if (parents.length > 0) {
+            const found = await orm
+              .select({ id: importItem.externalId })
+              .from(importItem)
+              .where(
+                and(
+                  eq(importItem.runId, pc.run.id),
+                  eq(importItem.kind, 'comment'),
+                  inArray(importItem.externalId, parents),
+                ),
+              );
+            for (const f of found) known.add(f.id);
+          }
+        }
         await batch(
           stage,
           rows.map((r) => ({

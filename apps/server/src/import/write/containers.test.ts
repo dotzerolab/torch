@@ -250,13 +250,11 @@ describe.skipIf(!databaseUrl)('writing people, teams and projects (Postgres)', (
       (await db.orm.select().from(member).where(eq(member.id, ben)))[0]?.deactivatedAt,
     ).not.toBeNull();
     // Give the placeholder a seat in a team, as publishing will: an invite replaces every seat with the invited ones.
-    await db.orm
-      .insert(teamMember)
-      .values({
-        workspaceId: world.workspaceId,
-        teamId: world.id('team', 'team-eng'),
-        memberId: ben,
-      });
+    await db.orm.insert(teamMember).values({
+      workspaceId: world.workspaceId,
+      teamId: world.id('team', 'team-eng'),
+      memberId: ben,
+    });
     const admin = await actorOf(db, fixture, 'admin');
     const made = await createInvite(
       db.orm,

@@ -40,7 +40,12 @@ export async function importWorld(
   const teams = over.teams ?? ALL_TEAMS;
   const staged = await stageSmallWorld(db, { teamIds: teams });
   await prepareWorkspace(db.orm, staged);
-  useFileHosts(staged.fileHosts);
+  // The stand-in serves files from this machine; rows keep only the real host, as the database insists, and the stand-in's
+  // address is written into what was staged as the real one.
+  await db.orm.execute(
+    sql`update import_item set payload = regexp_replace(payload::text, 'https?://127\\.0\\.0\\.1:[0-9]+', 'https://uploads.linear.app', 'g')::jsonb where run_id = ${staged.run.runId}::uuid`,
+  );
+  useFileHosts(['uploads.linear.app']);
   const options: ImportOptions = {
     teamIds: teams,
     privateTeamIds: [],
