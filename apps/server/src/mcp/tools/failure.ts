@@ -20,3 +20,10 @@ export const invalidField = (field: string): Failed => ({
 });
 
 export const notFound = (): Failed => ({ ok: false, error: 'not_found', message: 'Not found.' });
+
+/** A cursor that is not one the server made: its shape is wrong, whatever it was meant to be. */
+export const invalidCursor = (): Failed => ({
+  ok: false,
+  error: 'invalid_input',
+  message: 'cursor is not valid.',
+});

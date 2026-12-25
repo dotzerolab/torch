@@ -19,7 +19,7 @@ const READ = {
 } as const;
 
 /** A person as the caller may see them: the name is null for someone the caller cannot see. */
-const person = z.object({ id: z.string(), name: z.string().nullable() });
+export const person = z.object({ id: z.string(), name: z.string().nullable() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const today = day
   .optional()

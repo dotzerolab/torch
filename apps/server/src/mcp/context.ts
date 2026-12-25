@@ -30,6 +30,14 @@ export type BoundTool = {
   run(ctx: ToolContext, input: unknown): Promise<ToolOutcome>;
 };
 
+/** Whether any text in the arguments holds a NUL character (the database cannot store one, and answers with an error). */
+export function hasNul(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some(hasNul);
+  if (typeof value === 'object' && value !== null) return Object.values(value).some(hasNul);
+  return false;
+}
+
 export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
   def: ToolDefinition<I, O>,
   handler: (ctx: ToolContext, input: z.output<I>) => Promise<ToolOutcome>,
@@ -40,6 +48,14 @@ export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
       const parsed = def.input.safeParse(input);
       if (!parsed.success) {
         return { ok: false, error: 'invalid_input', message: 'The arguments are not valid.' };
+      }
+      // Text from outside: a NUL character is refused here, for every tool, before any service runs.
+      if (hasNul(parsed.data)) {
+        return {
+          ok: false,
+          error: 'invalid_input',
+          message: 'A text must not contain a NUL character.',
+        };
       }
       const outcome = await handler(ctx, parsed.data);
       if (!outcome.ok) return outcome;

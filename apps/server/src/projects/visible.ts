@@ -17,7 +17,16 @@ import {
   teamMember,
 } from '@torch/shared/db/schema';
 import { type Actor, canSeeProject, type TeamAccess } from '@torch/shared/permissions';
-import { type AnyColumn, and, desc, eq, getTableColumns, type SQL, sql } from 'drizzle-orm';
+import {
+  type AnyColumn,
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
 import { type Failure, refuse } from '../issues/update-issue.ts';
 import { isUuid } from '../util/uuid.ts';
@@ -94,6 +103,8 @@ export function memberVisible(actor: Actor, column: AnyColumn): SQL {
 
 export type ProjectQuery = {
   status?: ProjectRow['status'];
+  /** Any of these statuses (an empty list matches nothing); `status` is the same for one. */
+  statuses?: readonly ProjectRow['status'][];
   leadId?: string;
   teamId?: string;
   /** A part of the name, any case; `%` and `_` are ordinary characters. */
@@ -108,10 +119,10 @@ export const MAX_PROJECT_LIMIT = 200;
 // A cursor is the creation time of the last project seen, with microseconds (a JavaScript Date keeps milliseconds only),
 // and its id. Opaque to callers. Creation time never changes, so a walk neither repeats nor skips a project.
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-const encodeCursor = (stamp: string, id: string) =>
+export const encodeCursor = (stamp: string, id: string) =>
   Buffer.from(`${stamp}|${id}`, 'utf8').toString('base64url');
 
-function decodeCursor(cursor: string): { stamp: string; id: string } | null {
+export function decodeCursor(cursor: string): { stamp: string; id: string } | null {
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   const [stamp, id, extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
   if (extra !== undefined || !stamp || !id || !STAMP.test(stamp) || !isUuid(id)) return null;
@@ -287,6 +298,11 @@ export async function readProjectPage(
     [
       q.includeArchived ? undefined : sql`${project.archivedAt} is null`,
       q.status ? eq(project.status, q.status) : undefined,
+      q.statuses
+        ? q.statuses.length > 0
+          ? inArray(project.status, [...q.statuses])
+          : sql`false`
+        : undefined,
       // A guest filters by a lead they may see: a hidden lead matches nothing, so the filter tells nothing about them.
       q.leadId
         ? and(eq(project.leadId, q.leadId), memberVisible(actor, project.leadId))

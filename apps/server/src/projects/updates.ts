@@ -14,7 +14,7 @@ import {
   projectUpdateEditInput,
   projectUpdatePostInput,
 } from '@torch/shared/planning/projects';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Orm, Tx } from '../db.ts';
 import { refusal } from '../issues/errors.ts';
 import { type Failure, refuse } from '../issues/update-issue.ts';
@@ -132,6 +132,36 @@ export async function listUpdates(
       nextCursor: found.length > limit && last ? encodeCursor(last.stamp, last.dto.id) : null,
     },
   };
+}
+
+/**
+ * The newest update that is not deleted of each of these projects, in one statement. The caller passes ids of projects the
+ * actor sees (it has just read them); a project without an update is not in the map.
+ */
+export async function latestUpdates(
+  orm: Orm,
+  actor: ClientActor,
+  projectIds: readonly string[],
+): Promise<Map<string, ProjectUpdateDto>> {
+  const wanted = projectIds.filter(isUuid);
+  if (wanted.length === 0) return new Map();
+  const rows = await orm
+    .selectDistinctOn([projectUpdate.projectId], {
+      row: projectUpdate,
+      authorVisible: sql<boolean>`${memberVisible(actor, projectUpdate.authorId)}`,
+    })
+    .from(projectUpdate)
+    .where(
+      and(
+        eq(projectUpdate.workspaceId, actor.workspaceId),
+        inArray(projectUpdate.projectId, [...wanted]),
+        sql`${projectUpdate.deletedAt} is null`,
+      ),
+    )
+    .orderBy(projectUpdate.projectId, desc(projectUpdate.createdAt), desc(projectUpdate.id));
+  return new Map(
+    rows.map((entry) => [entry.row.projectId, toDto(entry.row, entry.authorVisible === true)]),
+  );
 }
 
 type UpdateIds = { projectId: string; updateId: string };
