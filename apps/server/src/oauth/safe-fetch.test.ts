@@ -463,20 +463,37 @@ describe('safeFetchJson', () => {
     expect(await code(safeFetchJson(`https://${NAME}:${closedPort}/doc`, local()))).toBe('network');
   });
 
-  it('no file outside *.test.ts passes allowPrivate', () => {
+  it('the test-only switches are named only by the files that may', () => {
     const root = dirname(dirname(fileURLToPath(import.meta.url))); // apps/server/src
-    const offenders: string[] = [];
+    const found: Record<'allowPrivate' | 'localTest', string[]> = {
+      allowPrivate: [],
+      localTest: [],
+    };
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir)) {
         const path = join(dir, entry);
         if (statSync(path).isDirectory()) walk(path);
         else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
-          if (/allowPrivate/.test(readFileSync(path, 'utf8'))) offenders.push(path);
+          const text = readFileSync(path, 'utf8');
+          const name = path.slice(root.length + 1);
+          if (/allowPrivate/.test(text)) found.allowPrivate.push(name);
+          if (/localTest/.test(text)) found.localTest.push(name);
         }
       }
     };
     walk(root);
-    // The definition itself is the only place the name appears.
-    expect(offenders.map((path) => path.slice(root.length + 1))).toEqual(['oauth/safe-fetch.ts']);
+    // `allowPrivate` (private addresses and any port): the guarded request, its one older caller, and the file download.
+    const allowed = ['import/files/download.ts', 'net/pinned-request.ts', 'oauth/safe-fetch.ts'];
+    expect(found.allowPrivate.filter((name) => !allowed.includes(name))).toEqual([]);
+    expect(found.allowPrivate).toContain('net/pinned-request.ts');
+    expect(found.allowPrivate).toContain('oauth/safe-fetch.ts');
+    // `localTest` (the stand-in of the source): where the addresses are written, the two clients, and the stand-in itself.
+    const localAllowed = [
+      'import/files/download.ts',
+      'import/linear/client.ts',
+      'import/phase.ts',
+      'test/linear/server.ts',
+    ];
+    expect(found.localTest.filter((name) => !localAllowed.includes(name))).toEqual([]);
   });
 });
