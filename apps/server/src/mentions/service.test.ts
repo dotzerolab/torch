@@ -1,6 +1,6 @@
 import { member, teamMember } from '@torch/shared/db/schema';
 import { canSeeMember } from '@torch/shared/permissions';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { membersWhoCanSeeTeam } from '../issues/references.ts';
 import { addMember, createWorkspaceFixture } from '../test/fixtures.ts';
@@ -275,5 +275,47 @@ describe.skipIf(!databaseUrl)('mention candidates service', () => {
 
       expect(result).toMatchObject({ ok: false, status: 401 });
     });
+  });
+
+  describe('a workspace that grew at once', () => {
+    it('answers quickly with 9,000 people while the statistics still describe a small one', async () => {
+      const db = getDb();
+      // Statistics of many small workspaces, then a large one arrives and nothing has analyzed it yet: the planner
+      // expects a handful of rows in it, and a join of people and memberships compared every pair (81 million here).
+      await db.orm.execute(sql`
+        with w as (
+          insert into workspace (name, slug)
+          select 'Small ' || g, 'small-' || g || '-' || gen_random_uuid() from generate_series(1, 200) g returning id
+        ), t as (
+          insert into team (workspace_id, name, key) select id, 'Eng', 'ENG' from w returning id, workspace_id
+        ), m as (
+          insert into member (workspace_id, email, name, handle, role)
+          select w.id, 'p' || g || '@small.test', 'P' || g, 'p' || g, 'member' from w, generate_series(1, 5) g
+          returning id, workspace_id
+        )
+        insert into team_member (workspace_id, team_id, member_id)
+        select t.workspace_id, t.id, m.id from t join m using (workspace_id)`);
+      await db.orm.execute(sql`analyze member, team_member`);
+      const f = await createWorkspaceFixture(db.orm);
+      const { workspaceId } = f;
+      const teamId = f.teams.eng.id;
+      await db.orm.execute(sql`
+        with m as (
+          insert into member (workspace_id, email, name, handle, role)
+          select ${workspaceId}::uuid, 'n' || g || '@big.test', 'N' || g, 'n' || g, 'member'
+          from generate_series(1, 9000) g returning id
+        )
+        insert into team_member (workspace_id, team_id, member_id)
+        select ${workspaceId}::uuid, ${teamId}::uuid, id from m`);
+
+      const asker = await actorOf(db, f, 'owner');
+      const start = performance.now();
+      const found = got(await listMentionCandidates(db.orm, asker, teamId)).value;
+      const took = performance.now() - start;
+
+      expect(found.length).toBe(9005);
+      // Two plain reads take some tens of milliseconds; the join took more than a second.
+      expect(took, `${Math.round(took)} ms`).toBeLessThan(800);
+    }, 30_000);
   });
 });
