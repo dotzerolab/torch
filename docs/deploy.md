@@ -243,6 +243,15 @@ shown again and never written to a log.
 - `IMPORT_MAX_FILE_BYTES` (default 524288000, 500 MiB) and `IMPORT_MAX_TOTAL_BYTES` (default 53687091200, 50 GiB): the
   largest file one import copies and the most one run copies in all. Whole numbers of bytes; the file limit must not
   exceed the total.
+- **Disk and temporary space.** The files of an import are fetched one by one to a temporary file on the server, put in the
+  storage, and the temporary file is removed. Four files are in flight at a time, so the server needs free space in its
+  temporary folder (`TMPDIR`, usually `/tmp`) for four files of up to `IMPORT_MAX_FILE_BYTES` each, and the storage needs
+  room for every file of the run (up to `IMPORT_MAX_TOTAL_BYTES`; a file that appears in two texts is stored twice, once
+  per text). A folder a crashed server left behind (`torch-import-*`, older than a day) is removed when the next import
+  copies files. A full temporary disk stops the copying with one line in the report and leaves the files that were not
+  copied as they were; the next import tries them again.
+- **Certificates.** The other tool's file host is reached over HTTPS and its certificate is always verified, whatever
+  `NODE_TLS_REJECT_UNAUTHORIZED` says: the key is sent to it.
 
 **Going back from the import tables.** Migration 0018 only adds: five tables (`import_connection`, `import_run`,
 `import_item`, `import_note`, `embedded_file`) and two nullable columns (`external_ref.base`, `team.moving_from`). It

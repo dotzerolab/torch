@@ -14,7 +14,7 @@
 //    shown inline, everything else is `application/octet-stream` and downloads.
 //  - A failure is a code. Nothing of the key, the address or the answer is in it.
 import { createWriteStream, rmSync } from 'node:fs';
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -381,4 +381,37 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
     clearTimeout(wholeTimer);
     if (!keep) await dropFolder(dir);
   }
+}
+
+/**
+ * A text the source holds as a file of its own (a text too long for its place): written to a folder of this module, so it
+ * is removed like a download (`discardDownload`, the exit hook, the sweep) and put to storage the same way.
+ */
+export async function stageText(
+  text: string,
+  fileName: string,
+  tempRoot: string = tmpdir(),
+): Promise<DownloadResult> {
+  let dir: string;
+  try {
+    dir = await mkdtemp(join(tempRoot, FOLDER_PREFIX));
+  } catch {
+    return toError('local');
+  }
+  trackFolder(dir);
+  const path = join(dir, FILE_NAME);
+  try {
+    await writeFile(path, text, { mode: 0o600, flag: 'wx' });
+  } catch {
+    await dropFolder(dir);
+    return toError('local');
+  }
+  return {
+    ok: true,
+    path,
+    size: Buffer.byteLength(text),
+    fileName: safeFileName(fileName),
+    contentType: 'application/octet-stream',
+    inline: false,
+  };
 }
