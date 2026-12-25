@@ -90,8 +90,8 @@ export type Decision = {
   conflicts: Conflict[];
 };
 
-/** Fields whose conflicts are not worth a line: only the order of things on a board. */
-const UNLISTED = new Set(['sortOrder']);
+/** Fields whose conflicts are not worth a line: the order of things on a board, and the time of the last edit. */
+const UNLISTED = new Set(['sortOrder', 'updatedAt']);
 
 /** What the source says now, as the base a run stores: a fingerprint per field, the sorted ids of each set. */
 export function baseOf(mapped: Pick<Done, 'fields' | 'sets'>): Base {

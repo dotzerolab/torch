@@ -1095,14 +1095,13 @@ export function mapLink(item: SourceItem, ctx: MapContext): Mapped {
     });
   }
   const files: FileRef[] = [];
-  let fileId: string | null = null;
   let finalUrl = url;
   const m = /^(https?):\/\/([^/?#@\s]+)(\/[^?#\s]*)/.exec(url);
   if (m && ctx.fileHosts.includes(m[2] as string)) {
     // A file uploaded to the source: the link keeps pointing there until the copy has arrived.
     const sourceKey = `${m[1]}://${m[2]}${m[3]}`;
     const owner: FileOwner = { type: 'issue', externalId: idOf(p.issue) as string, id: ref.id };
-    fileId = embeddedFileId(ctx.workspaceId, owner, sourceKey);
+    const fileId = embeddedFileId(ctx.workspaceId, owner, sourceKey);
     files.push({ id: fileId, sourceKey, ownerType: owner.type, ownerId: ref.id });
     finalUrl = sourceKey;
   }
@@ -1118,7 +1117,6 @@ export function mapLink(item: SourceItem, ctx: MapContext): Mapped {
       issueId: ref.id,
       url: finalUrl,
       title,
-      fileId,
       createdBy: authorOf(ctx, p.creator, { ...p, externalUser: p.externalUserCreator }).plan
         .memberId,
       createdAt: isoOrNull(p.createdAt) ?? ctx.now.toISOString(),

@@ -1,5 +1,5 @@
 // The invented small world as the staging table holds it: the reading step runs against the stand-in once, and the
-// objects are read back in the order they arrived. Tests of the mapping and the plan start from here.
+// objects are read back in the order they arrived. Tests of the mapping and of the planning step start from here.
 import { importItem } from '@torch/shared/db/schema';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db.ts';

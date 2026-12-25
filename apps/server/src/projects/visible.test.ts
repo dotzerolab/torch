@@ -32,7 +32,9 @@ describe('one visibility rule for projects (no database)', () => {
   // written once; a second module that selects from it would be a second rule. The one allowed exception is the check
   // an issue makes on the project it is assigned to (`issues/planning-refs.ts`), which applies the same shared rule
   // (`canSeeProject`) to the project's teams and is held to `visibleProjectIds` by the agreement test below.
-  const READERS_OF_THE_PROJECT_TABLE = new Set(['issues/planning-refs.ts']);
+  // `import/here.ts` reads a project by the ids an import derived, only to compare it with what a source says (a dry
+  // run shows nobody a project): it never answers a person.
+  const READERS_OF_THE_PROJECT_TABLE = new Set(['issues/planning-refs.ts', 'import/here.ts']);
   const READS = /\b(?:from|(?:inner|left|right|cross|full)?[jJ]oin)\(\s*project\s*[,)]/;
 
   it('no file under apps/server/src outside projects/visible.ts selects from project', () => {

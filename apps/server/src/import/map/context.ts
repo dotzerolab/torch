@@ -295,6 +295,15 @@ export class ContextBuilder {
         people,
       );
       const present = new Set([...membership.members, ...(here?.memberIds ?? [])]);
+      const inTeam = new Set(linearMembers.get(item.externalId) ?? []);
+      const sees: string[] = [];
+      for (const user of this.users) {
+        const plan = people.get(user.id);
+        if (!plan || plan.how === 'service' || user.active === false) continue;
+        const listed = inTeam.has(user.id);
+        if (listed || (str(p.visibility) === 'public' && user.guest !== true))
+          sees.push(plan.memberId);
+      }
       let timezone = str(p.timezone);
       if (!isValidTimezone(timezone)) timezone = 'UTC';
       teams.set(item.externalId, {
@@ -310,6 +319,7 @@ export class ContextBuilder {
         members: membership.members,
         pending: membership.pending,
         viewers: teamViewers({ private: effectivePrivate }, [...present], roles),
+        linearSees: new Set(sees),
       });
     }
 

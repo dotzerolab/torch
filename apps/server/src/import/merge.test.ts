@@ -193,9 +193,14 @@ describe('decideObject', () => {
     expect(taken.conflicts).toHaveLength(1);
   });
 
-  it('sort order conflicts are not listed', () => {
-    const base = baseOf(mapped({ sortOrder: 1 }));
-    const d = decideObject(mapped({ sortOrder: 2 }), here({ sortOrder: 3 }), base, KEEP);
+  it('sort order and last-edit time conflicts are not listed', () => {
+    const base = baseOf(mapped({ sortOrder: 1, updatedAt: 'a' }));
+    const d = decideObject(
+      mapped({ sortOrder: 2, updatedAt: 'b' }),
+      here({ sortOrder: 3, updatedAt: 'c' }),
+      base,
+      KEEP,
+    );
     expect(d).toMatchObject({ op: 'same', set: {}, conflicts: [] });
   });
 

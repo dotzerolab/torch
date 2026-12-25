@@ -266,14 +266,12 @@ describe.skipIf(!databaseUrl)(
           issueId: id('issue', 'iss-eng-1'),
           url: 'https://example.test/code/pull/1',
           title: 'Add the harvest board',
-          fileId: null,
           createdBy: id('user', 'usr-ben'),
           createdAt: '2025-03-21T09:00:00.000Z',
         });
         const file = mapped(mapLink(item('link', 'att-4'), ctx));
         expect(file.files).toHaveLength(1);
-        expect((file.fields as { url: string; fileId: string }).url).toBe(file.files[0]?.sourceKey);
-        expect((file.fields as { fileId: string }).fileId).toBe(file.files[0]?.id);
+        expect((file.fields as { url: string }).url).toBe(file.files[0]?.sourceKey);
         expect(file.files[0]?.ownerType).toBe('issue');
       });
 

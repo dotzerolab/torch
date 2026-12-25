@@ -59,6 +59,8 @@ export type TeamInfo = {
   pending: string[];
   /** Who sees the team here once the import is done (members, and everybody but guests in a public team). */
   viewers: ReadonlySet<string>;
+  /** Who sees the team in the source (by member id here): members, and everybody but guests of a public team. */
+  linearSees: ReadonlySet<string>;
 };
 
 export type StateInfo = {
