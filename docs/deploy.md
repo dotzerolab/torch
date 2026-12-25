@@ -247,7 +247,7 @@ shown again and never written to a log.
   storage, and the temporary file is removed. Four files are in flight at a time, so the server needs free space in its
   temporary folder (`TMPDIR`, usually `/tmp`) for four files of up to `IMPORT_MAX_FILE_BYTES` each, and the storage needs
   room for every file of the run (up to `IMPORT_MAX_TOTAL_BYTES`; a file that appears in two texts is stored twice, once
-  per text). A folder a crashed server left behind (`torch-import-*`, older than a day) is removed when the next import
+  per text). A folder a crashed server left behind (`import-files-*`, older than a day) is removed when the next import
   copies files. A full temporary disk stops the copying with one line in the report and leaves the files that were not
   copied as they were; the next import tries them again.
 - **Certificates.** The other tool's file host is reached over HTTPS and its certificate is always verified, whatever

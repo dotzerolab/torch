@@ -460,7 +460,7 @@ describe.skipIf(!databaseUrl)('filesPhase', () => {
   });
 
   it('folders a killed process left are swept when the phase starts', async () => {
-    const old = join(tempRoot, 'torch-import-old');
+    const old = join(tempRoot, 'import-files-old');
     mkdirSync(old);
     writeFileSync(join(old, 'file'), 'x');
     const longAgo = new Date(Date.now() - 3 * 86_400_000);

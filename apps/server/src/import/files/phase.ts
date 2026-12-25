@@ -35,7 +35,7 @@ type Row = typeof embeddedFile.$inferSelect;
 export type FilesPhaseOptions = {
   /**
    * The text of a row whose source is `text:<hash>` (a text too long for its place, kept as a file): null when it cannot be
-   * found. Comes from the mapping of the plan; the phase only needs the words.
+   * found. Supplied by whoever maps the staged items; the phase only needs the words.
    */
   textOf: (row: Row, ctx: PhaseContext) => Promise<string | null>;
   /** Largest file and most bytes in all, per run. Default: the defaults of `IMPORT_MAX_FILE_BYTES` and `IMPORT_MAX_TOTAL_BYTES`. */

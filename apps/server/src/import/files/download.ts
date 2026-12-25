@@ -76,7 +76,7 @@ const DEFAULT_WAIT_MS = 30_000;
 const MIN_WAIT_MS = 1_000;
 const MAX_WAIT_MS = 300_000;
 const SNIFF_BYTES = 512;
-const FOLDER_PREFIX = 'torch-import-';
+const FOLDER_PREFIX = 'import-files-';
 const FILE_NAME = 'file';
 /** What a failing disk or folder says (the write of the temporary file), as opposed to what a broken connection says. */
 const LOCAL_CODES = new Set([
@@ -261,7 +261,7 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
           headers: {
             accept: '*/*',
             'accept-encoding': 'identity',
-            'user-agent': 'torch-import/1',
+            'user-agent': 'import-fetch/1',
             // Only the first request carries the key; a redirect never does, not even back to the first host.
             ...(hop === 0 ? { authorization: key } : {}),
           },

@@ -557,8 +557,8 @@ describe('downloadFile', () => {
 
   it('folders a killed process left are swept, and only old ones', async () => {
     const { mkdirSync, utimesSync, writeFileSync } = await import('node:fs');
-    const old = join(tempRoot, 'torch-import-old');
-    const fresh = join(tempRoot, 'torch-import-fresh');
+    const old = join(tempRoot, 'import-files-old');
+    const fresh = join(tempRoot, 'import-files-fresh');
     const other = join(tempRoot, 'something-else');
     for (const dir of [old, fresh, other]) {
       mkdirSync(dir);
