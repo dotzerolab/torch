@@ -246,6 +246,38 @@ describe.skipIf(!databaseUrl)('planPhase (Postgres)', () => {
     }, 90_000);
   });
 
+  it('an import with no dry run, or whose dry run has no summary, compares with an empty list: every extra person blocks', async () => {
+    const { db, staged, options } = await world(FOUR);
+    const confirmed = { ...options, confirmExposure: true };
+    // The dry run of this import was never planned: it has no summary.
+    const noSummary = await copyRun(
+      db.orm,
+      staged.run.runId,
+      'import',
+      confirmed,
+      staged.run.runId,
+    );
+    const before = await tables(db.orm);
+    await expect(planPhase(await contextFor(db.orm, noSummary, confirmed))).rejects.toBeInstanceOf(
+      PlanStop,
+    );
+    expect(await tables(db.orm)).toEqual(before);
+    const blockers = (await notesOf(db.orm, noSummary)).filter((n) => n.severity === 'blocker');
+    expect(blockers.length).toBeGreaterThan(0);
+    expect(blockers.every((n) => n.code === 'exposure' && n.data.changedSinceDryRun === true)).toBe(
+      true,
+    );
+    // No dry run at all.
+    const none = await copyRun(db.orm, noSummary, 'import', confirmed, null);
+    await expect(planPhase(await contextFor(db.orm, none, confirmed))).rejects.toBeInstanceOf(
+      PlanStop,
+    );
+    expect(
+      (await notesOf(db.orm, none)).filter((n) => n.code === 'exposure' && n.severity === 'blocker')
+        .length,
+    ).toBeGreaterThan(0);
+  }, 90_000);
+
   describe('after an import', () => {
     /** What the import would write, written (the writer of a later step does the real thing). */
     async function imported() {

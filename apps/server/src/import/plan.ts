@@ -462,11 +462,14 @@ export function createPlanPhase(options: PlanOptions = {}): Phase {
     // An import stops here when something blocks it, or when somebody now sees a team here who was not in the dry
     // run it follows: nothing has been written yet.
     let changed = 0;
-    if (pc.run.kind === 'import' && pc.run.dryRunId) {
-      const [dry] = await orm
-        .select({ summary: importRun.summary })
-        .from(importRun)
-        .where(eq(importRun.id, pc.run.dryRunId));
+    if (pc.run.kind === 'import') {
+      // No dry run, or one with no summary, confirmed nobody: every extra person blocks.
+      const [dry] = pc.run.dryRunId
+        ? await orm
+            .select({ summary: importRun.summary })
+            .from(importRun)
+            .where(eq(importRun.id, pc.run.dryRunId))
+        : [];
       const confirmed = new Set<string>();
       for (const e of (dry?.summary as { exposure?: Exposure[] } | null)?.exposure ?? []) {
         for (const x of e.extra) confirmed.add(`${e.teamExternalId}|${x.memberId}`);
