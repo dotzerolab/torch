@@ -1,0 +1,583 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type {
+  ImportNoteCode,
+  ImportNotesPage,
+  ImportNoteView,
+  ImportReport,
+} from '@torch/shared/import-access';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '../../design/locale.tsx';
+import { emptyCounts, report as reportOf, run, slowMocks } from './fixtures.ts';
+
+const api = vi.hoisted(() => ({ fetchImportNotes: vi.fn() }));
+vi.mock('./api.ts', () => api);
+slowMocks(api);
+
+const { ReportView } = await import('./ReportView.tsx');
+
+const note = (code: ImportNoteCode, over: Partial<ImportNoteView> = {}): ImportNoteView => ({
+  id: `${code}-${Math.random().toString(36).slice(2, 8)}`,
+  code,
+  severity: 'warning',
+  kind: 'issue',
+  teamExternalId: 'tx1',
+  identifier: 'ENG-1',
+  url: null,
+  data: {},
+  ...over,
+});
+const page = (notes: ImportNoteView[], extra: Partial<ImportNotesPage> = {}): ImportNotesPage => ({
+  notes,
+  hidden: 0,
+  nextCursor: null,
+  ...extra,
+});
+const empty = page([]);
+
+/** Notes by code; every other code has none. */
+function serveNotes(byCode: Partial<Record<ImportNoteCode, ImportNotesPage | ImportNotesPage[]>>) {
+  const given = new Map<string, number>();
+  api.fetchImportNotes.mockImplementation(
+    async (_ws: string, _run: string, opts: { code?: string; cursor?: string } = {}) => {
+      const entry = byCode[opts.code as ImportNoteCode];
+      if (!entry) return empty;
+      if (!Array.isArray(entry)) return entry;
+      const n = given.get(opts.code as string) ?? 0;
+      given.set(opts.code as string, n + 1);
+      return entry[Math.min(n, entry.length - 1)] ?? empty;
+    },
+  );
+}
+
+const ENG = {
+  externalId: 'tx1',
+  key: 'ENG',
+  name: 'Engineering',
+  private: false,
+  effectivePrivate: false,
+  blocked: false,
+  members: 8,
+  pending: 0,
+};
+const OPS = {
+  ...ENG,
+  externalId: 'tx2',
+  key: 'OPS',
+  name: 'Operations',
+  private: true,
+  effectivePrivate: true,
+};
+
+const exposure = (teamExternalId = 'tx1'): ImportReport['exposure'][number] => ({
+  teamExternalId,
+  sees: ['m1', 'm2', 'm3'],
+  extra: [
+    { memberId: 'm8', name: 'Una Rossi', why: 'no_linear_account' },
+    { memberId: 'm9', name: 'Guido Verdi', why: 'cannot_see_it_there' },
+  ],
+  pending: [],
+});
+
+type Props = Parameters<typeof ReportView>[0];
+function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
+  const props: Props = {
+    workspaceId: 'w1',
+    run: run(),
+    report: reportOf({ teams: [ENG, OPS] }),
+    mode: 'check',
+    confirmed: false,
+    onConfirmedChange: vi.fn(),
+    conflicts: 'keep_local',
+    onConflictsChange: vi.fn(),
+    onImport: vi.fn(async () => {}),
+    onRecheck: vi.fn(),
+    importError: null,
+    ...over,
+  };
+  render(
+    <LocaleProvider locale={locale}>
+      <ReportView {...props} />
+    </LocaleProvider>,
+  );
+  return props;
+}
+
+const importButton = () => screen.getByRole('button', { name: 'Import' });
+
+beforeEach(() => {
+  api.fetchImportNotes.mockReset();
+  serveNotes({});
+});
+afterEach(cleanup);
+
+describe('ReportView: the order and what blocks', () => {
+  it('shows the blockers first, then the counts, who will see what, the people and the notes', async () => {
+    serveNotes({
+      team_key_taken: page([
+        note('team_key_taken', { severity: 'blocker', identifier: 'ENG', kind: 'team' }),
+      ]),
+    });
+    show({
+      report: reportOf({
+        teams: [ENG],
+        blockers: 1,
+        exposure: [exposure()],
+        people: [
+          { externalId: 'u1', name: 'Una Rossi', how: 'new', active: false, mayJoinPrivate: false },
+        ],
+        peopleTotal: 1,
+        counts: {
+          ...emptyCounts(),
+          issue: { found: 3, create: 3, update: 0, same: 0, conflict: 0, skipped: 0 },
+        },
+      }),
+    });
+
+    await screen.findByText(/Another team here already uses this key/);
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings.slice(0, 4)).toEqual([
+      'Problems to fix first',
+      'What is in Linear',
+      'Who will see what',
+      'People',
+    ]);
+  });
+
+  it('keeps Import disabled with a blocker', async () => {
+    serveNotes({
+      team_key_invalid: page([note('team_key_invalid', { severity: 'blocker', kind: 'team' })]),
+    });
+    show({ report: reportOf({ teams: [ENG], blockers: 1 }) });
+
+    await screen.findByText(/The key of this team cannot be used here/);
+    expect(importButton()).toBeDisabled();
+  });
+
+  it('keeps Import disabled while an exposure is not confirmed, and lets it through once it is', async () => {
+    const confirmedProps = show({
+      report: reportOf({ teams: [ENG], blockers: 1, exposure: [exposure()] }),
+      confirmed: true,
+    });
+    expect(confirmedProps.onImport).not.toHaveBeenCalled();
+    expect(importButton()).toBeEnabled();
+    cleanup();
+
+    show({
+      report: reportOf({ teams: [ENG], blockers: 1, exposure: [exposure()] }),
+      confirmed: false,
+    });
+    expect(importButton()).toBeDisabled();
+    expect(
+      screen.getByRole('checkbox', { name: /I have read who will see what/ }),
+    ).not.toBeChecked();
+  });
+
+  it('a blocker nobody listed (it is in a team this reader cannot see) still keeps Import off', async () => {
+    show({
+      report: reportOf({ teams: [ENG], blockers: 2, exposure: [exposure()] }),
+      confirmed: true,
+    });
+
+    await waitFor(() => expect(importButton()).toBeDisabled());
+    expect(screen.getByText(/There is a problem in a team you cannot see/)).toBeInTheDocument();
+  });
+
+  it('asks for the tick from the same row of the table, and tells the confirm callback', async () => {
+    const props = show({ report: reportOf({ teams: [ENG], blockers: 1, exposure: [exposure()] }) });
+
+    await userEvent.click(screen.getByRole('checkbox', { name: /I have read who will see what/ }));
+
+    expect(props.onConfirmedChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('ReportView: starting the import', () => {
+  it('asks first, naming the teams and the people, with Cancel first, and imports only on the last button', async () => {
+    const props = show({
+      report: reportOf({ teams: [ENG, OPS], blockers: 1, exposure: [exposure()] }),
+      confirmed: true,
+    });
+
+    await userEvent.click(importButton());
+
+    const dialog = await screen.findByRole('dialog', { name: 'Import these teams?' });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(dialog).toHaveTextContent('Engineering (ENG)');
+    expect(dialog).toHaveTextContent('Operations (OPS)');
+    expect(dialog).toHaveTextContent('Una Rossi');
+    expect(dialog).toHaveTextContent('Guido Verdi');
+    expect(props.onImport).not.toHaveBeenCalled();
+    const buttons = within(dialog)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(buttons.indexOf('Cancel')).toBeLessThan(buttons.indexOf('Import now'));
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import now' }));
+    expect(props.onImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel closes the question and imports nothing', async () => {
+    const props = show({ report: reportOf({ teams: [ENG] }) });
+
+    await userEvent.click(importButton());
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(props.onImport).not.toHaveBeenCalled();
+  });
+
+  it('shows what the server said when the import is refused, in plain words', () => {
+    show({
+      importError: {
+        message: 'The check is out of date, or its choices changed. Check again before importing.',
+        signIn: false,
+      },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Check again before importing.');
+  });
+
+  it('has no Import button in a report of an import that already ran', () => {
+    show({ mode: 'imported' });
+
+    expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ReportView: what the reader may see', () => {
+  it('a hidden team’s notes show a number and nothing else', async () => {
+    serveNotes({
+      mention_unresolved: page([note('mention_unresolved', { identifier: 'ENG-5' })], {
+        hidden: 3,
+      }),
+    });
+    show();
+
+    expect(await screen.findByText('ENG-5')).toBeInTheDocument();
+    expect(screen.getByText('3 more lines are about teams you cannot see.')).toBeInTheDocument();
+  });
+
+  it('says how many teams of the report this reader cannot see, as a number', () => {
+    show({ report: reportOf({ teams: [ENG], hiddenTeams: 2 }) });
+
+    expect(
+      screen.getByText('2 more teams are not shown: you are not in them.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows only a number when every line of a group is hidden', async () => {
+    serveNotes({ file_failed: page([], { hidden: 4 }) });
+    show();
+
+    expect(await screen.findByText('4 lines are about teams you cannot see.')).toBeInTheDocument();
+  });
+});
+
+describe('ReportView: texts from Linear are shown as text', () => {
+  it('never as Markdown, HTML or a link made from their content', async () => {
+    const hostile =
+      '<img src=x onerror=alert(1)> [click](javascript:alert(1)) https://evil.example.test/x';
+    serveNotes({
+      mention_unresolved: page([
+        note('mention_unresolved', { identifier: hostile, url: 'https://linear.example.test/x' }),
+      ]),
+      conflict: page([
+        note('conflict', {
+          identifier: 'ENG-9',
+          data: { field: 'title', source: '**bold** <b>there</b>', here: hostile },
+        }),
+      ]),
+    });
+    const { container } = (() => {
+      show({
+        report: reportOf({
+          teams: [ENG],
+          people: [
+            { externalId: 'u1', name: hostile, how: 'new', active: false, mayJoinPrivate: false },
+          ],
+          peopleTotal: 1,
+        }),
+      });
+      return { container: document.body };
+    })();
+
+    await screen.findAllByText(/click\]\(javascript:alert\(1\)\)/);
+    await screen.findByText('**bold** <b>there</b>');
+    expect(
+      container.querySelectorAll('img, b, strong a, a[href^="javascript"], a[href*="evil"]'),
+    ).toHaveLength(0);
+    // The address Linear gave is not turned into a link either.
+    expect(container.querySelector('a[href="https://linear.example.test/x"]')).toBeNull();
+  });
+});
+
+describe('ReportView: conflicts and the choice for them', () => {
+  it('puts both values side by side, and offers keeping what is here (default) or taking Linear’s', async () => {
+    serveNotes({
+      conflict: page([
+        note('conflict', {
+          identifier: 'ENG-9',
+          data: { field: 'title', source: 'Their title', here: 'Our title' },
+        }),
+      ]),
+    });
+    const props = show({
+      report: reportOf({
+        teams: [ENG],
+        counts: {
+          ...emptyCounts(),
+          issue: { found: 1, create: 0, update: 0, same: 0, conflict: 1, skipped: 0 },
+        },
+      }),
+    });
+
+    const table = await screen.findByRole('table', { name: 'Fields changed on both sides' });
+    const row = within(table).getByRole('row', { name: /ENG-9/ });
+    const cells = within(row)
+      .getAllByRole('cell')
+      .map((c) => c.textContent);
+    expect(cells).toEqual(expect.arrayContaining(['ENG-9', 'title', 'Our title', 'Their title']));
+    expect(screen.getByRole('radio', { name: /Keep what is here/ })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: /Take Linear’s/ }));
+    expect(props.onConflictsChange).toHaveBeenCalledWith('take_source');
+  });
+});
+
+describe('ReportView: the notes', () => {
+  it('shows the lines of a code 50 at a time', async () => {
+    const first = Array.from({ length: 50 }, (_, i) =>
+      note('value_shortened', { identifier: `ENG-${i + 1}` }),
+    );
+    const second = [note('value_shortened', { identifier: 'ENG-51' })];
+    serveNotes({
+      value_shortened: [page(first, { nextCursor: 'c1' }), page(second)],
+    });
+    show();
+
+    await screen.findByText('ENG-1');
+    expect(screen.queryByText('ENG-51')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('ENG-51')).toBeInTheDocument();
+    expect(api.fetchImportNotes).toHaveBeenCalledWith('w1', 'r1', {
+      code: 'value_shortened',
+      cursor: 'c1',
+    });
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  });
+
+  it('says a thing deleted here stays deleted', async () => {
+    serveNotes({
+      deleted_here: page([note('deleted_here', { severity: 'info', identifier: 'ENG-7' })]),
+    });
+    show();
+
+    expect(
+      await screen.findByText(/Deleted here after the last import: it stays deleted\./),
+    ).toBeInTheDocument();
+  });
+
+  it('points a note about a file to its object by type and id, and never gives it a team or an address', async () => {
+    serveNotes({
+      file_failed: page([
+        note('file_failed', {
+          kind: 'project',
+          teamExternalId: null,
+          identifier: null,
+          data: {
+            ownerType: 'project',
+            ownerId: '99999999-9999-4999-8999-999999999999',
+            fileId: 'f1',
+            code: 'http',
+          },
+        }),
+      ]),
+    });
+    show({ mode: 'imported', run: run({ kind: 'import' }) });
+
+    const link = await screen.findByRole('link', { name: 'Open the project' });
+    expect(link).toHaveAttribute('href', '/projects/99999999-9999-4999-8999-999999999999');
+  });
+
+  it('while it is only a check there is nothing to open yet', async () => {
+    serveNotes({
+      file_failed: page([
+        note('file_failed', {
+          kind: 'project',
+          teamExternalId: null,
+          identifier: null,
+          data: { ownerType: 'project', ownerId: '99999999-9999-4999-8999-999999999999' },
+        }),
+      ]),
+    });
+    show();
+
+    expect(await screen.findByText(/A file could not be copied/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the project' })).not.toBeInTheDocument();
+  });
+
+  it('asks for every code once and shows no group that has no line', async () => {
+    show();
+
+    await waitFor(() => expect(api.fetchImportNotes).toHaveBeenCalled());
+    const codes = api.fetchImportNotes.mock.calls.map((call) => call[2]?.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect(screen.queryByRole('heading', { name: /Needs a look/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('ReportView: people', () => {
+  const people = [
+    {
+      externalId: 'u1',
+      name: 'Mia Match',
+      how: 'email' as const,
+      active: true,
+      mayJoinPrivate: true,
+    },
+    {
+      externalId: 'u2',
+      name: 'Nora New',
+      how: 'new' as const,
+      active: false,
+      mayJoinPrivate: false,
+    },
+    {
+      externalId: 'u3',
+      name: 'Sam Suspended',
+      how: 'ref' as const,
+      active: false,
+      mayJoinPrivate: false,
+    },
+    {
+      externalId: 'u4',
+      name: 'Ada Typed',
+      how: 'override' as const,
+      active: true,
+      mayJoinPrivate: false,
+    },
+  ];
+
+  it('tells matched, to invite and cannot-sign-in apart', () => {
+    show({ report: reportOf({ teams: [ENG], people, peopleTotal: 4 }) });
+
+    const table = screen.getByRole('table', { name: 'People' });
+    const rowOf = (name: string) => within(table).getByRole('row', { name: new RegExp(name) });
+    expect(rowOf('Mia Match')).toHaveTextContent('Matched by email');
+    expect(rowOf('Nora New')).toHaveTextContent('To invite');
+    expect(rowOf('Sam Suspended')).toHaveTextContent('Matched, cannot sign in');
+    expect(rowOf('Ada Typed')).toHaveTextContent('Matched by an address you typed');
+  });
+
+  it('lets the address of an unmatched person be typed, and asks for a new check', async () => {
+    const props = show({ report: reportOf({ teams: [ENG], people, peopleTotal: 4 }) });
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Address here for Nora New' }),
+      'nora@example.test',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Check again with this address' }));
+
+    expect(props.onRecheck).toHaveBeenCalledWith({
+      type: 'address',
+      externalId: 'u2',
+      email: 'nora@example.test',
+    });
+  });
+
+  it('refuses an address that is not one, without asking for a check', async () => {
+    const props = show({ report: reportOf({ teams: [ENG], people, peopleTotal: 4 }) });
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Address here for Nora New' }),
+      'nora',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Check again with this address' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This is not an email address.');
+    expect(props.onRecheck).not.toHaveBeenCalled();
+  });
+
+  it('says when the list is shorter than the people there are', () => {
+    show({ report: reportOf({ teams: [ENG], people, peopleTotal: 5000 }) });
+
+    expect(screen.getByText('Showing 4 of 5,000 people.')).toBeInTheDocument();
+  });
+});
+
+describe('ReportView: who will see what', () => {
+  it('names the extra people with the reason, in a warning, and offers private-here with a new check', async () => {
+    const props = show({
+      report: reportOf({ teams: [ENG, OPS], blockers: 1, exposure: [exposure('tx1')] }),
+    });
+
+    const table = screen.getByRole('table', { name: 'Who will see what' });
+    const row = within(table).getByRole('row', { name: /Engineering/ });
+    expect(row).toHaveTextContent('3 people will see it');
+    expect(row).toHaveTextContent('Una Rossi');
+    expect(row).toHaveTextContent('has no Linear account');
+    expect(row).toHaveTextContent('Guido Verdi');
+    expect(row).toHaveTextContent('cannot see it in Linear');
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Make private here and check again' }),
+    );
+    expect(props.onRecheck).toHaveBeenCalledWith({ type: 'private', externalId: 'tx1' });
+  });
+
+  it('a team with nobody extra needs no tick', () => {
+    show({ report: reportOf({ teams: [ENG] }) });
+
+    expect(
+      screen.queryByRole('checkbox', { name: /I have read who will see what/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Nobody will see a team here who does not see it in Linear.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('ReportView: the file', () => {
+  it('downloads the report as a file made in the browser from the same answers, notes included', async () => {
+    serveNotes({
+      mention_unresolved: [
+        page([note('mention_unresolved', { identifier: 'ENG-5' })], { nextCursor: 'c9' }),
+        page([note('mention_unresolved', { identifier: 'ENG-6' })]),
+      ],
+    });
+    let blob: Blob | null = null;
+    const create = vi.fn((made: Blob) => {
+      blob = made;
+      return 'blob:report';
+    });
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    show();
+    await screen.findByText('ENG-5');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download report' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const made = JSON.parse(await (blob as unknown as Blob).text());
+    expect(made.report.counts.issue).toBeDefined();
+    expect(JSON.stringify(made.notes)).toContain('ENG-6');
+    expect(click).toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalledWith('blob:report');
+    click.mockRestore();
+  });
+});
+
+describe('ReportView in Italian', () => {
+  it('speaks Italian', async () => {
+    show(
+      { report: reportOf({ teams: [ENG], blockers: 1, exposure: [exposure()] }), confirmed: true },
+      'it',
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Chi vedrà cosa' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Importa' })).toBeInTheDocument();
+  });
+});
