@@ -11,6 +11,8 @@ import { startFakeLinear } from './server.ts';
 
 export type Staged = {
   run: TestRun;
+  /** The hosts the stand-in serves files from (the real source has one constant host). */
+  fileHosts: string[];
   items: StagedItem[];
   organization: { id: string; name: string; urlKey: string; previousUrlKeys: string[] };
 };
@@ -31,6 +33,7 @@ export async function stageSmallWorld(
       .orderBy(asc(importItem.seq));
     return {
       run,
+      fileHosts: [...fake.http.fileHosts],
       organization: fake.world.organization,
       items: rows.map((row) => ({
         kind: row.kind,

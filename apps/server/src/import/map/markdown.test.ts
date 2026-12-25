@@ -7,6 +7,7 @@ const OWNER = { type: 'issue' as const, externalId: 'iss-1', id: importedId(WS, 
 
 const ctx: MarkdownContext = {
   workspaceId: WS,
+  fileHosts: ['uploads.linear.app'],
   owner: OWNER,
   orgUrlKeys: ['orchard', 'orchard-old'],
   identifiers: new Map([

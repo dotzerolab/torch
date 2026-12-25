@@ -61,6 +61,9 @@ export function usableEmail(value: unknown): string | null {
   return email;
 }
 
+/** An application of the source (an integration), not a person. */
+const isApplication = ({ app }: LinearPerson): boolean => app === true;
+
 const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function servicePlan(memberId: string, name: string): PersonPlan {
@@ -120,7 +123,7 @@ export function planPeople(input: {
   };
   const perAddress = new Map<string, string[]>();
   for (const user of users) {
-    if (user.app === true) continue;
+    if (isApplication(user)) continue;
     const address = addressOf(user);
     if (address) perAddress.set(address, [...(perAddress.get(address) ?? []), user.id]);
   }
@@ -176,7 +179,7 @@ export function planPeople(input: {
       cleanName(user.name) || cleanName(user.displayName) || 'Linear user',
       MAX_NAME,
     ).text;
-    if (user.app === true) {
+    if (isApplication(user)) {
       const plan = servicePlan(importedId(workspaceId, 'service_member', user.id), name);
       people.set(user.id, plan);
       continue;

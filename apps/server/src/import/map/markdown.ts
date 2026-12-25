@@ -17,8 +17,8 @@ export type MarkdownContext = {
   owner: FileOwner;
   /** The workspace names the source's addresses use: the current one and the earlier ones. */
   orgUrlKeys: readonly string[];
-  /** Hosts the source keeps uploaded files on. The real one only; a stand-in for tests is named by the test. */
-  fileHosts?: readonly string[];
+  /** Hosts the source keeps uploaded files on (the constant of `phase.ts`; a stand-in for tests is named by the test). */
+  fileHosts: readonly string[];
   /** Identifier (also an earlier one) to the identifier the issue has now, for the issues that are imported. */
   identifiers: ReadonlyMap<string, string>;
   /** Display names and profile slugs to the handle here. */
@@ -30,8 +30,6 @@ export type RewrittenText = {
   files: { id: string; sourceKey: string }[];
   unresolved: number;
 };
-
-const DEFAULT_FILE_HOSTS: readonly string[] = ['uploads.linear.app'];
 
 /** The id of the row of a file: it depends on the object that holds it, so two objects never share a row. */
 export function embeddedFileId(workspaceId: string, owner: FileOwner, sourceKey: string): string {
@@ -103,7 +101,7 @@ function rewriteRegion(
   files: Map<string, { id: string; sourceKey: string }>,
   count: { unresolved: number },
 ): string {
-  const hosts = ctx.fileHosts ?? DEFAULT_FILE_HOSTS;
+  const hosts = ctx.fileHosts;
   const orgKeys = ctx.orgUrlKeys.map((k) => k.toLowerCase());
   const tries = trieOf(ctx.handles);
   const lowerHandles = new Map<string, string>();
