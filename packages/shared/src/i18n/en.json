@@ -1425,5 +1425,7 @@
   "issue.activity.imported.states": "States it went through there",
   "issue.activity.imported.stateSpan": "{state}: from {from} to {to}",
   "issue.activity.imported.stateSince": "{state}: since {from}",
-  "settings.members.notJoined": "Not joined yet"
+  "settings.members.notJoined": "Not joined yet",
+  "settings.nav.import": "Import from Linear",
+  "palette.cmd.settings.import": "Settings: Import from Linear"
 }

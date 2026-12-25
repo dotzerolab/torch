@@ -20,6 +20,7 @@ describe('settingsSections', () => {
       'labels',
       'templates',
       'members',
+      'import',
       'connect-app',
     ]);
     expect(settingsSections(as('admin'))).toEqual([
@@ -30,6 +31,7 @@ describe('settingsSections', () => {
       'labels',
       'templates',
       'members',
+      'import',
       'connect-app',
     ]);
     expect(settingsSections(as('member'))).toEqual([

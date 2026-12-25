@@ -58,6 +58,11 @@ export function canSeeTemplateSettings(workspace: SessionWorkspace): boolean {
   return workspace.role === 'owner' || workspace.role === 'admin';
 }
 
+/** The import screen brings a whole workspace in from another tool: owners and admins only (the server decides again). */
+export function canSeeImportSettings(workspace: SessionWorkspace): boolean {
+  return workspace.role === 'owner' || workspace.role === 'admin';
+}
+
 /**
  * May this person edit the labels of a scope: `team` null is the workspace's own labels (owners and admins), a team
  * is one the person can see (the list they pick from only holds those).
@@ -78,6 +83,7 @@ export type SettingsSectionId =
   | 'labels'
   | 'templates'
   | 'members'
+  | 'import'
   | 'connect-app';
 
 /**
@@ -93,6 +99,7 @@ export function settingsSections(workspace: SessionWorkspace): SettingsSectionId
     ...(canSeeLabelSettings(workspace) ? (['labels'] as const) : []),
     ...(canSeeTemplateSettings(workspace) ? (['templates'] as const) : []),
     ...(canManageMembers(actorOf(workspace)) ? (['members'] as const) : []),
+    ...(canSeeImportSettings(workspace) ? (['import'] as const) : []),
     // Everybody may connect an app as themselves, guests too: what the app sees is capped by the role.
     'connect-app',
   ];

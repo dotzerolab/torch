@@ -1425,5 +1425,7 @@
   "issue.activity.imported.states": "Stati attraversati lì",
   "issue.activity.imported.stateSpan": "{state}: dal {from} al {to}",
   "issue.activity.imported.stateSince": "{state}: dal {from}",
-  "settings.members.notJoined": "Non ha ancora fatto l'accesso"
+  "settings.members.notJoined": "Non ha ancora fatto l'accesso",
+  "settings.nav.import": "Importa da Linear",
+  "palette.cmd.settings.import": "Impostazioni: Importa da Linear"
 }
