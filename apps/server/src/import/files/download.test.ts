@@ -252,7 +252,6 @@ describe('downloadFile', () => {
       [410, 'not_found'],
       [401, 'forbidden'],
       [403, 'forbidden'],
-      [429, 'network'],
       [500, 'network'],
       [502, 'network'],
       [204, 'network'],
@@ -261,6 +260,55 @@ describe('downloadFile', () => {
       send(status, 'x');
       expect(await run('/a'), String(status)).toEqual({ ok: false, code });
     }
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('429 and a 503 that asks for a wait are "try later" with the wait, bounded; other 5xx stay network', async () => {
+    const cases: [number, Record<string, string>, number][] = [
+      [429, { 'retry-after': '7' }, 7000],
+      [429, {}, 30_000],
+      [429, { 'retry-after': '999999' }, 300_000],
+      [429, { 'retry-after': '0' }, 1000],
+      [429, { 'retry-after': 'soon' }, 30_000],
+      [503, { 'retry-after': '3' }, 3000],
+    ];
+    for (const [status, headers, waitMs] of cases) {
+      send(status, 'busy', headers);
+      expect(await run('/a'), `${status} ${JSON.stringify(headers)}`).toEqual({
+        ok: false,
+        code: 'try_later',
+        retryAfterMs: waitMs,
+      });
+    }
+    send(503, 'down');
+    expect(await run('/a')).toEqual({ ok: false, code: 'network' });
+    // A date in the near future is a wait too.
+    send(429, 'busy', { 'retry-after': new Date(Date.now() + 20_000).toUTCString() });
+    const dated = await run('/a');
+    expect(dated).toMatchObject({ ok: false, code: 'try_later' });
+    const wait = (dated as { retryAfterMs: number }).retryAfterMs;
+    expect(wait).toBeGreaterThanOrEqual(15_000);
+    expect(wait).toBeLessThanOrEqual(21_000);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('a folder that cannot be made on this machine is "local", not a failure of the source', async () => {
+    expect(await run('/a', { tempRoot: join(tempRoot, 'no', 'such', 'folder') })).toEqual({
+      ok: false,
+      code: 'local',
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('a download that keeps trickling past the whole-download cap is a timeout, whatever the idle limit says', async () => {
+    handler = (_req, res) => {
+      res.writeHead(200);
+      const timer = setInterval(() => res.write(Buffer.alloc(1)), 100);
+      res.on('close', () => clearInterval(timer));
+    };
+    const started = Date.now();
+    expect(await run('/a', { idleMs: 5000, totalMs: 700 })).toEqual({ ok: false, code: 'timeout' });
+    expect(Date.now() - started).toBeLessThan(3000);
     expect(leftovers()).toEqual([]);
   });
 

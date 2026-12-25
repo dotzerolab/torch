@@ -32,7 +32,11 @@ export type DownloadCode =
   | 'address'
   | 'redirect'
   | 'timeout'
-  | 'network';
+  | 'network'
+  /** The source is busy (429, or a 503 that names a wait): `retryAfterMs` is the wait it asked for, bounded. */
+  | 'try_later'
+  /** A failure on this machine (disk full, no permission): not the source's, and no other file will do better. */
+  | 'local';
 
 export type DownloadResult =
   | {
@@ -44,7 +48,7 @@ export type DownloadResult =
       contentType: string;
       inline: boolean;
     }
-  | { ok: false; code: DownloadCode };
+  | { ok: false; code: DownloadCode; retryAfterMs?: number };
 
 export type DownloadInput = {
   http: ImportHttp;
@@ -58,6 +62,8 @@ export type DownloadInput = {
   idleMs?: number;
   /** Time to get the headers of each request. Default 30 s. */
   headerMs?: number;
+  /** The whole download, from the first request to the last byte, whatever the idle limit says. Default 1 hour. */
+  totalMs?: number;
   /** Where the private folder is made. Default: the system's temporary folder. */
   tempRoot?: string;
 };
@@ -65,9 +71,29 @@ export type DownloadInput = {
 const MAX_REDIRECTS = 2;
 const IDLE_MS = 30_000;
 const HEADER_MS = 30_000;
+const TOTAL_MS = 3_600_000;
+const DEFAULT_WAIT_MS = 30_000;
+const MIN_WAIT_MS = 1_000;
+const MAX_WAIT_MS = 300_000;
 const SNIFF_BYTES = 512;
 const FOLDER_PREFIX = 'torch-import-';
 const FILE_NAME = 'file';
+/** What a failing disk or folder says (the write of the temporary file), as opposed to what a broken connection says. */
+const LOCAL_CODES = new Set([
+  'ENOSPC',
+  'EDQUOT',
+  'EACCES',
+  'EPERM',
+  'EROFS',
+  'EIO',
+  'EMFILE',
+  'ENFILE',
+  'ENOENT',
+  'ENOTDIR',
+  'EISDIR',
+  'ENAMETOOLONG',
+  'EEXIST',
+]);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 // ---- the folders in use, so the end of the process takes them with it
@@ -177,6 +203,20 @@ class Idle extends Error {}
 
 const toError = (code: DownloadCode): DownloadResult => ({ ok: false, code });
 
+/** The wait a `Retry-After` asks for (seconds or a date), kept between one second and five minutes; 30 s when it says nothing usable. */
+function waitOf(header: string | undefined, now = Date.now()): number {
+  let ms = DEFAULT_WAIT_MS;
+  const value = header?.trim() ?? '';
+  if (/^\d+$/.test(value)) ms = Number(value) * 1000;
+  else if (value !== '') {
+    const at = Date.parse(value);
+    if (Number.isFinite(at)) ms = at - now;
+  }
+  return Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, ms));
+}
+
+class TotalTimeout extends Error {}
+
 export async function downloadFile(input: DownloadInput): Promise<DownloadResult> {
   const { http, key, maxBytes, signal } = input;
   const local = http.localTest;
@@ -199,9 +239,18 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
   }
   signal?.throwIfAborted();
 
-  const dir = await mkdtemp(join(input.tempRoot ?? tmpdir(), FOLDER_PREFIX));
+  let dir: string;
+  try {
+    dir = await mkdtemp(join(input.tempRoot ?? tmpdir(), FOLDER_PREFIX));
+  } catch {
+    return toError('local');
+  }
   trackFolder(dir);
   let keep = false;
+  // The whole download has a cap of its own, beside the idle limit: a source that sends a byte now and then cannot hold a run.
+  const whole = new AbortController();
+  const wholeTimer = setTimeout(() => whole.abort(new TotalTimeout()), input.totalMs ?? TOTAL_MS);
+  const stop = signal ? AbortSignal.any([signal, whole.signal]) : whole.signal;
   try {
     let current = original;
     let response: IncomingMessage | undefined;
@@ -217,7 +266,7 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
             ...(hop === 0 ? { authorization: key } : {}),
           },
           timeoutMs: input.headerMs ?? HEADER_MS,
-          ...(signal ? { signal } : {}),
+          signal: stop,
           ...(local?.lookup ? { lookup: local.lookup } : {}),
           ...(local?.ca ? { ca: local.ca } : {}),
           ...(reachesStandIn
@@ -226,6 +275,7 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
         });
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
+        if (whole.signal.aborted) return toError('timeout');
         if (error instanceof PinnedRequestError) {
           if (error.code === 'timeout') return toError('timeout');
           if (error.code === 'network') return toError('network');
@@ -254,6 +304,10 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
       response.destroy();
       if (status === 404 || status === 410) return toError('not_found');
       if (status === 401 || status === 403) return toError('forbidden');
+      const asked = response.headers['retry-after'];
+      if (status === 429 || (status === 503 && asked !== undefined)) {
+        return { ok: false, code: 'try_later', retryAfterMs: waitOf(asked) };
+      }
       return toError('network');
     }
     const encoding = String(response.headers['content-encoding'] ?? 'identity')
@@ -280,6 +334,12 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
       clearTimeout(idle);
       idle = setTimeout(() => body.destroy(new Idle()), idleMs);
     };
+    const target = createWriteStream(path, { mode: 0o600, flags: 'wx' });
+    let localFailure = false;
+    // The pipeline hands its own failures (a cut connection, the limit) to this stream too: only a disk error counts here.
+    target.once('error', (error: NodeJS.ErrnoException) => {
+      localFailure = LOCAL_CODES.has(error.code ?? '');
+    });
     const counter = new Transform({
       transform(chunk: Buffer, _encoding, done) {
         received += chunk.length;
@@ -294,11 +354,11 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
     });
     touch();
     try {
-      await pipeline(body, counter, createWriteStream(path, { mode: 0o600, flags: 'wx' }), {
-        ...(signal ? { signal } : {}),
-      });
+      await pipeline(body, counter, target, { signal: stop });
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
+      if (localFailure) return toError('local');
+      if (whole.signal.aborted) return toError('timeout');
       if (error instanceof Limit) return toError('too_large');
       if (error instanceof Idle) return toError('timeout');
       return toError('network');
@@ -318,6 +378,7 @@ export async function downloadFile(input: DownloadInput): Promise<DownloadResult
       inline,
     };
   } finally {
+    clearTimeout(wholeTimer);
     if (!keep) await dropFolder(dir);
   }
 }
