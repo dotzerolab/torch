@@ -19,13 +19,11 @@ export type MatrixRow = {
 };
 
 /**
- * A group of tools that arrive together (issues, planning, handoffs). `todo: true` is the named skip: the group has no
- * rows yet and the structural test says so out loud; the change that adds the tools removes it. A group is
- * finished when it is no longer `todo`.
+ * A group of tools that arrive together (issues, planning, handoffs): every tool of it has at least one row. There is no
+ * way to skip a group; a tool without a row fails the structural test.
  */
 export type MatrixGroup = {
   name: string;
   tools: readonly string[];
-  todo?: true;
   rows: readonly MatrixRow[];
 };

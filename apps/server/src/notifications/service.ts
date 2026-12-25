@@ -87,10 +87,10 @@ type Row = NotificationRow & { stamp: string };
 
 // A cursor is the creation time of the last row of a page, with microseconds, and its id. Opaque to callers.
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-const encodeCursor = (stamp: string, id: string) =>
+export const encodeCursor = (stamp: string, id: string) =>
   Buffer.from(`${stamp}|${id}`, 'utf8').toString('base64url');
 
-function decodeCursor(cursor: string): { stamp: string; id: string } | null {
+export function decodeCursor(cursor: string): { stamp: string; id: string } | null {
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   const [stamp, id, extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
   if (extra !== undefined || !stamp || !id || !STAMP.test(stamp) || !isUuid(id)) return null;

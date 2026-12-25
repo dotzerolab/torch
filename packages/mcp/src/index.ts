@@ -13,6 +13,19 @@ export {
   viewRun,
 } from './catalogue/issues.ts';
 export { me } from './catalogue/me.ts';
+export {
+  CYCLE_ISSUES_MAX,
+  compactCycle,
+  compactProject,
+  cycleGet,
+  cycleList,
+  fullProject,
+  inboxList,
+  projectGet,
+  projectList,
+  projectUpdateOut,
+  projectUpdatePost,
+} from './catalogue/planning.ts';
 export { defineTool, type ToolDefinition, type ToolHints, type ToolScope } from './define.ts';
 export { serverIdentity, serverInstructions } from './instructions.ts';
 export {

@@ -24,7 +24,7 @@ import type { CommentDto } from '../../comments/dto.ts';
 import { listComments } from '../../comments/service.ts';
 import { getIssue } from '../../issues/get-issue.ts';
 import { listRelations } from '../../issues/relations.ts';
-import { loadVisibleProject } from '../../projects/visible.ts';
+import { readProjectsByIds } from '../../projects/visible.ts';
 import { listVisibleTeams } from '../../teams/visible.ts';
 import type { ToolContext, ToolOutcome } from '../context.ts';
 import { failed } from './failure.ts';
@@ -84,17 +84,13 @@ async function visibleTeamKeys(ctx: ToolContext): Promise<Map<string, string> | 
   return teams.ok ? new Map(teams.value.map((entry) => [entry.id, entry.key])) : null;
 }
 
-/** Projects by id, named only when one of their teams is visible to the caller (the one rule of projects/visible.ts). */
+/** Projects by id, named only when one of their teams is visible to the caller (the one rule of projects/visible.ts), in one read. */
 async function visibleProjects(
   ctx: ToolContext,
   ids: readonly string[],
 ): Promise<Map<string, { id: string; name: string }>> {
-  const found = await Promise.all(ids.map((id) => loadVisibleProject(ctx.orm, ctx.actor, id)));
-  return new Map(
-    found.flatMap((access) =>
-      access ? [[access.row.id, { id: access.row.id, name: access.row.name }] as const] : [],
-    ),
-  );
+  const found = await readProjectsByIds(ctx.orm, ctx.actor, ids);
+  return new Map(found.map((entry) => [entry.id, { id: entry.id, name: entry.name }]));
 }
 
 const compactOf = (

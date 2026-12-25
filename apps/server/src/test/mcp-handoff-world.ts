@@ -4,7 +4,7 @@
 import type { Client } from '@modelcontextprotocol/client';
 import { event, handoff, notification } from '@torch/shared/db/schema';
 import type { McpScope } from '@torch/shared/mcp-scopes';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, notInArray } from 'drizzle-orm';
 import type { Db } from '../db.ts';
 import { createFakeStorage } from '../files/fake-storage.ts';
 import { releaseDue } from '../handoffs/release.ts';
@@ -105,8 +105,18 @@ export async function handoffWorld(db: Db, opts: { at?: Date } = {}) {
       .select()
       .from(handoff)
       .where(and(eq(handoff.workspaceId, f.workspaceId), ne(handoff.id, seeded.handoff.id)));
+  // The notifications of the workspace that the test made (the world has one for each person, for the inbox tool).
+  const worldNotifications = Object.values(seeded.notifications);
   const notifications = () =>
-    db.orm.select().from(notification).where(eq(notification.workspaceId, f.workspaceId));
+    db.orm
+      .select()
+      .from(notification)
+      .where(
+        and(
+          eq(notification.workspaceId, f.workspaceId),
+          notInArray(notification.id, worldNotifications),
+        ),
+      );
 
   /** Puts the bytes where the browser would after the form of an upload: the staging key the form names. */
   const putUpload = (upload: { fields?: Record<string, string> }, bytes: Uint8Array) => {

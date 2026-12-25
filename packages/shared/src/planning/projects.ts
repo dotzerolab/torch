@@ -4,6 +4,8 @@
 import { z } from 'zod';
 import { PROJECT_HEALTHS, PROJECT_STATUSES } from '../db/enums.ts';
 
+export { PROJECT_HEALTHS, PROJECT_STATUSES };
+
 /** An id from a request: any case is accepted, the stored lower-case form is what the code compares. */
 const id = z.guid().toLowerCase();
 
