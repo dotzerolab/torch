@@ -2,6 +2,7 @@ import { PanelLeft, Plus, Search } from 'lucide-react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Button } from '../design/components/Button.tsx';
 import { IconButton } from '../design/components/IconButton.tsx';
+import { Tooltip } from '../design/components/Tooltip.tsx';
 import { useT } from '../design/locale.tsx';
 import { createDialog } from '../issues/create-store.ts';
 import { paletteStore } from '../palette/palette-store.ts';
@@ -58,15 +59,39 @@ export function Header({
           onClick={() => paletteStore.open()}
         />
         {team && !section ? (
-          <Button
-            size="sm"
-            variant="primary"
-            data-testid="create-issue"
-            onClick={() => createDialog.open()}
-          >
-            <Plus size={14} aria-hidden="true" />
-            {t('issues.create.open')}
-          </Button>
+          team.moving_from ? (
+            // A team that is being moved in takes no new issue until an admin finishes the move. The button stays in the
+            // tab order, so the reason is read out with it; pressing it asks for the dialog all the same, and the host
+            // answers with the reason, which is what a touch screen (no hover) shows.
+            <>
+              <Tooltip content={t('mutation.error.team_moving')} side="bottom">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="create-issue"
+                  aria-disabled="true"
+                  aria-describedby="create-issue-moving"
+                  onClick={() => createDialog.open()}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {t('issues.create.open')}
+                </Button>
+              </Tooltip>
+              <span id="create-issue-moving" className="visually-hidden">
+                {t('mutation.error.team_moving')}
+              </span>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="create-issue"
+              onClick={() => createDialog.open()}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {t('issues.create.open')}
+            </Button>
+          )
         ) : null}
         <ThemeMenu />
       </div>

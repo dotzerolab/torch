@@ -55,6 +55,15 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
       ),
     [list.state],
   );
+  const imported = useMemo(
+    () =>
+      new Set(
+        list.state.status === 'ready'
+          ? list.state.data.members.filter((m) => m.imported).map((m) => m.id)
+          : [],
+      ),
+    [list.state],
+  );
   const rows: MemberRow[] = synced.data.map((member) => ({
     id: member.id,
     name: member.name,
@@ -62,6 +71,7 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
     email: emails.get(member.id) ?? '',
     role: member.role,
     deactivatedAt: member.deactivated_at,
+    imported: imported.has(member.id),
   }));
 
   const [inviteOpen, setInviteOpen] = useState(false);

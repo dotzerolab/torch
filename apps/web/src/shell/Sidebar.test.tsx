@@ -46,6 +46,7 @@ const team = (key: string, over: Partial<SyncedTeam> = {}): SyncedTeam => ({
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
   ...over,
 });
 

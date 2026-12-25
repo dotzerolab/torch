@@ -48,6 +48,7 @@ const TEAMS: SyncedTeam[] = [
     cycles_enabled: false,
     triage_enabled: false,
     estimate_scale: 'fibonacci',
+    moving_from: null,
   },
   {
     id: 't2',
@@ -58,6 +59,7 @@ const TEAMS: SyncedTeam[] = [
     cycles_enabled: false,
     triage_enabled: false,
     estimate_scale: 'fibonacci',
+    moving_from: null,
   },
 ];
 

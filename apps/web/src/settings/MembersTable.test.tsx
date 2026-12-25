@@ -25,6 +25,11 @@ const rows: MemberRow[] = [
   row('m-admin', 'Adam', 'admin'),
   row('m-member', 'Mia', 'member'),
   row('m-guest', 'Gus', 'guest', { deactivatedAt: '2026-11-01T10:00:00.000Z' }),
+  // Brought in from another tool and not signed in yet: waiting for an invite, not switched off by anyone.
+  row('m-linear', 'Lia', 'member', {
+    deactivatedAt: '2026-12-01T10:00:00.000Z',
+    imported: true,
+  }),
 ];
 const actorOf = (role: Actor['role'], memberId: string): Actor => ({
   workspaceId: 'w1',
@@ -89,6 +94,16 @@ describe('MembersTable', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Gus' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Reactivate' }));
     expect(onToggleActive).toHaveBeenCalledWith(expect.objectContaining({ id: 'm-guest' }));
+  });
+
+  it('says "Not joined yet" for a person who came from another tool, and "Deactivated" for everybody else', () => {
+    renderTable(actorOf('owner', 'm-owner'));
+    const lia = screen.getByRole('row', { name: /Lia/ });
+    expect(within(lia).getByText('Not joined yet')).toBeVisible();
+    expect(within(lia).queryByText('Deactivated')).toBeNull();
+    expect(
+      within(screen.getByRole('row', { name: /Gus/ })).queryByText('Not joined yet'),
+    ).toBeNull();
   });
 
   it('has no actions menu on the own row nor on rows the actor may not change', () => {

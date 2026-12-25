@@ -16,7 +16,8 @@ export type ShapeDefinition = {
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
 // The planning switches ride the live team shape so the sidebar can show or hide Cycles and Triage; the timezone and
-// the cadence stay out of it (the settings dialog reads them over REST).
+// the cadence stay out of it (the settings dialog reads them over REST). `moving_from` says that the team is held while
+// it is moved in from another tool: the screens refuse a new issue there before the server has to.
 const TEAM_COLUMNS = [
   'id',
   'workspace_id',
@@ -26,6 +27,7 @@ const TEAM_COLUMNS = [
   'cycles_enabled',
   'triage_enabled',
   'estimate_scale',
+  'moving_from',
 ];
 // Never `description` (ADR 0001 section 4): large text syncs per opened object, not in the list shape.
 const ISSUE_COLUMNS = [

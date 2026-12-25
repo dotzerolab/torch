@@ -1,7 +1,7 @@
 // Draws the "new issue" dialog and listens for `c`. It sits in the shell, so the header button, the keyboard, a "+" in a
 // list, a sub-issue button and the toast of a refused create all open the same dialog.
 import { canManageTemplates } from '@torch/shared/permissions';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useActor } from '../comments/useActor.ts';
 import { useToast } from '../design/components/Toast.tsx';
 import { useT } from '../design/locale.tsx';
@@ -61,6 +61,8 @@ function CreateIssueForTeam({
 }
 
 export function CreateIssueHost() {
+  const t = useT();
+  const toast = useToast();
   const request = useSyncExternalStore(createDialog.subscribe, createDialog.get);
   const { workspace, teams, team } = useShell();
   const { pathname } = useLocation();
@@ -73,9 +75,18 @@ export function CreateIssueHost() {
     () => createDialog.open(),
     { enabled: available && request === null },
   );
-  if (!request) return null;
-  const target = teams.find((candidate) => candidate.id === (request.defaults.teamId ?? team?.id));
-  if (!target) return null;
+  const target = request
+    ? teams.find((candidate) => candidate.id === (request.defaults.teamId ?? team?.id))
+    : undefined;
+  // A team that is being moved in takes no new issue. Every way in (the key, the palette, a sub-issue button) ends here,
+  // so each of them says the same words as the server's refusal and none opens a dialog that could only be refused.
+  const held = request !== null && target?.moving_from ? request.seq : null;
+  useEffect(() => {
+    if (held === null) return;
+    createDialog.close();
+    toast.show({ message: t('mutation.error.team_moving'), tone: 'error' });
+  }, [held, toast, t]);
+  if (!request || !target || held !== null) return null;
   const { teamId: _team, ...defaults } = request.defaults;
   return (
     <CreateIssueForTeam

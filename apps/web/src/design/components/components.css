@@ -74,10 +74,13 @@
   inset: -2px 0;
 }
 .btn:disabled,
+.btn[aria-disabled="true"],
 .btn[aria-busy="true"] {
   cursor: default;
 }
-.btn:disabled {
+/* `aria-disabled` keeps the button in the tab order, so its reason can be read and heard. */
+.btn:disabled,
+.btn[aria-disabled="true"] {
   opacity: 0.5;
 }
 .btn[aria-busy="true"] {

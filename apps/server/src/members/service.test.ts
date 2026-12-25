@@ -1,4 +1,4 @@
-import { auditLog, member, session, teamMember } from '@torch/shared/db/schema';
+import { auditLog, externalRef, member, session, teamMember } from '@torch/shared/db/schema';
 import type { Actor } from '@torch/shared/permissions';
 import { and, eq, isNull } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -561,9 +561,49 @@ describe.skipIf(!databaseUrl)('listMembers', () => {
           locale: 'en',
           deactivatedAt: null,
           createdAt: f.members.owner.createdAt.toISOString(),
+          imported: false,
         });
         expect(list.find((m) => m.id === gone.id)?.deactivatedAt).toEqual(expect.any(String));
       }
+    });
+  });
+
+  it('marks a person who came from another tool and has not signed in yet, and nobody else', async () => {
+    await withTempDatabase(async (db) => {
+      const f = await createWorkspaceFixture(db.orm);
+      const waiting = await addMember(db.orm, f.workspaceId, 'member');
+      const joined = await addMember(db.orm, f.workspaceId, 'member');
+      const handmade = await addMember(db.orm, f.workspaceId, 'member');
+      const elsewhere = await addMember(db.orm, f.workspaceId, 'member');
+      await db.orm
+        .update(member)
+        .set({ deactivatedAt: new Date() })
+        .where(eq(member.id, waiting.id));
+      await db.orm.update(member).set({ activatedAt: new Date() }).where(eq(member.id, joined.id));
+      const reference = (subjectId: string, source: string, externalId: string) => ({
+        workspaceId: f.workspaceId,
+        subjectType: 'member',
+        subjectId,
+        source,
+        externalId,
+      });
+      await db.orm
+        .insert(externalRef)
+        .values([
+          reference(waiting.id, 'linear', 'src-1'),
+          reference(joined.id, 'linear', 'src-2'),
+          reference(elsewhere.id, 'other-tool', 'src-3'),
+        ]);
+
+      const owner = await actorOf(db, f.workspaceId, f.members.owner.id);
+      const list = successOf(await listMembers(db.orm, owner));
+      const flag = (id: string) => list.find((m) => m.id === id)?.imported;
+
+      expect(flag(waiting.id)).toBe(true);
+      // Having signed in once ends the wait; a reference of another tool, or none, never starts it.
+      expect(flag(joined.id)).toBe(false);
+      expect(flag(handmade.id)).toBe(false);
+      expect(flag(elsewhere.id)).toBe(false);
     });
   });
 

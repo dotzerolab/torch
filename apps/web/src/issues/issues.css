@@ -772,6 +772,26 @@ button.issue-panel__description,
   color: var(--fg-subtle);
   font-size: var(--text-xs);
 }
+/* What an imported issue remembers of the other tool: closed until asked for. */
+.issue-imported {
+  margin-top: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.issue-imported > summary {
+  cursor: pointer;
+}
+.issue-imported__line {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+.issue-imported__states {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
+.issue-imported__states li {
+  overflow-wrap: anywhere;
+}
 .issue-link {
   padding: 0;
   border: 0;

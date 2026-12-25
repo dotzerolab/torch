@@ -22,6 +22,7 @@ const team = (id: string, triage: boolean): SyncedTeam => ({
   cycles_enabled: false,
   triage_enabled: triage,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 });
 
 const shellOf = (role: 'member' | 'guest', teams: SyncedTeam[]): ShellState => ({

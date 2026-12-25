@@ -155,9 +155,74 @@ export function describeActivity(
         },
       };
     }
+    case 'issue.imported': {
+      const identifier = isRecord(row.to_value) ? row.to_value.identifier : undefined;
+      return {
+        key: 'issue.activity.imported',
+        vars: {
+          actor,
+          identifier: typeof identifier === 'string' && identifier ? identifier : lookup.none,
+        },
+      };
+    }
+    case 'issue.import_updated': {
+      // Only the fields this screen has a name for are told: the list is the writer's, the words are ours.
+      const raw =
+        isRecord(row.to_value) && Array.isArray(row.to_value.fields) ? row.to_value.fields : [];
+      const names = raw.flatMap((field) =>
+        typeof field === 'string' && FIELD_KEYS[field] ? [fieldName(FIELD_KEYS[field])] : [],
+      );
+      return names.length > 0
+        ? { key: 'issue.activity.import_updated', vars: { actor, fields: names.join(', ') } }
+        : { key: 'issue.activity.import_updated_any', vars: { actor } };
+    }
     default:
       return { key: 'issue.activity.unknown', vars: { actor } };
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const MOST_STATES = 20;
+const isoOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+
+/** What an imported issue remembers of the other tool, read from the history row: the words are text, never markup. */
+export type ImportedDetails = {
+  createdAt: string | null;
+  author: string | null;
+  previousIdentifiers: string[];
+  states: { name: string; from: string | null; to: string | null }[];
+};
+
+/** The extra lines under "imported from Linear": null when the row holds none of them. Anything that is not text or a date is dropped. */
+export function importedDetails(toValue: unknown): ImportedDetails | null {
+  if (!isRecord(toValue)) return null;
+  const details: ImportedDetails = {
+    createdAt: isoOrNull(toValue.createdAt),
+    author: typeof toValue.author === 'string' && toValue.author ? toValue.author : null,
+    previousIdentifiers: Array.isArray(toValue.previousIdentifiers)
+      ? toValue.previousIdentifiers.filter(
+          (id): id is string => typeof id === 'string' && id !== '',
+        )
+      : [],
+    states: Array.isArray(toValue.states)
+      ? toValue.states
+          .slice(-MOST_STATES)
+          .flatMap((span) =>
+            isRecord(span) && typeof span.name === 'string' && span.name
+              ? [{ name: span.name, from: isoOrNull(span.from), to: isoOrNull(span.to) }]
+              : [],
+          )
+      : [],
+  };
+  const empty =
+    details.createdAt === null &&
+    details.author === null &&
+    details.previousIdentifiers.length === 0 &&
+    details.states.length === 0;
+  return empty ? null : details;
 }
 
 /** The types `describeActivity` has a sentence for (the catalogs are checked against them). */
@@ -175,5 +240,8 @@ export const ACTIVITY_KEYS = [
   'label_removed',
   'field_changed',
   'description',
+  'imported',
+  'import_updated',
+  'import_updated_any',
   'unknown',
 ] as const;

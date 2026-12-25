@@ -1412,5 +1412,18 @@
   "connectApp.member.label": "Member",
   "connectApp.member.self": "Me",
   "connectApp.member.deactivatedOption": "{name} (deactivated)",
-  "connectApp.member.viewing": "You are looking at the access of {name}. You can end it here, not add to it."
+  "connectApp.member.viewing": "You are looking at the access of {name}. You can end it here, not add to it.",
+  "mutation.error.team_moving": "This team is still being moved from Linear. Create new issues there until an admin finishes the move.",
+  "issue.activity.imported": "{actor} imported this issue from Linear as {identifier}",
+  "issue.activity.import_updated": "{actor} updated this issue from a later import from Linear: {fields}",
+  "issue.activity.import_updated_any": "{actor} updated this issue from a later import from Linear",
+  "issue.activity.imported.details": "What Linear had",
+  "issue.activity.imported.createdOnBy": "Created there on {date} by {author}",
+  "issue.activity.imported.createdOn": "Created there on {date}",
+  "issue.activity.imported.createdBy": "Created there by {author}",
+  "issue.activity.imported.previous": "Earlier identifiers: {ids}",
+  "issue.activity.imported.states": "States it went through there",
+  "issue.activity.imported.stateSpan": "{state}: from {from} to {to}",
+  "issue.activity.imported.stateSince": "{state}: since {from}",
+  "settings.members.notJoined": "Not joined yet"
 }

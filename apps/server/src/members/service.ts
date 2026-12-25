@@ -55,6 +55,11 @@ export type MemberListItem = {
   locale: MemberLocale;
   deactivatedAt: string | null;
   createdAt: string;
+  /**
+   * The person was brought in from another tool (their row carries that tool's reference) and has never signed in here:
+   * their row waits for an invite, so the table says "not joined yet" and not "deactivated".
+   */
+  imported: boolean;
 };
 
 type Target = { id: string; workspaceId: string; role: MemberRole; deactivatedAt: Date | null };
@@ -131,6 +136,13 @@ export async function listMembers(
       locale: member.locale,
       deactivatedAt: member.deactivatedAt,
       createdAt: member.createdAt,
+      // Names are written out in full: inside the subquery a bare `id` would be the reference's own.
+      imported: sql<boolean>`member.activated_at is null and exists (
+        select 1 from external_ref r
+        where r.workspace_id = member.workspace_id
+          and r.subject_type = 'member'
+          and r.subject_id = member.id
+          and r.source = 'linear')`,
     })
     .from(member)
     .where(and(eq(member.workspaceId, actor.workspaceId), eq(member.kind, 'person')))

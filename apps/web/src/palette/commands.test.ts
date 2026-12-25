@@ -25,6 +25,7 @@ const team = (key: string): SyncedTeam => ({
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 });
 
 function context(over: Partial<PaletteContext> = {}): PaletteContext {

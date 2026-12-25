@@ -159,7 +159,8 @@ function TeamIssues({
       onPeek={peek}
       peekOpen={peeked !== null}
       onClosePeek={closePeek}
-      renderHeaderAction={headerAction}
+      // A team that is being moved in takes no new issue, so its sections have no "+" either.
+      renderHeaderAction={team.moving_from ? undefined : headerAction}
       header={
         savedView ? (
           <SavedViewBar

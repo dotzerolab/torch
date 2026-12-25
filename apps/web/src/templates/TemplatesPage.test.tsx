@@ -41,6 +41,7 @@ const ENG: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 const OPS: SyncedTeam = {
   id: 't2',
@@ -51,6 +52,7 @@ const OPS: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 
 const workspace = (role: SessionWorkspace['role']): SessionWorkspace => ({
