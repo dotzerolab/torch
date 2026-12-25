@@ -39,6 +39,11 @@ import type { Base, HereRow } from './merge.ts';
 
 type Reader = Pick<Orm, 'select'>;
 export const SOURCE = 'linear';
+/**
+ * The key of a team's `external_ref.base` that says the team was written by an import and is not published yet: until
+ * then it is private with no members as a placeholder, and the writer of that run decides what it will be.
+ */
+export const UNPUBLISHED = 'unpublished';
 
 export type HereEntry = HereRow & { base: Base | null };
 /**
@@ -109,6 +114,7 @@ export async function loadHereTeams(db: Reader, workspaceId: string): Promise<He
     private: t.private,
     memberIds: members.filter((m) => m.teamId === t.id).map((m) => m.memberId),
     base: bases.get(t.id) ?? null,
+    unpublished: bases.get(t.id)?.[UNPUBLISHED] === '1',
   }));
 }
 
@@ -606,4 +612,48 @@ export async function loadHere(
   }
   for (const [id, base] of bases) if (!out.has(id)) out.gone.set(id, base ?? {});
   return out;
+}
+
+type LockedTable = typeof issue;
+const TABLES: Partial<Record<ImportKind, LockedTable>> = {
+  team: team as unknown as LockedTable,
+  state: workflowState as unknown as LockedTable,
+  label: label as unknown as LockedTable,
+  cycle: cycle as unknown as LockedTable,
+  issue,
+  relation: issueRelation as unknown as LockedTable,
+  comment: comment as unknown as LockedTable,
+  link: issueLink as unknown as LockedTable,
+  project: project as unknown as LockedTable,
+  milestone: projectMilestone as unknown as LockedTable,
+  project_update: projectUpdate as unknown as LockedTable,
+  initiative: initiative as unknown as LockedTable,
+  document: document as unknown as LockedTable,
+  view: savedView as unknown as LockedTable,
+  template: issueTemplate as unknown as LockedTable,
+};
+
+/**
+ * Takes the row lock of the rows of one kind with these ids (`for no key update`, in order of id, like every writer of
+ * these rows), so that what `loadHere` reads next is what nobody can change until the transaction ends: a person who is
+ * editing one of them waits for the batch, and the batch sees what that person saved. A row that is gone is not an
+ * error: `loadHere` then reports it as deleted here.
+ */
+export async function lockRows(
+  tx: Pick<Orm, 'select'>,
+  workspaceId: string,
+  kind: ImportKind,
+  ids: readonly string[],
+): Promise<void> {
+  const table = TABLES[kind];
+  if (!table || ids.length === 0) return;
+  const sorted = [...new Set(ids)].sort();
+  for (let i = 0; i < sorted.length; i += 1000) {
+    await tx
+      .select({ id: table.id })
+      .from(table)
+      .where(and(eq(table.workspaceId, workspaceId), inArray(table.id, sorted.slice(i, i + 1000))))
+      .orderBy(table.id)
+      .for('no key update');
+  }
 }

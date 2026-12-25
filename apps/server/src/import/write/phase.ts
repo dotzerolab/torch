@@ -1,0 +1,210 @@
+// The write step of a run: people, then teams and what hangs on them, then issues, relations and comments, then what a
+// second run adds (what is gone from the source, the numbers of the teams). Everything is written in batches, each in one
+// transaction that also keeps the place the run has reached, so a run that is stopped at any moment, by a kill or by an
+// error, goes on from the last batch that was kept and ends in the same database as a run that was never stopped.
+//
+// Nothing written here is visible, mailed or notified: new teams stay private with no members until `publishPhase`, and
+// nothing here writes to `event`. A person who joined or left since the plan is met the way `people.ts` says.
+import { importItem } from '@torch/shared/db/schema';
+import type { ImportCounts, ImportKind } from '@torch/shared/import-access';
+import { and, asc, eq, gt, type SQL, sql } from 'drizzle-orm';
+import type { Tx } from '../../db.ts';
+import { loadMapContext } from '../context-load.ts';
+import type { SourceItem } from '../map/types.ts';
+import type { Phase, PhaseContext } from '../phase.ts';
+import { writeContainerBatch } from './containers.ts';
+import { type Env, emptyCounts, isRetryable } from './engine.ts';
+import { writePeople } from './people.ts';
+
+export type StageId =
+  | 'people'
+  | 'team'
+  | 'state'
+  | 'label-groups'
+  | 'label'
+  | 'cycle'
+  | 'project'
+  | 'milestone'
+  | 'project_update'
+  | 'document'
+  | 'template';
+
+export type WriteState = {
+  /** Index in `STAGES` of the stage being written; `STAGES.length` when done. */
+  stage: number;
+  afterSeq: number;
+  counts: ImportCounts;
+  done: number;
+};
+
+export type WriteOptions = {
+  /** Objects per batch; the default is 200 (500 for comments). */
+  blockSize?: number;
+  /** Test code only: write these stages and no others. */
+  only?: readonly StageId[];
+  /** Test code only: called when the lookups are built, before the first write. */
+  afterContext?: () => Promise<void>;
+  /** Test code only: called after each batch has committed, with the number of batches done so far. */
+  afterBatch?: (done: { stage: StageId; batches: number }) => Promise<void> | void;
+};
+
+type Stage = {
+  id: StageId;
+  kind?: ImportKind;
+  where?: SQL;
+  block: number;
+  /** Writes one batch of staged objects, or (a stage with no objects) the whole stage. */
+  run(tx: Tx, env: Env, items: SourceItem[]): Promise<void>;
+};
+
+const container = (id: StageId, kind: ImportKind, where?: SQL): Stage => ({
+  id,
+  kind,
+  where,
+  block: 200,
+  run: (tx, env, items) => writeContainerBatch(tx, env, kind, items),
+});
+
+const IS_GROUP = sql`${importItem.payload} ->> 'isGroup' = 'true'`;
+
+export const STAGES: readonly Stage[] = [
+  {
+    id: 'people',
+    block: 0,
+    run: async (tx, env) => {
+      await writePeople(tx, env);
+    },
+  },
+  container('team', 'team'),
+  container('state', 'state'),
+  container('label-groups', 'label', IS_GROUP),
+  container('label', 'label', sql`coalesce(${importItem.payload} ->> 'isGroup', '') <> 'true'`),
+  container('cycle', 'cycle'),
+  container('project', 'project'),
+  container('milestone', 'milestone'),
+  container('project_update', 'project_update'),
+  container('document', 'document'),
+  container('template', 'template'),
+];
+
+async function countStaged(pc: PhaseContext): Promise<number> {
+  const [row] = await pc.orm
+    .select({ n: sql<number>`count(*)::int` })
+    .from(importItem)
+    .where(eq(importItem.runId, pc.run.id));
+  return row?.n ?? 0;
+}
+
+export function createWritePhase(options: WriteOptions = {}): Phase {
+  return async function writePhase(pc: PhaseContext): Promise<void> {
+    const { orm } = pc;
+    const saved = (pc.run.position as { write?: WriteState }).write;
+    const state: WriteState = saved ?? { stage: 0, afterSeq: 0, counts: emptyCounts(), done: 0 };
+    const total = await countStaged(pc);
+    const { map, known } = await loadMapContext(pc, 500);
+    await options.afterContext?.();
+    const now = pc.now();
+    let batches = 0;
+
+    const keep = (draft: WriteState, tx?: Tx) =>
+      pc.save({ ...pc.run.position, write: draft }, { done: draft.done, total }, tx);
+
+    /** One batch in its own transaction, with the place it reaches. A deadlock victim is run again from the start. */
+    const batch = async (
+      stage: Stage,
+      items: SourceItem[],
+      last: number | null,
+      advance = false,
+    ): Promise<void> => {
+      for (let attempt = 1; ; attempt++) {
+        const draft: WriteState = structuredClone(state);
+        const env: Env = {
+          pc,
+          map,
+          workspaceId: pc.run.workspaceId,
+          policy: { conflicts: pc.options.conflicts },
+          now,
+          counts: draft.counts,
+          afterCommit: [],
+          notes: [],
+        };
+        try {
+          await orm.transaction(async (tx) => {
+            await stage.run(tx, env, items);
+            draft.done += items.length;
+            if (last !== null) draft.afterSeq = last;
+            // A stage with no objects of its own is done with its one batch: the place moves in the same transaction.
+            if (advance) {
+              draft.stage = state.stage + 1;
+              draft.afterSeq = 0;
+            }
+            await keep(draft, tx);
+          });
+          Object.assign(state, draft);
+          for (const after of env.afterCommit) await after();
+          batches++;
+          await options.afterBatch?.({ stage: stage.id, batches });
+          return;
+        } catch (error) {
+          if (attempt < 4 && isRetryable(error)) continue;
+          throw error;
+        }
+      }
+    };
+
+    while (state.stage < STAGES.length) {
+      const stage = STAGES[state.stage] as Stage;
+      if (options.only && !options.only.includes(stage.id)) {
+        state.stage++;
+        state.afterSeq = 0;
+        continue;
+      }
+      if (!stage.kind) {
+        if (pc.signal.aborted) return;
+        await batch(stage, [], null, true);
+        continue;
+      }
+      const block = options.blockSize ?? stage.block;
+      for (;;) {
+        if (pc.signal.aborted) return;
+        const rows = await orm
+          .select({
+            seq: importItem.seq,
+            externalId: importItem.externalId,
+            team: importItem.teamExternalId,
+            parent: importItem.parentExternalId,
+            payload: importItem.payload,
+          })
+          .from(importItem)
+          .where(
+            and(
+              eq(importItem.runId, pc.run.id),
+              eq(importItem.kind, stage.kind),
+              gt(importItem.seq, state.afterSeq),
+              stage.where,
+            ),
+          )
+          .orderBy(asc(importItem.seq))
+          .limit(block);
+        if (rows.length === 0) break;
+        known.clear();
+        await batch(
+          stage,
+          rows.map((r) => ({
+            externalId: r.externalId,
+            teamExternalId: r.team,
+            parentExternalId: r.parent,
+            payload: r.payload,
+          })),
+          rows[rows.length - 1]?.seq ?? null,
+        );
+      }
+      state.stage++;
+      state.afterSeq = 0;
+    }
+    state.stage = STAGES.length;
+    await keep(state);
+  };
+}
+
+export const writePhase: Phase = createWritePhase();
