@@ -17,6 +17,7 @@ import {
 import type { ImportOptions } from '@torch/shared/import-access';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createFakeStorage } from '../../files/fake-storage.ts';
 import {
   dropStaged,
   importWorld,
@@ -26,6 +27,7 @@ import {
 } from '../../test/linear/write-run.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
 import { fingerprint } from '../merge.ts';
+import type { PhaseContext } from '../phase.ts';
 import { createWritePhase, writePhase } from './phase.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -48,11 +50,12 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     policy: ImportOptions['conflicts'],
     source: (runId: string) => Promise<void> = async () => {},
     options: Partial<ImportOptions> = {},
+    over: Partial<PhaseContext> = {},
   ) {
     const opts = { ...world.options, ...options, conflicts: policy };
     const runId = await world.again('import', opts);
     await source(runId);
-    await world.run(writePhase, {}, runId, opts);
+    await world.run(writePhase, over, runId, opts);
     return runId;
   }
 
@@ -311,7 +314,9 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
       .from(issueActivity)
       .where(and(eq(issueActivity.issueId, five), eq(issueActivity.type, 'issue.import_updated')));
     expect(moved).toHaveLength(1);
-    expect((moved[0]?.toValue as { fields: string[] }).fields).toContain('place');
+    expect(((moved[0] as { toValue: unknown }).toValue as { fields: string[] }).fields).toContain(
+      'place',
+    );
     expect(await notes(world, runId, 'conflict')).toEqual([]);
   }, 180_000);
 
@@ -409,6 +414,51 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     expect(eng.filter((i) => i.archivedAt !== null).length).toBeLessThanOrEqual(5);
     expect((await notes(world, brake, 'missing_too_many')).length).toBe(1);
   }, 180_000);
+
+  for (const outage of [false, true]) {
+    it(`a text that no longer holds a file gives up its row, and its object after the commit${outage ? ', and a storage outage never undoes the text' : ''}`, async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const storage = createFakeStorage();
+      const one = world.id('issue', 'iss-eng-1');
+      const rows = await orm.select().from(embeddedFile).where(eq(embeddedFile.ownerId, one));
+      expect(rows.length).toBeGreaterThanOrEqual(3);
+      // Two of them have arrived: their objects are stored.
+      for (const r of rows.slice(0, 2)) {
+        const key = `workspaces/${world.workspaceId}/imported/${r.id}`;
+        storage.put(key, new Uint8Array([1, 2, 3]), 'image/png');
+        await orm
+          .update(embeddedFile)
+          .set({
+            status: 'ready',
+            fileName: 'x.png',
+            sizeBytes: 3,
+            storageKey: key,
+            contentType: 'image/png',
+            readyAt: new Date(),
+          })
+          .where(eq(embeddedFile.id, r.id));
+      }
+      expect(storage.keys()).toHaveLength(2);
+      storage.faults.remove = outage;
+
+      await secondRun(
+        world,
+        'keep_local',
+        (run) =>
+          patchStaged(orm, run, 'issue', 'iss-eng-1', { description: 'No pictures any more.' }),
+        {},
+        { storage },
+      );
+
+      expect((await row(world, 'iss-eng-1')).description).toBe('No pictures any more.');
+      expect(
+        (await orm.select().from(embeddedFile).where(eq(embeddedFile.ownerId, one))).length,
+      ).toBe(0);
+      // The objects follow, after the commit; when the storage is down they stay (nothing reads them).
+      expect(storage.keys()).toHaveLength(outage ? 2 : 0);
+    }, 180_000);
+  }
 
   it('a file that failed last time does not count as a change', async () => {
     const world = await firstRun();
