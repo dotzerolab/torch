@@ -12,6 +12,7 @@ import type {
 } from '@torch/shared/import-access';
 import { isValidTimezone } from '@torch/shared/planning/calendar';
 import { importedId } from '../ids.ts';
+import { decideField, fingerprint } from '../merge.ts';
 import { planTeamMembership, teamViewers } from './exposure.ts';
 import { type HereMember, type LinearPerson, planPeople } from './people.ts';
 import { cleanName, cutChars } from './text.ts';
@@ -34,6 +35,9 @@ export type HereTeam = {
   movingFrom: string | null;
   /** The people in the team now. */
   memberIds: string[];
+  /** Whether it is private here now, and what the source said about it at the last run (the base of that field). */
+  private: boolean;
+  base: Record<string, string | string[]> | null;
 };
 
 export type ContextInput = {
@@ -271,8 +275,25 @@ export class ContextBuilder {
           }),
         );
       }
+      // Privacy is a field like any other: an edit made here between two runs stays. Who sees the team follows what it
+      // will be; who may be put in follows the private rule when it is private on either side.
+      let effectivePrivate = isPrivate;
+      if (here) {
+        const was = here.base?.private;
+        const decision = decideField(
+          typeof was === 'string' ? was : undefined,
+          fingerprint(isPrivate),
+          fingerprint(here.private),
+        );
+        const keepHere =
+          decision === 'keep' || (decision === 'conflict' && options.conflicts === 'keep_local');
+        effectivePrivate = keepHere ? here.private : isPrivate;
+      }
       const membership = planTeamMembership(
-        { private: isPrivate, linearUserIds: linearMembers.get(item.externalId) ?? [] },
+        {
+          private: isPrivate || (here?.private ?? false) || effectivePrivate,
+          linearUserIds: linearMembers.get(item.externalId) ?? [],
+        },
         people,
       );
       const present = new Set([...membership.members, ...(here?.memberIds ?? [])]);
@@ -284,12 +305,13 @@ export class ContextBuilder {
         key,
         name: cutChars(cleanName(p.name) || key || 'Team', 80).text,
         private: isPrivate,
+        effectivePrivate,
         timezone,
         blocked,
         blockers,
         members: membership.members,
         pending: membership.pending,
-        viewers: teamViewers({ private: isPrivate }, [...present], roles),
+        viewers: teamViewers({ private: effectivePrivate }, [...present], roles),
       });
     }
 
@@ -477,7 +499,7 @@ export class ContextBuilder {
       const visibility = str(i.payload.visibility);
       const known = ['public', 'private', 'restricted'].includes(visibility);
       const lead = idOf(i.payload.leadTeam);
-      const leadPrivate = lead ? (teams.get(lead)?.private ?? false) : false;
+      const leadPrivate = lead ? (teams.get(lead)?.effectivePrivate ?? false) : false;
       initiatives.set(i.externalId, {
         visible: visibility === 'public' && !leadPrivate,
         unknownVisibility: !known,

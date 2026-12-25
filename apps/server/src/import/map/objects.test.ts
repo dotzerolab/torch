@@ -3,6 +3,7 @@ import { MARA, mapWorld } from '../../test/linear/map-world.ts';
 import { type Staged, stageSmallWorld } from '../../test/linear/staged.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
 import type { importedId } from '../ids.ts';
+import { fingerprint } from '../merge.ts';
 import { mapItem } from './index.ts';
 import { embeddedFileId } from './markdown.ts';
 import { mapCycle, mapIssue, mapIssueActivity, mapLabel, mapState, mapTeam } from './objects.ts';
@@ -94,8 +95,17 @@ describe.skipIf(!databaseUrl)('the mapping of the small world', () => {
             key: 'OPS',
             movingFrom: null,
             memberIds: [],
+            private: false,
+            base: null,
           },
-          { id: id('team', 'team-old'), key: 'OLD', movingFrom: null, memberIds: [] },
+          {
+            id: id('team', 'team-old'),
+            key: 'OLD',
+            movingFrom: null,
+            memberIds: [],
+            private: false,
+            base: null,
+          },
         ],
       });
       const long = mapTeam(item('team', 'team-long'), ctx);
@@ -151,6 +161,69 @@ describe.skipIf(!databaseUrl)('the mapping of the small world', () => {
         ),
       );
       expect(low.fields).toMatchObject({ cycleWeeks: 2, cycleUpcoming: 2 });
+    });
+  });
+
+  describe('a team whose privacy was changed here', () => {
+    const hereTeam = (team: string, isPrivate: boolean, wasPrivate: boolean | null) => ({
+      id: id('team', team),
+      key: team === 'team-eng' ? 'ENG' : 'OPS',
+      movingFrom: 'linear' as const,
+      memberIds: [] as string[],
+      private: isPrivate,
+      base: wasPrivate === null ? null : { private: fingerprint(wasPrivate) },
+    });
+    const subscribed = (ctx: ReturnType<typeof build>, issueId: string) =>
+      mapped(
+        mapIssue(
+          clone(item('issue', issueId), {
+            subscribers: { nodes: [{ id: 'usr-ada' }, { id: 'usr-ben' }, { id: 'usr-sync' }] },
+          }),
+          ctx,
+        ),
+      ).sets.subscribers;
+
+    it('private there, made public here: it stays public, everybody who is not a guest will read it', () => {
+      const ctx = build({ hereTeams: [hereTeam('team-ops', false, true)] });
+      const ops = ctx.teams.get('team-ops');
+      expect(ops?.private).toBe(true); // what the source says: the field the rule decides on
+      expect(ops?.effectivePrivate).toBe(false); // what it will be here
+      expect(ops?.viewers.has(MARA.id)).toBe(true);
+      expect(ops?.viewers.has(id('user', 'usr-ben'))).toBe(true);
+      // Joining follows the private rule: nobody new is put in.
+      expect(ops?.members).toEqual([]);
+      expect(subscribed(ctx, 'iss-ops-1')).toEqual(
+        [id('user', 'usr-ada'), id('user', 'usr-ben')].sort(),
+      );
+      expect(mapped(mapTeam(item('team', 'team-ops'), ctx)).fields.private).toBe(true);
+    });
+
+    it('public there, made private here: it stays private, and only people who may join are put in', () => {
+      const ctx = build({ hereTeams: [hereTeam('team-eng', true, false)] });
+      const eng = ctx.teams.get('team-eng');
+      expect(eng?.private).toBe(false);
+      expect(eng?.effectivePrivate).toBe(true);
+      expect(eng?.members).toEqual([MARA.id]);
+      expect([...(eng?.viewers ?? [])]).toEqual([MARA.id]);
+      expect(subscribed(ctx, 'iss-eng-1')).toEqual([]);
+    });
+
+    it('changed only there: the source wins (a flag has two values, so it cannot conflict)', () => {
+      // The admin makes ENG private in the options; here it is public and was public: the change is taken.
+      const taken = build({
+        options: { privateTeamIds: ['team-eng'] },
+        hereTeams: [hereTeam('team-eng', false, false)],
+      });
+      expect(taken.teams.get('team-eng')?.effectivePrivate).toBe(true);
+      // The source made OPS public (an option of the admin cannot), here it is private and was private: not applicable;
+      // the source says private and here is public with a base of private: here was edited, the edit stays.
+      const kept = build({ hereTeams: [hereTeam('team-ops', false, true)] });
+      expect(kept.teams.get('team-ops')?.effectivePrivate).toBe(false);
+    });
+
+    it('a team that is here without a base keeps what is here', () => {
+      const ctx = build({ hereTeams: [hereTeam('team-ops', false, null)] });
+      expect(ctx.teams.get('team-ops')?.effectivePrivate).toBe(false);
     });
   });
 

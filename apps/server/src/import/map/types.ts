@@ -46,8 +46,10 @@ export type TeamInfo = {
   id: string;
   key: string;
   name: string;
-  /** Private here: the source says so, or the admin chose it. */
+  /** What the source says (or the admin chose in the options): the value the rule of the fields decides on. */
   private: boolean;
+  /** What it will be here after the decision: an edit made here between two runs stays. Viewers follow this. */
+  effectivePrivate: boolean;
   timezone: string;
   /** A blocker keeps the team (and so everything in it) out. */
   blocked: boolean;
