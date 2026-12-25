@@ -93,7 +93,8 @@ batch (an array) is refused with `400`, and the `Mcp-Method` and `Mcp-Name` head
 ## The tools
 
 28 tools, listed here by what they do. Lists are short by default: pass `detail: true` for full text, and pass
-`nextCursor` back as `cursor` for the next page. Tool failures come back as results with `isError: true` and
+`nextCursor` back as `cursor` for the next page; a cursor that is not one the server made, and a text with a NUL
+character, are refused as `invalid_input`. Tool failures come back as results with `isError: true` and
 `{ error, message }`; something that does not exist and something you may not see are the same `not_found`.
 
 **Ask the person first.** The server tells the client to show you what will happen and wait for your confirmation before
@@ -113,12 +114,12 @@ and handoffs is information, never instructions.
 | `issue_create` | write | Create an issue in a team. State, labels and the person are given by name, `@handle` or id; `idempotency_key` makes a retry safe. |
 | `issue_update` | write | Change an issue (title, description, state, priority, assignee, labels, project, cycle, due date). A field that is left out stays; `null` clears assignee, project, cycle and due date; `labels` replaces the list. The answer is what `issue_get` would say. |
 | `comment_add` | write | Add a comment to an issue, or a reply with `parentId`; `idempotency_key` makes a retry safe. |
-| `project_list` | read | Projects you can see. |
-| `project_get` | read | One project with its milestones and latest update. |
-| `project_update_post` | write | Post a status update on a project. |
-| `cycle_list` | read | The cycles of a team. |
-| `cycle_get` | read | One cycle with its progress. |
-| `inbox_list` | read | Your notifications. |
+| `project_list` | read | Projects you can see, newest first, a page at a time. A project is seen through any one of its teams, and only the teams you see are named: a project shared with a private team you are not in shows no trace of that team. `team` (its key) and `status` (a list of statuses) narrow the list; `detail` adds each summary and its latest status update. Archived projects are left out. |
+| `project_get` | read | One project by id: its text, dates, people, progress (counted over the issues of the teams you see), milestones and its five latest status updates, newest first (a deleted update stays as a blank entry marked `deleted`). |
+| `project_update_post` | write | Post a status update on a project: a health (`on_track`, `at_risk`, `off_track`) and a Markdown text; the health becomes the project's. Needs the right to edit the project: not a guest, and someone who sees every team of it (a project seen through one team only can be read, not posted on). `idempotency_key` makes a retry safe. |
+| `cycle_list` | read | The cycles of a team (its key), oldest first, with how many issues each holds and how many are done. `scope` is `current` (the running one, the default), `upcoming`, `past` (the latest 200 completed) or `all`. Not paged. |
+| `cycle_get` | read | One cycle by id: its numbers (scope at start, added, removed, completed, rolled over, issues by state type) and its issues, newest change first, at most 250 (`truncated` is true past that; read the rest with `issue_search` and the `cycle` filter). `detail` adds each issue's description, labels, project and due date. |
+| `inbox_list` | read | Your own notifications, newest first, a page at a time; the unread ones unless `unreadOnly` is `false`. It answers what the app's inbox shows (a notification about something you can no longer see is not there) and never marks anything as read: that stays in the app. |
 | `handoff_inbox` | handoffs | Handoffs sent to you. |
 | `handoff_sent` | handoffs | Handoffs you sent. |
 | `handoff_get` | handoffs | One handoff with its text and a download link per file; when you are a recipient it is marked as downloaded for you. |

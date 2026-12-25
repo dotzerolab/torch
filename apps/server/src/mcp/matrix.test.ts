@@ -22,14 +22,14 @@ if (!databaseUrl) {
 
 describe('the matrix is complete', () => {
   const rowTools = new Set(MCP_MATRIX.map((row) => row.tool));
-  const todo = MATRIX_GROUPS.filter((group) => group.todo);
 
-  it('every tool of the catalogue has a row, unless its group is still on the named skip list', () => {
-    const skipped = new Set(todo.flatMap((group) => group.tools));
+  it('every tool of the catalogue has a row; no group is on a skip list any more', () => {
     for (const def of CATALOGUE) {
-      expect(rowTools.has(def.name) || skipped.has(def.name), `no matrix row for ${def.name}`).toBe(
-        true,
-      );
+      expect(rowTools.has(def.name), `no matrix row for ${def.name}`).toBe(true);
+    }
+    // The skip list is gone from the type; a group that brings a `todo` back is refused here too.
+    for (const group of MATRIX_GROUPS) {
+      expect('todo' in group, `${group.name} is on a skip list`).toBe(false);
     }
   });
 
@@ -39,30 +39,14 @@ describe('the matrix is complete', () => {
     expect([...named].sort()).toEqual([...SPEC_TOOL_NAMES].sort());
   });
 
-  it('a group on the skip list has no rows; a group that is not has a row for each of its tools', () => {
+  it('every group has a row for each of its tools, and no row names a tool of another group', () => {
     for (const group of MATRIX_GROUPS) {
       const covered = new Set(group.rows.map((row) => row.tool));
       for (const row of group.rows)
         expect(group.tools, `${row.tool} is no tool of ${group.name}`).toContain(row.tool);
-      if (group.todo) expect(group.rows, `${group.name} is skipped but has rows`).toEqual([]);
-      else
-        for (const tool of group.tools)
-          expect(covered.has(tool), `${group.name}: ${tool}`).toBe(true);
+      for (const tool of group.tools)
+        expect(covered.has(tool), `${group.name}: ${tool}`).toBe(true);
     }
-  });
-
-  it('says which groups are still to come', () => {
-    // A group leaves this list when its tools arrive with their rows; the list is empty when the last one has.
-    if (todo.length > 0) {
-      console.warn(
-        `[mcp/matrix.test] groups still on the skip list: ${todo.map((g) => g.name).join(', ')}`,
-      );
-    }
-    expect(
-      todo
-        .map((group) => group.name)
-        .every((name) => ['issues', 'planning', 'handoffs'].includes(name)),
-    ).toBe(true);
   });
 });
 
