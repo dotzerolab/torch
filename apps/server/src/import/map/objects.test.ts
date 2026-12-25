@@ -164,6 +164,32 @@ describe.skipIf(!databaseUrl)('the mapping of the small world', () => {
     });
   });
 
+  describe('a visibility that is not exactly "public" is not public', () => {
+    it('a team with a missing or unknown visibility is private, with a line saying so', () => {
+      const ctx = (over: Record<string, unknown>) => {
+        const source = clone(item('team', 'team-eng'), over);
+        return { source, ctx: build({}, [{ kind: 'team', item: source }]) };
+      };
+      for (const over of [
+        { visibility: null, private: false },
+        { visibility: undefined, private: false },
+        { visibility: 'open' },
+        { visibility: 'PUBLIC' },
+      ]) {
+        const { source, ctx: c } = ctx(over);
+        const m = mapped(mapTeam(source, c));
+        expect(m.fields.private, JSON.stringify(over)).toBe(true);
+        expect(m.notes.map((n) => n.code)).toContain('unknown_value');
+        expect(m.notes.find((n) => n.code === 'unknown_value')).toMatchObject({
+          teamExternalId: 'team-eng',
+          data: { field: 'visibility' },
+        });
+        expect(m.sets.members).toEqual([MARA.id]);
+      }
+      expect(mapped(mapTeam(item('team', 'team-eng'), build())).fields.private).toBe(false);
+    });
+  });
+
   describe('a team whose privacy was changed here', () => {
     const hereTeam = (team: string, isPrivate: boolean, wasPrivate: boolean | null) => ({
       id: id('team', team),

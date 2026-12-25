@@ -400,6 +400,33 @@ describe.skipIf(!databaseUrl)(
         );
       });
 
+      it('an initiative with a missing or unknown visibility is left out, and one nobody can filter on loses its name', () => {
+        const withPayload = (id0: string, over: Record<string, unknown>) => {
+          const source = clone(item('initiative', id0), over);
+          return { source, ctx: build({}, [{ kind: 'initiative', item: source }]) };
+        };
+        for (const visibility of [null, undefined, 'weird', 'PUBLIC']) {
+          const { source, ctx: c } = withPayload('ini-reliability', { visibility });
+          expect(mapInitiative(source, c)).toMatchObject({
+            skip: { code: 'unknown_value', data: { field: 'visibility' } },
+          });
+        }
+        const odd = withPayload('ini-ops-private', { leadTeam: null });
+        const noTeam = mapInitiative(odd.source, odd.ctx);
+        const ctx = build();
+        expect(noTeam).toMatchObject({
+          skip: {
+            code: 'private_initiative_skipped',
+            teamExternalId: null,
+            identifier: 'ini-ops-private',
+          },
+        });
+        // With a lead team the note can be filtered on it, so the name stays.
+        expect(mapInitiative(item('initiative', 'ini-ops-private'), ctx)).toMatchObject({
+          skip: { teamExternalId: 'team-ops', identifier: 'Operations overhaul' },
+        });
+      });
+
       it('a private initiative, or one led by a private team, is left out', () => {
         const ctx = build();
         expect(mapInitiative(item('initiative', 'ini-ops-private'), ctx)).toMatchObject({
@@ -412,7 +439,9 @@ describe.skipIf(!databaseUrl)(
         const viaTeam = clone(item('initiative', 'ini-reliability'), {
           leadTeam: { id: 'team-ops' },
         });
-        expect(mapInitiative(viaTeam, ctx)).toMatchObject({
+        expect(
+          mapInitiative(viaTeam, build({}, [{ kind: 'initiative', item: viaTeam }])),
+        ).toMatchObject({
           skip: { code: 'private_initiative_skipped' },
         });
       });

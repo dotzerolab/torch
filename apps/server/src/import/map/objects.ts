@@ -425,6 +425,9 @@ export function mapTeam(item: SourceItem, ctx: MapContext): Mapped<TeamFields> {
         }),
       );
   }
+  if (!['public', 'private', 'restricted'].includes(str(p.visibility))) {
+    notes.push(noteOf('unknown_value', 'warning', 'team', { data: { field: 'visibility' } }));
+  }
   if (p.parent)
     notes.push(noteOf('not_imported', 'info', 'team', { data: { what: 'parent_team' } }));
 
@@ -1325,11 +1328,17 @@ export function mapInitiative(item: SourceItem, ctx: MapContext): Mapped {
   const p = item.payload;
   const leadTeam = idOf(p.leadTeam);
   const name = cleanName(p.name) || 'Initiative';
-  const team = leadTeam ? ctx.teams.get(leadTeam) : undefined;
-  const visibility = str(p.visibility) || 'public';
-  if (visibility !== 'public' || team?.private) {
-    return skipped('initiative', item, leadTeam, 'private_initiative_skipped', 'warning', name, {
-      visibility,
+  const status = ctx.initiatives.get(item.externalId);
+  // Only the exact value "public" is public. A name goes into a note only when the note can be filtered on a team.
+  const shown = leadTeam ? name : null;
+  if (!status || status.unknownVisibility) {
+    return skipped('initiative', item, leadTeam, 'unknown_value', 'warning', shown, {
+      field: 'visibility',
+    });
+  }
+  if (!status.visible) {
+    return skipped('initiative', item, leadTeam, 'private_initiative_skipped', 'warning', shown, {
+      visibility: str(p.visibility),
     });
   }
   const notes: ImportNote[] = [];
@@ -1394,7 +1403,7 @@ export function mapDocument(item: SourceItem, ctx: MapContext): Mapped {
   const p = item.payload;
   const title0 = documentTitle(ctx, item.externalId) || cleanName(p.title) || 'Untitled';
   if (p.personalUser)
-    return skipped('document', item, null, 'personal_document_skipped', 'warning', title0);
+    return skipped('document', item, null, 'personal_document_skipped', 'warning', null);
   const notes: ImportNote[] = [];
   const projectRef = idOf(p.project);
   const project = projectRef ? ctx.projects.get(projectRef) : undefined;

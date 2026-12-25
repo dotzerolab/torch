@@ -243,9 +243,7 @@ export class ContextBuilder {
       const key = str(p.key);
       const id = importedId(workspaceId, 'team', item.externalId);
       const isPrivate =
-        (str(p.visibility) || 'public') !== 'public' ||
-        p.private === true ||
-        privateIds.has(item.externalId);
+        str(p.visibility) !== 'public' || p.private === true || privateIds.has(item.externalId);
       const here = hereById.get(id);
       const taken = hereByKey.get(key);
       let blocked = false;
