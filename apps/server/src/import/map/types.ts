@@ -112,6 +112,8 @@ export type MapContext = {
   documents: ReadonlyMap<string, { title: string; parentExternalId: string | null }>;
   /** Text that has no home of its own and goes under the text it belongs to, by the id of that object. */
   appendix: ReadonlyMap<string, Appendix[]>;
+  /** Whether an initiative may be imported: public, led by no private team. Missing or unknown visibility is not. */
+  initiatives: ReadonlyMap<string, { visible: boolean; unknownVisibility: boolean }>;
   /** The health a project's latest update declared. */
   projectHealth: ReadonlyMap<string, { health: string; at: string }>;
   /** The projects of each initiative, by id in the source. */

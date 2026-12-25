@@ -1400,13 +1400,32 @@ export function mapDocument(item: SourceItem, ctx: MapContext): Mapped {
   const project = projectRef ? ctx.projects.get(projectRef) : undefined;
   const issue = p.issue ? issueRef(ctx, idOf(p.issue)) : null;
 
+  // Where it lives: its team; else the parent it hangs on (which must come over too); only a document with no
+  // parent at all, or one of a public initiative, goes to the team the admin picked for the workspace's documents.
   let teamExt: string | null = idOf(p.team);
   let placed = false;
-  if (!teamExt && project) teamExt = project.teamExternalIds.find((t) => teamOf(ctx, t)) ?? null;
-  if (!teamExt && issue) teamExt = issue.team.externalId;
+  const orphaned = (field: string) =>
+    skipped('document', item, null, 'reference_skipped', 'warning', null, {
+      field,
+      workspaceLevel: false,
+    });
   if (!teamExt) {
-    teamExt = ctx.workspaceDocumentsTeam;
-    placed = teamExt !== null;
+    if (p.project) {
+      teamExt = project?.teamExternalIds.find((t) => teamOf(ctx, t)) ?? null;
+      if (!teamExt) return orphaned('project');
+    } else if (p.issue) {
+      if (!issue) return orphaned('issue');
+      teamExt = issue.team.externalId;
+    } else if (p.cycle) {
+      teamExt = ctx.cycles.get(idOf(p.cycle) ?? '')?.teamExternalId ?? null;
+      if (!teamOf(ctx, teamExt)) return orphaned('cycle');
+    } else {
+      const initiativeRef = idOf(p.initiative);
+      if (initiativeRef && !ctx.initiatives.get(initiativeRef)?.visible)
+        return orphaned('initiative');
+      teamExt = ctx.workspaceDocumentsTeam;
+      placed = teamExt !== null;
+    }
   }
   const team = teamOf(ctx, teamExt);
   if (!team) {

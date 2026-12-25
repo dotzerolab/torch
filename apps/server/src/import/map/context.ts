@@ -472,6 +472,17 @@ export class ContextBuilder {
     for (const list of appendix.values())
       list.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
 
+    const initiatives = new Map<string, { visible: boolean; unknownVisibility: boolean }>();
+    for (const i of this.initiatives) {
+      const visibility = str(i.payload.visibility);
+      const known = ['public', 'private', 'restricted'].includes(visibility);
+      const lead = idOf(i.payload.leadTeam);
+      const leadPrivate = lead ? (teams.get(lead)?.private ?? false) : false;
+      initiatives.set(i.externalId, {
+        visible: visibility === 'public' && !leadPrivate,
+        unknownVisibility: !known,
+      });
+    }
     const projectHealth = new Map<string, { health: string; at: string }>();
     for (const u of this.projectUpdates) {
       const project = idOf(u.payload.project);
@@ -529,6 +540,7 @@ export class ContextBuilder {
       identifiers,
       documents,
       appendix,
+      initiatives,
       projectHealth,
       initiativeProjects,
       relationOwner: owner,

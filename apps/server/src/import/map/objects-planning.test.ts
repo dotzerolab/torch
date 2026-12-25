@@ -459,6 +459,47 @@ describe.skipIf(!databaseUrl)(
         expect(m.notes.map((n) => n.code)).toEqual(['workspace_document_placed']);
       });
 
+      it('a document whose parent is left out, unknown or in a team that stays out is left out with it', () => {
+        const picked = build({ options: { workspaceDocumentsTeamId: 'team-eng' } });
+        const base = item('document', 'doc-team');
+        const orphan = (over: Record<string, unknown>) =>
+          mapDocument(
+            clone(base, { team: null, project: null, issue: null, initiative: null, ...over }),
+            picked,
+          );
+        // The initiative is private and is left out: so is its document, never the picked team.
+        expect(
+          orphan({ initiative: { id: 'ini-ops-private' } }),
+          'private initiative',
+        ).toMatchObject({ skip: { code: 'reference_skipped' } });
+        expect(orphan({ initiative: { id: 'ini-nowhere' } }), 'unknown initiative').toMatchObject({
+          skip: { code: 'reference_skipped' },
+        });
+        expect(orphan({ project: { id: 'prj-nowhere' } }), 'unknown project').toMatchObject({
+          skip: { code: 'reference_skipped' },
+        });
+        expect(
+          orphan({ issue: { id: 'iss-nowhere', team: { id: 'team-eng' } } }),
+          'unknown issue',
+        ).toMatchObject({ skip: { code: 'reference_skipped' } });
+        expect(
+          orphan({ issue: { id: 'iss-long-1', team: { id: 'team-long' } } }),
+          'issue of a blocked team',
+        ).toMatchObject({ skip: { code: 'reference_skipped' } });
+        expect(orphan({ cycle: { id: 'cyc-nowhere' } }), 'unknown cycle').toMatchObject({
+          skip: { code: 'reference_skipped' },
+        });
+        // A document of a public initiative, and one with no parent at all, go to the picked team.
+        expect(mapped(orphan({ initiative: { id: 'ini-reliability' } })).fields).toMatchObject({
+          teamId: id('team', 'team-eng'),
+        });
+        expect(mapped(orphan({})).fields).toMatchObject({ teamId: id('team', 'team-eng') });
+        // Without a picked team, the document of a public initiative is listed.
+        expect(
+          mapDocument(clone(base, { team: null, initiative: { id: 'ini-reliability' } }), build()),
+        ).toMatchObject({ skip: { code: 'reference_skipped' } });
+      });
+
       it('a personal document is left out; a page with a parent is called Parent / Page', () => {
         const ctx = build();
         expect(mapDocument(item('document', 'doc-personal'), ctx)).toMatchObject({
