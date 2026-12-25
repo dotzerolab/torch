@@ -1,0 +1,472 @@
+import {
+  comment,
+  embeddedFile,
+  externalRef,
+  importItem,
+  importNote,
+  issue,
+  issueActivity,
+  issueLabel,
+  issueLink,
+  issueRelation,
+  issueSubscriber,
+  issueTemplate,
+  projectMilestone,
+  team,
+} from '@torch/shared/db/schema';
+import type { ImportOptions } from '@torch/shared/import-access';
+import { and, eq, or, sql } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import {
+  dropStaged,
+  importWorld,
+  patchStaged,
+  type World,
+  writeFingerprint,
+} from '../../test/linear/write-run.ts';
+import { useSharedDatabase } from '../../test/shared-database.ts';
+import { fingerprint } from '../merge.ts';
+import { createWritePhase, writePhase } from './phase.ts';
+
+const databaseUrl = process.env.DATABASE_URL;
+const POLICIES = ['keep_local', 'take_source'] as const;
+
+describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
+  const database = useSharedDatabase();
+
+  /** The world written once; `before` changes what was staged before that first run. */
+  async function firstRun(before?: (w: World) => Promise<void>) {
+    const world = await importWorld(database());
+    await before?.(world);
+    await world.run(writePhase);
+    return world;
+  }
+
+  /** A second run on a copy of what the first staged: `source` changes what the source says now. */
+  async function secondRun(
+    world: World,
+    policy: ImportOptions['conflicts'],
+    source: (runId: string) => Promise<void> = async () => {},
+    options: Partial<ImportOptions> = {},
+  ) {
+    const opts = { ...world.options, ...options, conflicts: policy };
+    const runId = await world.again('import', opts);
+    await source(runId);
+    await world.run(writePhase, {}, runId, opts);
+    return runId;
+  }
+
+  const row = async (world: World, ext: string) => {
+    const [r] = await world.db.orm
+      .select()
+      .from(issue)
+      .where(eq(issue.id, world.id('issue', ext)));
+    if (!r) throw new Error(`no issue ${ext}`);
+    return r;
+  };
+  const notes = (world: World, runId: string, code: string) =>
+    world.db.orm
+      .select()
+      .from(importNote)
+      .where(and(eq(importNote.runId, runId), eq(importNote.code, code)));
+
+  it('nothing changed: no table outside the import tables and the audit log is written', async () => {
+    const world = await firstRun();
+    const before = await writeFingerprint(world.db.orm);
+    await secondRun(world, 'keep_local');
+    expect(await writeFingerprint(world.db.orm)).toEqual(before);
+    await secondRun(world, 'take_source');
+    expect(await writeFingerprint(world.db.orm)).toEqual(before);
+  }, 180_000);
+
+  for (const policy of POLICIES) {
+    it(`what was typed here and what changed there, under ${policy}`, async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const id = world.id.bind(world);
+      // Edits made here after the first run.
+      await orm
+        .update(issue)
+        .set({ title: 'Mine' })
+        .where(eq(issue.id, id('issue', 'iss-eng-2')));
+      await orm
+        .update(issue)
+        .set({ description: 'Typed here only' })
+        .where(eq(issue.id, id('issue', 'iss-eng-3')));
+      await orm
+        .delete(issueLabel)
+        .where(
+          and(
+            eq(issueLabel.issueId, id('issue', 'iss-eng-1')),
+            eq(issueLabel.labelId, id('label', 'lbl-front')),
+          ),
+        );
+      await orm
+        .update(comment)
+        .set({ body: 'Edited here' })
+        .where(eq(comment.id, id('comment', 'cmt-0-root')));
+      const archivedHere = new Date('2025-06-01T00:00:00.000Z');
+      await orm
+        .update(issue)
+        .set({ archivedAt: archivedHere })
+        .where(eq(issue.id, id('issue', 'iss-eng-11')));
+
+      const runId = await secondRun(world, policy, async (run) => {
+        await patchStaged(orm, run, 'issue', 'iss-eng-2', { title: 'Theirs' });
+        await patchStaged(orm, run, 'issue', 'iss-eng-4', { state: { id: 'st-eng-review' } });
+      });
+
+      // Changed in both, differently: what is here stays under keep_local, the source's wins under take_source.
+      expect((await row(world, 'iss-eng-2')).title).toBe(
+        policy === 'keep_local' ? 'Mine' : 'Theirs',
+      );
+      const conflicts = await notes(world, runId, 'conflict');
+      const titles = conflicts.filter((n) => n.data.field === 'title' && n.identifier === 'ENG-2');
+      expect(titles).toHaveLength(1);
+      expect(titles[0]?.data).toMatchObject({ here: 'Mine', source: 'Theirs' });
+      // Typed here only: stays, and it is no conflict.
+      expect((await row(world, 'iss-eng-3')).description).toBe('Typed here only');
+      expect(conflicts.some((n) => n.identifier === 'ENG-3')).toBe(false);
+      // Changed there only: taken.
+      expect((await row(world, 'iss-eng-4')).stateId).toBe(id('state', 'st-eng-review'));
+      // A label removed here and still there: stays removed.
+      const labels = await orm
+        .select()
+        .from(issueLabel)
+        .where(eq(issueLabel.issueId, id('issue', 'iss-eng-1')));
+      expect(labels.map((l) => l.labelId)).toEqual([id('label', 'lbl-area-web')]);
+      // A comment edited here, and an issue archived here: both stay.
+      const edited = await orm
+        .select()
+        .from(comment)
+        .where(eq(comment.id, id('comment', 'cmt-0-root')));
+      expect(edited[0]?.body).toBe('Edited here');
+      expect((await row(world, 'iss-eng-11')).archivedAt?.toISOString()).toBe(
+        archivedHere.toISOString(),
+      );
+      // The history says which issues the run changed, and how.
+      const changed = await orm
+        .select()
+        .from(issueActivity)
+        .where(
+          and(
+            eq(issueActivity.workspaceId, world.workspaceId),
+            eq(issueActivity.type, 'issue.import_updated'),
+          ),
+        );
+      expect(changed.map((c) => c.issueId).sort()).toEqual(
+        (policy === 'take_source'
+          ? [id('issue', 'iss-eng-2'), id('issue', 'iss-eng-4')]
+          : [id('issue', 'iss-eng-4')]
+        ).sort(),
+      );
+    }, 180_000);
+  }
+
+  it('both changed to the same value: only the fingerprint moves', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    await orm
+      .update(issue)
+      .set({ title: 'The same on both sides' })
+      .where(eq(issue.id, world.id('issue', 'iss-eng-2')));
+    const before = await orm.execute<{ x: string }>(
+      sql`select xmin::text as x from issue where id = ${world.id('issue', 'iss-eng-2')}`,
+    );
+    await secondRun(world, 'keep_local', (run) =>
+      patchStaged(orm, run, 'issue', 'iss-eng-2', { title: 'The same on both sides' }),
+    );
+    const after = await orm.execute<{ x: string }>(
+      sql`select xmin::text as x from issue where id = ${world.id('issue', 'iss-eng-2')}`,
+    );
+    expect(after.rows[0]?.x).toBe(before.rows[0]?.x);
+    const [ref] = await orm
+      .select()
+      .from(externalRef)
+      .where(eq(externalRef.subjectId, world.id('issue', 'iss-eng-2')));
+    expect(ref?.base).toMatchObject({ title: fingerprint('The same on both sides') });
+  }, 180_000);
+
+  it('an edit made here while the batch waits for the lock is kept', async () => {
+    const world = await firstRun();
+    const { db } = world;
+    const target = world.id('issue', 'iss-eng-3');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked: () => void = () => {};
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // Somebody is editing the issue: their transaction holds its row.
+    const editor = db.orm.transaction(async (tx) => {
+      await tx
+        .select({ id: issue.id })
+        .from(issue)
+        .where(eq(issue.id, target))
+        .for('no key update');
+      locked();
+      await gate;
+      await tx
+        .update(issue)
+        .set({ title: 'Edited while the import waited' })
+        .where(eq(issue.id, target));
+    });
+    await holding;
+    const opts = { ...world.options };
+    const runId = await world.again('import', opts);
+    // The source changed the title too, so that taking it would show.
+    await patchStaged(db.orm, runId, 'issue', 'iss-eng-3', { title: 'From the source' });
+    const running = world.run(writePhase, {}, runId, opts);
+    // Wait until the batch is queued behind the editor, then let the editor finish.
+    for (let i = 0; i < 100; i++) {
+      const waiting = await db.orm.execute<{ n: number }>(
+        sql`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`,
+      );
+      if ((waiting.rows[0]?.n ?? 0) > 0) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    release();
+    await editor;
+    await running;
+    // The source's change met an edit that was not in the plan: both changed, what is here stays.
+    expect((await row(world, 'iss-eng-3')).title).toBe('Edited while the import waited');
+  }, 180_000);
+
+  it('ENG-5 moved to OPS-12: comments, labels, relations and files follow, texts name OPS-12', async () => {
+    const world = await firstRun(async (w) => {
+      await patchStaged(w.db.orm, w.runId, 'issue', 'iss-eng-5', { labelIds: ['lbl-bug'] });
+      await patchStaged(w.db.orm, w.runId, 'issue', 'iss-eng-6', {
+        description: 'See https://linear.app/orchard/issue/ENG-5/expire-the-cache for the cache.',
+      });
+    });
+    const { orm } = world.db;
+    const five = world.id('issue', 'iss-eng-5');
+    expect((await row(world, 'iss-eng-6')).description).toContain('ENG-5');
+    const files = await orm.select().from(embeddedFile).where(eq(embeddedFile.ownerId, five));
+    const ops = world.id('team', 'team-ops');
+
+    const runId = await secondRun(world, 'keep_local', (run) =>
+      patchStaged(
+        orm,
+        run,
+        'issue',
+        'iss-eng-5',
+        {
+          identifier: 'OPS-12',
+          number: 12,
+          team: { id: 'team-ops' },
+          state: { id: 'st-ops-todo' },
+          previousIdentifiers: ['ENG-5'],
+        },
+        { teamExternalId: 'team-ops' },
+      ),
+    );
+
+    expect(await row(world, 'iss-eng-5')).toMatchObject({
+      teamId: ops,
+      number: 12,
+      stateId: world.id('state', 'st-ops-todo'),
+    });
+    // Everything that hangs on it moved with it, in one statement: no row is left behind in the old team.
+    const teamOf = async (
+      table: typeof issueLabel | typeof issueSubscriber | typeof issueActivity,
+    ) => (await orm.select().from(table).where(eq(table.issueId, five))).map((r) => r.teamId);
+    expect(new Set(await teamOf(issueLabel))).toEqual(new Set([ops]));
+    expect((await teamOf(issueLabel)).length).toBe(1);
+    // Whoever sees the new team no longer than the old one is not a subscriber any more; the rest sit in the new team.
+    expect((await teamOf(issueSubscriber)).every((t) => t === ops)).toBe(true);
+    expect(new Set(await teamOf(issueActivity))).toEqual(new Set([ops]));
+    const comments = await orm.select().from(comment).where(eq(comment.issueId, five));
+    expect(comments.length).toBeGreaterThanOrEqual(2);
+    expect(comments.every((c) => c.teamId === ops)).toBe(true);
+    const relations = await orm
+      .select()
+      .from(issueRelation)
+      .where(sql`${issueRelation.issueId} = ${five} or ${issueRelation.relatedIssueId} = ${five}`);
+    expect(relations.length).toBeGreaterThan(0);
+    for (const r of relations) {
+      expect(r.issueId === five ? r.teamId : r.relatedTeamId).toBe(ops);
+    }
+    expect(
+      (await orm.select().from(embeddedFile).where(eq(embeddedFile.ownerId, five))).length,
+    ).toBe(files.length);
+    // The texts that named it now name its new identifier; the counters follow the numbers.
+    const six = await row(world, 'iss-eng-6');
+    expect(six.description).toContain('OPS-12');
+    expect(six.description).not.toContain('ENG-5');
+    const counters = Object.fromEntries(
+      (
+        await orm
+          .select({ key: team.key, n: team.issueCounter })
+          .from(team)
+          .where(eq(team.movingFrom, 'linear'))
+      ).map((t) => [t.key, t.n]),
+    );
+    expect(counters.OPS).toBe(12);
+    expect(counters.ENG).toBe(22);
+    const moved = await orm
+      .select()
+      .from(issueActivity)
+      .where(and(eq(issueActivity.issueId, five), eq(issueActivity.type, 'issue.import_updated')));
+    expect(moved).toHaveLength(1);
+    expect((moved[0]?.toValue as { fields: string[] }).fields).toContain('place');
+    expect(await notes(world, runId, 'conflict')).toEqual([]);
+  }, 180_000);
+
+  it('trashed and untouched: archived; trashed and edited here: listed', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    await orm
+      .update(issue)
+      .set({ title: 'Typed here' })
+      .where(eq(issue.id, world.id('issue', 'iss-eng-8')));
+    const trashedAt = '2025-05-01T00:00:00.000Z';
+    const runId = await secondRun(world, 'keep_local', async (run) => {
+      for (const ext of ['iss-eng-7', 'iss-eng-8'])
+        await patchStaged(orm, run, 'issue', ext, { trashed: true, archivedAt: trashedAt });
+    });
+    expect((await row(world, 'iss-eng-7')).archivedAt).not.toBeNull();
+    expect((await row(world, 'iss-eng-8')).archivedAt).toBeNull();
+    const listed = await notes(world, runId, 'changed_here_gone_there');
+    expect(listed.map((n) => n.identifier)).toEqual(['ENG-8']);
+  }, 180_000);
+
+  it('no longer returned and untouched: archived; edited here: listed; a comment gone there becomes a deleted comment', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    await orm
+      .update(issue)
+      .set({ title: 'Typed here' })
+      .where(eq(issue.id, world.id('issue', 'iss-eng-10')));
+    await orm
+      .update(comment)
+      .set({ body: 'Typed here too' })
+      .where(eq(comment.id, world.id('comment', 'cmt-11-root')));
+    const runId = await secondRun(world, 'keep_local', async (run) => {
+      await dropStaged(orm, run, 'issue', ['iss-eng-9', 'iss-eng-10']);
+      await dropStaged(orm, run, 'comment', ['cmt-10-root', 'cmt-11-root']);
+    });
+    expect((await row(world, 'iss-eng-9')).archivedAt).not.toBeNull();
+    expect((await row(world, 'iss-eng-10')).archivedAt).toBeNull();
+    const gone = await orm
+      .select()
+      .from(comment)
+      .where(eq(comment.id, world.id('comment', 'cmt-10-root')));
+    expect(gone[0]).toMatchObject({ body: '', reactions: {} });
+    expect(gone[0]?.deletedAt).not.toBeNull();
+    const kept = await orm
+      .select()
+      .from(comment)
+      .where(eq(comment.id, world.id('comment', 'cmt-11-root')));
+    expect(kept[0]).toMatchObject({ body: 'Typed here too', deletedAt: null });
+    expect(
+      (await notes(world, runId, 'changed_here_gone_there')).map((n) => n.kind).sort(),
+    ).toEqual(['comment', 'issue']);
+  }, 180_000);
+
+  it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    const opsIssues = await orm
+      .select({ id: issue.id, archivedAt: issue.archivedAt })
+      .from(issue)
+      .where(eq(issue.teamId, world.id('team', 'team-ops')));
+    expect(opsIssues.length).toBeGreaterThan(0);
+    // The second key does not see OPS (and so ENG's objects still come): nothing of OPS is touched.
+    const lost = await secondRun(
+      world,
+      'keep_local',
+      async (run) => {
+        await orm
+          .delete(importItem)
+          .where(
+            and(
+              eq(importItem.runId, run),
+              or(eq(importItem.teamExternalId, 'team-ops'), eq(importItem.externalId, 'team-ops')),
+            ),
+          );
+      },
+      { teamIds: ['team-eng', 'team-lab', 'team-old'] },
+    );
+    const after = await orm
+      .select({ id: issue.id, archivedAt: issue.archivedAt })
+      .from(issue)
+      .where(eq(issue.teamId, world.id('team', 'team-ops')));
+    expect(after).toEqual(opsIssues);
+    expect(await notes(world, lost, 'missing_in_source')).toEqual([]);
+
+    // Twenty-one of ENG's twenty-two issues are not returned: the key may have lost access, so none is archived.
+    const brake = await secondRun(world, 'keep_local', async (run) => {
+      const ids = Array.from({ length: 21 }, (_, i) => `iss-eng-${i + 2}`);
+      await dropStaged(orm, run, 'issue', ids);
+    });
+    const eng = await orm
+      .select({ archivedAt: issue.archivedAt })
+      .from(issue)
+      .where(eq(issue.teamId, world.id('team', 'team-eng')));
+    expect(eng.filter((i) => i.archivedAt !== null).length).toBeLessThanOrEqual(5);
+    expect((await notes(world, brake, 'missing_too_many')).length).toBe(1);
+  }, 180_000);
+
+  it('a file that failed last time does not count as a change', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    await orm
+      .update(embeddedFile)
+      .set({ status: 'failed', errorCode: 'not_found' })
+      .where(eq(embeddedFile.workspaceId, world.workspaceId));
+    const before = await writeFingerprint(orm);
+    await secondRun(world, 'keep_local');
+    expect(await writeFingerprint(orm)).toEqual(before);
+  }, 180_000);
+
+  for (const policy of POLICIES) {
+    it(`what was deleted here stays deleted under ${policy}, also when it goes between the lookups and the write`, async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const links = await orm
+        .select()
+        .from(issueLink)
+        .where(eq(issueLink.workspaceId, world.workspaceId));
+      const milestone = world.id('milestone', 'ms-atlas-1');
+      const link = (links[0] as { id: string }).id;
+      await orm.delete(issueLink).where(eq(issueLink.id, link));
+      await orm.delete(issueTemplate).where(eq(issueTemplate.workspaceId, world.workspaceId));
+      // And a row that disappears after the run has looked at what is here.
+      const opts = { ...world.options, conflicts: policy };
+      const runId = await world.again('import', opts);
+      await world.run(
+        createWritePhase({
+          afterContext: async () => {
+            await orm.delete(projectMilestone).where(eq(projectMilestone.id, milestone));
+          },
+        }),
+        {},
+        runId,
+        opts,
+      );
+      expect((await orm.select().from(issueLink).where(eq(issueLink.id, link))).length).toBe(0);
+      expect(
+        (
+          await orm
+            .select()
+            .from(issueTemplate)
+            .where(eq(issueTemplate.workspaceId, world.workspaceId))
+        ).length,
+      ).toBe(0);
+      expect(
+        (await orm.select().from(projectMilestone).where(eq(projectMilestone.id, milestone)))
+          .length,
+      ).toBe(0);
+      expect((await notes(world, runId, 'deleted_here')).length).toBeGreaterThanOrEqual(3);
+      // Not even a reference was lost: the next run says the same.
+      const refs = await orm
+        .select()
+        .from(externalRef)
+        .where(and(eq(externalRef.subjectId, link)));
+      expect(refs).toHaveLength(1);
+    }, 180_000);
+  }
+});

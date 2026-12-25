@@ -1,8 +1,10 @@
 // Runs of the writing steps in tests: the invented world staged once into a run of a prepared workspace, the phases
 // called directly (as the runner of a later step will call them), and a fingerprint of every table outside the import
 // tables, to say that a call changed nothing, or that two routes to the same end gave the same database.
+
+import { importRun } from '@torch/shared/db/schema';
 import type { ImportKind, ImportOptions } from '@torch/shared/import-access';
-import { sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Orm } from '../../db.ts';
 import { importedId } from '../../import/ids.ts';
 import type { Phase, PhaseContext } from '../../import/phase.ts';
@@ -24,7 +26,12 @@ export type World = {
     runId?: string,
     options?: ImportOptions,
   ): Promise<PhaseContext>;
-  run(phase: Phase, over?: Partial<PhaseContext>, runId?: string): Promise<PhaseContext>;
+  run(
+    phase: Phase,
+    over?: Partial<PhaseContext>,
+    runId?: string,
+    options?: ImportOptions,
+  ): Promise<PhaseContext>;
   /** A new run on a copy of what the first one staged. */
   again(
     kind?: 'dry_run' | 'import',
@@ -65,13 +72,24 @@ export async function importWorld(
     id: (kind, externalId) => importedId(workspaceId, kind, externalId),
     context: (extra = {}, runId = staged.run.runId, opts = options) =>
       contextFor(db.orm, runId, opts, extra),
-    async run(phase, extra = {}, runId = staged.run.runId) {
-      const ctx = await contextFor(db.orm, runId, options, extra);
+    async run(phase, extra = {}, runId = staged.run.runId, opts = options) {
+      const ctx = await contextFor(db.orm, runId, opts, extra);
       await phase(ctx);
       return ctx;
     },
-    again: (kind = 'import', opts = options, dryRunId = null) =>
-      copyRun(db.orm, staged.run.runId, kind, opts, dryRunId),
+    async again(kind = 'import', opts = options, dryRunId = null) {
+      // One run at a time: the ones before are over.
+      await db.orm
+        .update(importRun)
+        .set({ status: 'done' })
+        .where(
+          and(
+            eq(importRun.workspaceId, workspaceId),
+            inArray(importRun.status, ['queued', 'running', 'paused']),
+          ),
+        );
+      return copyRun(db.orm, staged.run.runId, kind, opts, dryRunId);
+    },
   };
   return world;
 }
@@ -118,4 +136,40 @@ export async function contentDump(orm: Orm): Promise<Record<string, string>> {
       .join('\n');
   }
   return out;
+}
+
+/** Changes what a run staged for one object: the top-level keys of the payload are replaced by the ones given. */
+export async function patchStaged(
+  orm: Orm,
+  runId: string,
+  kind: string,
+  externalId: string,
+  patch: Record<string, unknown>,
+  columns: { teamExternalId?: string } = {},
+): Promise<void> {
+  await orm.execute(
+    sql`update import_item set payload = payload || ${JSON.stringify(patch)}::jsonb,
+        team_external_id = coalesce(${columns.teamExternalId ?? null}, team_external_id)
+      where run_id = ${runId}::uuid and kind = ${kind} and external_id = ${externalId}`,
+  );
+}
+
+/** Takes objects out of what a run staged: the source no longer returns them. */
+export async function dropStaged(
+  orm: Orm,
+  runId: string,
+  kind: string,
+  externalIds: readonly string[],
+): Promise<void> {
+  const { importItem } = await import('@torch/shared/db/schema');
+  const { and, eq, inArray } = await import('drizzle-orm');
+  await orm
+    .delete(importItem)
+    .where(
+      and(
+        eq(importItem.runId, runId),
+        eq(importItem.kind, kind as never),
+        inArray(importItem.externalId, [...externalIds]),
+      ),
+    );
 }

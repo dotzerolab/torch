@@ -1,0 +1,264 @@
+// What a second run adds to writing: an issue that changed team moves with everything that hangs on it, and what the
+// source no longer returns is archived here when nobody changed it here, and only listed when somebody did.
+import { comment, commentEdit, issue, issueActivity } from '@torch/shared/db/schema';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import type { Tx } from '../../db.ts';
+import { type HereEntry, loadHere, lockRows, SOURCE } from '../here.ts';
+import { noteOf } from '../map/types.ts';
+import { fingerprint } from '../merge.ts';
+import { toColumns } from './columns.ts';
+import { type Env, lockTeams, type Planned, writeNotes, writeRefs } from './engine.ts';
+import { embedIds, releaseFiles } from './files.ts';
+
+/** A team with more than this many issues missing, and more than this share of them, is not archived from. */
+export const BRAKE = { minimum: 20, fraction: 0.05 } as const;
+
+/** Fields that say nothing about what a person did here: the order on a board and the time of the last edit. */
+const NOT_A_CHANGE = new Set(['sortOrder', 'updatedAt', 'archivedAt']);
+
+/** Did anybody change this row here since the run that wrote it? A row with no base is never safe to touch. */
+export function changedHere(here: HereEntry): boolean {
+  if (here.base === null) return true;
+  for (const [key, was] of Object.entries(here.base)) {
+    if (NOT_A_CHANGE.has(key)) continue;
+    if (Array.isArray(was)) {
+      const now = [...(here.sets[key] ?? [])].sort();
+      if (JSON.stringify(now) !== JSON.stringify(was)) return true;
+    } else if (key in here.fields && fingerprint(here.fields[key]) !== was) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const columnName = (name: string): string => {
+  const column = (getTableColumns(issue) as Record<string, { name: string }>)[name];
+  if (!column) throw new Error(`issue has no column ${name}`);
+  return column.name;
+};
+
+/**
+ * Moves an issue to another team, in ONE statement: the issue and every row that carries its team change together.
+ * Their foreign keys name the team and are checked at the end of the statement, so the statement passes where two
+ * separate updates would fail. The number, the state and the cycle belong to the team too: the state and the cycle of
+ * the old team cannot stay, so the source's are taken even where a person had changed them here (and a line says so).
+ */
+export async function moveIssue(tx: Tx, env: Env, p: Planned): Promise<void> {
+  const w = env.workspaceId;
+  const id = p.full.id;
+  const full = p.full.fields as {
+    place: { teamId: string; number: number };
+    state: unknown;
+    cycleId: string | null;
+  };
+  const set: Record<string, unknown> = { ...p.decision.set };
+  const here = p.here?.fields as { cycleId: string | null } | undefined;
+  if (!('state' in set)) {
+    set.state = full.state;
+    env.notes.push(
+      noteOf('conflict', 'warning', 'issue', {
+        teamExternalId: p.full.teamExternalId,
+        identifier: env.map.issues.get(p.full.externalId)?.identifier ?? p.full.externalId,
+        url: p.full.url,
+        data: { field: 'state', reason: 'moved_to_another_team' },
+      }),
+    );
+  }
+  if (!('cycleId' in set) && here && here.cycleId !== null) set.cycleId = full.cycleId;
+
+  const to = full.place.teamId;
+  const assignments = Object.entries(toColumns('issue', set)).map(
+    ([name, value]) => sql`${sql.identifier(columnName(name))} = ${value}`,
+  );
+  const children = [
+    'issue_label',
+    'issue_subscriber',
+    'issue_link',
+    'issue_activity',
+    'comment',
+    'comment_edit',
+    'attachment',
+  ];
+  const updates = children.map(
+    (table, i) =>
+      sql`c${sql.raw(String(i))} as (update ${sql.identifier(table)} set team_id = ${to} where workspace_id = ${w} and issue_id = ${id})`,
+  );
+  await tx.execute(sql`
+    with moved as (
+      update issue set ${sql.join(assignments, sql`, `)} where workspace_id = ${w} and id = ${id} returning id
+    ), ${sql.join(updates, sql`, `)},
+    r1 as (update issue_relation set team_id = ${to} where workspace_id = ${w} and issue_id = ${id}),
+    r2 as (update issue_relation set related_team_id = ${to} where workspace_id = ${w} and related_issue_id = ${id})
+    select 1`);
+}
+
+// ---- what the source no longer returns
+
+type Missing = { externalId: string; id: string };
+
+const missingIssues = async (tx: Tx, env: Env, teamId: string): Promise<Missing[]> => {
+  const rows = await tx.execute<{ external_id: string; subject_id: string }>(sql`
+    select r.external_id, r.subject_id
+      from external_ref r
+      join issue i on i.workspace_id = r.workspace_id and i.id = r.subject_id
+     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'issue'
+       and i.team_id = ${teamId}
+       and not exists (
+         select 1 from import_item it
+          where it.run_id = ${env.pc.run.id} and it.kind = 'issue' and it.external_id = r.external_id)`);
+  return rows.rows.map((r) => ({ externalId: r.external_id, id: r.subject_id }));
+};
+
+const importedIssues = async (tx: Tx, env: Env, teamId: string): Promise<number> => {
+  const rows = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n
+      from external_ref r
+      join issue i on i.workspace_id = r.workspace_id and i.id = r.subject_id
+     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'issue'
+       and i.team_id = ${teamId}`);
+  return rows.rows[0]?.n ?? 0;
+};
+
+/** The comments of staged issues that the source no longer returns and nobody has deleted here. */
+const missingComments = async (tx: Tx, env: Env, teamId: string): Promise<Missing[]> => {
+  const rows = await tx.execute<{ external_id: string; subject_id: string }>(sql`
+    select r.external_id, r.subject_id
+      from external_ref r
+      join comment c on c.workspace_id = r.workspace_id and c.id = r.subject_id
+      join external_ref ri on ri.workspace_id = c.workspace_id and ri.subject_type = 'issue' and ri.subject_id = c.issue_id
+     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'comment'
+       and c.team_id = ${teamId} and c.deleted_at is null
+       and exists (
+         select 1 from import_item iti
+          where iti.run_id = ${env.pc.run.id} and iti.kind = 'issue' and iti.external_id = ri.external_id)
+       and not exists (
+         select 1 from import_item it
+          where it.run_id = ${env.pc.run.id} and it.kind = 'comment' and it.external_id = r.external_id)`);
+  return rows.rows.map((r) => ({ externalId: r.external_id, id: r.subject_id }));
+};
+
+/**
+ * What the source does not return any more, team by team. An issue that was imported and is not staged is archived here
+ * when nobody changed it here, and listed when somebody did; a comment becomes a deleted comment on the same condition.
+ * The brake: a team with more than `BRAKE.minimum` issues missing and more than `BRAKE.fraction` of its imported issues
+ * archives nothing (a key that lost access makes everything look gone) and the report says why. A team that this run did
+ * not read at all is not looked at.
+ */
+export async function writeMissing(tx: Tx, env: Env): Promise<void> {
+  const w = env.workspaceId;
+  const teams = [...env.map.teams.values()].filter((t) => !t.blocked);
+  if (teams.length === 0) return;
+  await lockTeams(
+    tx,
+    w,
+    teams.map((t) => t.id),
+  );
+  const after: (() => Promise<void>)[] = [];
+  for (const t of teams) {
+    const missing = await missingIssues(tx, env, t.id);
+    const total = await importedIssues(tx, env, t.id);
+    const braked = missing.length > BRAKE.minimum && missing.length > total * BRAKE.fraction;
+    if (braked) {
+      env.notes.push(
+        noteOf('missing_too_many', 'warning', 'issue', {
+          teamExternalId: t.externalId,
+          identifier: t.key,
+          data: { missing: missing.length, total },
+        }),
+      );
+      continue;
+    }
+    if (missing.length > 0) {
+      const ids = missing.map((m) => m.id);
+      await lockRows(tx, w, 'issue', ids);
+      const here = await loadHere(tx, w, 'issue', ids);
+      const archive: Missing[] = [];
+      for (const m of missing) {
+        const row = here.get(m.id);
+        if (!row || row.fields.archivedAt !== null) continue;
+        if (changedHere(row)) {
+          const place = row.fields.place as { number: number };
+          env.notes.push(
+            noteOf('changed_here_gone_there', 'warning', 'issue', {
+              teamExternalId: t.externalId,
+              identifier: `${t.key}-${place.number}`,
+              data: {},
+            }),
+          );
+        } else archive.push(m);
+      }
+      if (archive.length > 0) {
+        const at = env.now;
+        const archiveIds = archive.map((m) => m.id);
+        await tx
+          .update(issue)
+          .set({ archivedAt: at })
+          .where(and(eq(issue.workspaceId, w), inArray(issue.id, archiveIds)));
+        await tx.insert(issueActivity).values(
+          archive.map((m) => ({
+            workspaceId: w,
+            teamId: t.id,
+            issueId: m.id,
+            actorId: null,
+            client: 'import' as const,
+            type: 'issue.import_updated',
+            fromValue: null,
+            toValue: { fields: ['archivedAt'] },
+            createdAt: at,
+          })),
+        );
+        // What the source said when this issue went: it is archived there too, so a return from the trash is a change.
+        await writeRefs(
+          tx,
+          env,
+          'issue',
+          archive.map((m) => ({
+            id: m.id,
+            externalId: m.externalId,
+            url: null,
+            base: { ...(here.get(m.id)?.base ?? {}), archivedAt: fingerprint(at.toISOString()) },
+          })),
+        );
+        env.counts.issue.update += archive.length;
+      }
+    }
+
+    const gone = await missingComments(tx, env, t.id);
+    if (gone.length > 0) {
+      const ids = gone.map((m) => m.id);
+      await lockRows(tx, w, 'comment', ids);
+      const here = await loadHere(tx, w, 'comment', ids);
+      const tombstones: string[] = [];
+      const files = new Set<string>();
+      for (const m of gone) {
+        const row = here.get(m.id);
+        if (!row || row.fields.deletedAt !== null) continue;
+        if (changedHere(row)) {
+          env.notes.push(
+            noteOf('changed_here_gone_there', 'warning', 'comment', {
+              teamExternalId: t.externalId,
+              identifier: m.externalId,
+              data: {},
+            }),
+          );
+          continue;
+        }
+        tombstones.push(m.id);
+        for (const f of embedIds(row.fields.body)) files.add(f);
+      }
+      if (tombstones.length > 0) {
+        await tx
+          .delete(commentEdit)
+          .where(and(eq(commentEdit.workspaceId, w), inArray(commentEdit.commentId, tombstones)));
+        await tx
+          .update(comment)
+          .set({ body: '', reactions: {}, deletedAt: env.now })
+          .where(and(eq(comment.workspaceId, w), inArray(comment.id, tombstones)));
+        after.push(...(await releaseFiles(tx, env, [...files])));
+        env.counts.comment.update += tombstones.length;
+      }
+    }
+  }
+  env.afterCommit.push(...after);
+  await writeNotes(tx, env, env.notes.splice(0));
+}

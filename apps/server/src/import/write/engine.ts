@@ -15,6 +15,7 @@ import { mapItem } from '../map/index.ts';
 import type { MapContext, Mapped, SourceItem } from '../map/types.ts';
 import { type Base, type Decision, decideObject, type Policy } from '../merge.ts';
 import type { PhaseContext } from '../phase.ts';
+import { labelOf, short } from '../plan.ts';
 
 export type Done = Extract<Mapped, { fields: unknown }>;
 export type Counts = ImportCounts[ImportKind];
@@ -235,6 +236,19 @@ export async function decideBatch(
     else if (decision.conflicts.length > 0) counts.conflict++;
     else if (decision.op === 'update') counts.update++;
     else counts.same++;
+    // What both sides changed is listed again at every run. The planning step listed what it saw; a line that is
+    // already in the report is not written twice (see `writeNotes`), a conflict that appeared since is.
+    for (const c of decision.conflicts) {
+      env.notes.push({
+        code: 'conflict',
+        severity: 'warning',
+        kind,
+        teamExternalId: full.teamExternalId,
+        identifier: labelOf(kind, full.externalId, full.fields, env.map),
+        url: full.url,
+        data: { field: c.field, source: short(c.source), here: short(c.here) },
+      });
+    }
     planned.push({ item, mapped, here, decision, full });
   }
   return { planned, rows };

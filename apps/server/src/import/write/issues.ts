@@ -32,6 +32,7 @@ import {
   writeRefs,
 } from './engine.ts';
 import { dropUnusedFiles } from './files.ts';
+import { changedHere, moveIssue } from './moves.ts';
 
 export const BLOCK_ISSUES = 200;
 
@@ -88,6 +89,7 @@ export async function writeIssueBatch(
   const itemOf = new Map(items.map((i) => [i.externalId, i]));
 
   for (const p of planned) {
+    keepOpenWhenEdited(env, p);
     const { op } = p.decision;
     if (op === 'update') await updateIssue(tx, env, p);
     if (op !== 'create' && op !== 'update') continue;
@@ -173,10 +175,45 @@ export async function writeIssueBatch(
   await writeNotes(tx, env, env.notes.splice(0));
 }
 
+/**
+ * A trashed issue is archived here only when nobody changed it here: the source putting it in the trash is not a reason
+ * to hide what a person worked on. It is listed instead, at every run, and its base does not move.
+ */
+function keepOpenWhenEdited(env: Env, p: Planned): void {
+  const { decision, here } = p;
+  if (decision.op !== 'update' || !here) return;
+  if (typeof decision.set.archivedAt !== 'string' || here.fields.archivedAt !== null) return;
+  if (!changedHere(here)) return;
+  delete decision.set.archivedAt;
+  const was = here.base?.archivedAt;
+  if (was === undefined) delete decision.nextBase.archivedAt;
+  else decision.nextBase.archivedAt = was;
+  env.notes.push(
+    noteOf('changed_here_gone_there', 'warning', 'issue', {
+      teamExternalId: p.full.teamExternalId,
+      identifier: env.map.issues.get(p.full.externalId)?.identifier ?? p.full.externalId,
+      url: p.full.url,
+      data: {},
+    }),
+  );
+  const changesSets = Object.values(decision.sets).some(
+    (s) => s.add.length > 0 || s.remove.length > 0,
+  );
+  if (Object.keys(decision.set).length > 0 || changesSets) return;
+  const counts = env.counts.issue;
+  counts.update--;
+  const same = JSON.stringify(decision.nextBase) === JSON.stringify(here.base ?? {});
+  decision.op = same ? 'same' : 'rebase';
+  counts.same++;
+}
+
 /** The columns an update changes. A change of place is a move: the children follow in the same statement. */
 async function updateIssue(tx: Tx, env: Env, p: Planned): Promise<void> {
   const set = { ...p.decision.set };
-  if ('place' in set) throw new Error('an issue that changed team is moved by its own step');
+  if ('place' in set) {
+    await moveIssue(tx, env, p);
+    return;
+  }
   const columns = toColumns('issue', set);
   if (Object.keys(columns).length === 0) return;
   await tx

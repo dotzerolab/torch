@@ -16,6 +16,7 @@ import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable } from './engine.ts';
 import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
+import { writeMissing } from './moves.ts';
 import { writePeople } from './people.ts';
 
 export type StageId =
@@ -36,6 +37,7 @@ export type StageId =
   | 'comment-roots'
   | 'comment-replies'
   | 'link'
+  | 'missing'
   | 'counters';
 
 export type WriteState = {
@@ -121,6 +123,11 @@ export const STAGES: readonly Stage[] = [
   attached('comment-roots', 'comment', NO_PARENT),
   attached('comment-replies', 'comment', HAS_PARENT),
   attached('link', 'link'),
+  {
+    id: 'missing',
+    block: 0,
+    run: (tx, env) => writeMissing(tx, env),
+  },
   {
     id: 'counters',
     block: 0,
