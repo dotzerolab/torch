@@ -1,6 +1,9 @@
 // The behaviour every FileStorage must have, run against the in-memory fake and against the real S3 client. A test file
 // calls `describeStorageContract` with a factory; `upload` puts bytes at a key the way a browser would (a real HTTP
 // upload to a presigned request for S3, a direct put for the fake).
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FileStorage } from './storage.ts';
 
@@ -13,6 +16,14 @@ export type ContractWorld = {
 
 const keyOf = () => `contract/${crypto.randomUUID()}`;
 const bytes = (...values: number[]) => new Uint8Array(values);
+
+/** A file on disk for `put`, removed with `done()`. */
+async function tempFile(content: Uint8Array): Promise<{ path: string; done(): Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), 'storage-contract-'));
+  const path = join(dir, 'file');
+  await writeFile(path, content);
+  return { path, done: () => rm(dir, { recursive: true, force: true }) };
+}
 
 export function describeStorageContract(
   name: string,
@@ -109,6 +120,70 @@ export function describeStorageContract(
       } finally {
         await world.storage.remove(from);
         await world.storage.remove(to);
+        await world.cleanup();
+      }
+    });
+
+    it('put writes a file from disk: bytes, size and type are the ones given, and a second put replaces the first', async () => {
+      const world = await make();
+      const key = keyOf();
+      const first = await tempFile(bytes(1, 2, 3, 4, 5, 6, 7, 8));
+      const second = await tempFile(bytes(9, 9, 9));
+      try {
+        await world.storage.put({ key, path: first.path, size: 8, contentType: 'image/png' });
+
+        expect(await world.storage.head(key)).toEqual({ size: 8, contentType: 'image/png' });
+        expect([...(await world.storage.readStart(key, 3))]).toEqual([1, 2, 3]);
+
+        await world.storage.put({
+          key,
+          path: second.path,
+          size: 3,
+          contentType: 'application/octet-stream',
+        });
+
+        expect(await world.storage.head(key)).toEqual({
+          size: 3,
+          contentType: 'application/octet-stream',
+        });
+      } finally {
+        await world.storage.remove(key);
+        await first.done();
+        await second.done();
+        await world.cleanup();
+      }
+    });
+
+    it('put refuses a file whose size is not the size given, and creates nothing', async () => {
+      const world = await make();
+      const key = keyOf();
+      const file = await tempFile(bytes(1, 2, 3));
+      try {
+        await expect(
+          world.storage.put({ key, path: file.path, size: 4, contentType: 'text/plain' }),
+        ).rejects.toThrow();
+        await expect(
+          world.storage.put({ key, path: file.path, size: 2, contentType: 'text/plain' }),
+        ).rejects.toThrow();
+
+        expect(await world.storage.head(key)).toBeNull();
+      } finally {
+        await world.storage.remove(key);
+        await file.done();
+        await world.cleanup();
+      }
+    });
+
+    it('put of a file that is not there fails and creates nothing', async () => {
+      const world = await make();
+      const key = keyOf();
+      try {
+        await expect(
+          world.storage.put({ key, path: '/nonexistent/file', size: 1, contentType: 'text/plain' }),
+        ).rejects.toThrow();
+
+        expect(await world.storage.head(key)).toBeNull();
+      } finally {
         await world.cleanup();
       }
     });

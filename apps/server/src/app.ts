@@ -16,6 +16,7 @@ import { readHandoffLimits } from './handoffs/files/limits.ts';
 import { createHandoffFileRoutes } from './handoffs/files/routes.ts';
 import { createHandoffRoutes } from './handoffs/routes.ts';
 import { createPeopleViewRoutes } from './handoffs/team-routes.ts';
+import { createEmbeddedFileRoutes } from './import/files/routes.ts';
 import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
@@ -261,6 +262,10 @@ export function createApp(deps: AppDeps): App {
     app.route(
       '/api',
       createAttachmentRoutes({ orm: deps.db.orm, auth: deps.auth, files: deps.files }),
+    );
+    app.route(
+      '/api',
+      createEmbeddedFileRoutes({ orm: deps.db.orm, auth: deps.auth, files: deps.files }),
     );
     app.route('/api', createDocumentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createLabelRoutes({ orm: deps.db.orm, auth: deps.auth }));

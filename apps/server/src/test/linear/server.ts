@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import {
   buildSchema,
@@ -91,6 +92,8 @@ export type FakeLinear = {
     for(user: string, options?: { teamIds?: string[] }): string;
   };
   fileUrl(name: string): string;
+  /** The port of the files host. */
+  filesPort: number;
   stop(): Promise<void>;
 };
 
@@ -106,7 +109,11 @@ type Principal = { userId: string; teamIds: string[] | null };
 export async function startFakeLinear(
   world: LinearWorld,
   faults: Faults = {},
-  options: { host?: string } = {},
+  options: {
+    host?: string;
+    /** Serves the files host over TLS with this throw-away certificate, as the real one is (downloads need it). */
+    filesTls?: { key: string; cert: string };
+  } = {},
 ): Promise<FakeLinear> {
   const host = options.host ?? '127.0.0.1';
   if (!isLoopbackAddress(host)) {
@@ -128,11 +135,14 @@ export async function startFakeLinear(
   let points = 0;
 
   // ---- the files host
-  const files = createServer((req, res) => {
+  const serveFiles = (req: IncomingMessage, res: ServerResponse) => {
     void serveFile(req, res).catch(() => res.destroy());
-  });
+  };
+  const files = options.filesTls
+    ? createTlsServer(options.filesTls, serveFiles)
+    : createServer(serveFiles);
   const filePort = await listen(files, host);
-  const fileBase = `http://127.0.0.1:${filePort}/`;
+  const fileBase = `${options.filesTls ? 'https' : 'http'}://127.0.0.1:${filePort}/`;
 
   async function serveFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
     record(fileRequests, req, '');
@@ -346,6 +356,7 @@ export async function startFakeLinear(
     faults,
     keys: { owner, outsider, for: mint },
     fileUrl: (name) => `${fileBase}${encodeURIComponent(name)}`,
+    filesPort: filePort,
     async stop() {
       for (const server of [api, files]) {
         server.closeAllConnections();

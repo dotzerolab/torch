@@ -1,6 +1,7 @@
 // The shape every step of a run has: it gets a context and does its work, saving where it is as it goes, so a run that
 // is stopped at any moment picks up from the last save. A phase never reads the key itself; it asks `key()` when it
 // needs to call the source, and the key is not kept anywhere in the context.
+import type { LookupFunction } from 'node:net';
 import type { ImportRunRow } from '@torch/shared/db/schema';
 import type { ImportNote, ImportOptions, ImportProgress } from '@torch/shared/import-access';
 import type { Orm, Tx } from '../db.ts';
@@ -11,8 +12,14 @@ export type ImportHttp = {
   apiUrl: string;
   /** Hosts a file may be fetched from. Anything else is refused before a request is made. */
   fileHosts: readonly string[];
-  /** Test code only: a certificate authority for a stand-in server on this machine. Never set in production. */
-  localTest?: { ca?: string };
+  /**
+   * Test code only: a stand-in server on this machine. `ca` is its throw-away certificate, `lookup` answers for the
+   * host names of the files (so a name written in a row reaches the stand-in), `port` is where it listens and `hosts`
+   * are the only names that may reach it: every other address goes through the full checks, so a test of a refusal is
+   * a test of the real rules. Never set in production: nothing reads it from the environment or a request, and the
+   * files that may name it are pinned by a test.
+   */
+  localTest?: { ca?: string; lookup?: LookupFunction; port?: number; hosts?: readonly string[] };
 };
 
 /** The one place the real source's addresses are written. Not read from the environment, not changeable. */

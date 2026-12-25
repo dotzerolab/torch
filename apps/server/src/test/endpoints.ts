@@ -48,6 +48,13 @@ import { openSession } from './admin-helpers.ts';
 import { testBrand } from './auth-app.ts';
 import { CYCLE_ENDPOINTS } from './endpoints-cycles.ts';
 import { HANDOFF_FILE_ENDPOINTS, handoffFileRows } from './endpoints-handoff-files.ts';
+import {
+  EMBEDDED_FILE_ENDPOINTS,
+  EMBEDDED_FILE_PLACEHOLDERS,
+  EMBEDDED_FILE_UNUSED,
+  type EmbeddedFileKey,
+  embeddedFileRows,
+} from './endpoints-import.ts';
 import { PROJECT_ENDPOINTS } from './endpoints-projects.ts';
 import { TRIAGE_ENDPOINTS } from './endpoints-triage.ts';
 import { addMember, createWorkspaceFixture } from './fixtures.ts';
@@ -207,7 +214,7 @@ export type Ids = {
   triageIssueId: string;
   privateTriageIssueId: string;
   ownerOnlyTriageIssueId: string;
-};
+} & Record<EmbeddedFileKey, string>; // files embedded in texts: see `endpoints-import.ts`
 
 export type EndpointCase = {
   /** Unique; the key of the hand-written rows in `matrix.test.ts`. */
@@ -350,6 +357,7 @@ export const PLACEHOLDER_IDS: Ids = {
   triageIssueId: ':issueId',
   privateTriageIssueId: ':issueId',
   ownerOnlyTriageIssueId: ':issueId',
+  ...EMBEDDED_FILE_PLACEHOLDERS,
 };
 
 /** `METHOD /route/pattern`, the form `listRoutes` entries are compared in. */
@@ -1616,6 +1624,7 @@ export const ENDPOINTS: EndpointCase[] = [
   ...CYCLE_ENDPOINTS,
   ...PROJECT_ENDPOINTS,
   ...TRIAGE_ENDPOINTS,
+  ...EMBEDDED_FILE_ENDPOINTS,
 ];
 
 // ---- the world ----
@@ -1804,6 +1813,7 @@ export async function newAttempt(
     triageIssueId: UNUSED,
     privateTriageIssueId: UNUSED,
     ownerOnlyTriageIssueId: UNUSED,
+    ...EMBEDDED_FILE_UNUSED(UNUSED),
   };
 
   const deactivated = async (memberRole: 'member' | 'admin') => {
@@ -2227,6 +2237,7 @@ export async function newAttempt(
     ids,
   );
   await planningRows(orm, ws, actor.id, uid, needs, ids);
+  await embeddedFileRows({ orm, ws, uid, needs }, ids);
   if (needs.has('inviteId')) ids.inviteId = await pendingInvite('member');
   if (needs.has('adminInviteId')) ids.adminInviteId = await pendingInvite('admin');
   return { cookie, ids };

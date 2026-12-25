@@ -86,6 +86,7 @@ import { useSharedDatabase } from '../test/shared-database.ts';
 import { type HttpRow, http } from './http-row.ts';
 import { CYCLE_HTTP_ROWS } from './http-rows-cycles.ts';
 import { HANDOFF_FILE_HTTP_ROWS } from './http-rows-handoff-files.ts';
+import { IMPORT_HTTP_ROWS } from './http-rows-import.ts';
 import { PROJECT_HTTP_ROWS } from './http-rows-projects.ts';
 import { TRIAGE_HTTP_ROWS } from './http-rows-triage.ts';
 
@@ -1565,6 +1566,7 @@ const HTTP_ROWS: HttpRow[] = [
   ...CYCLE_HTTP_ROWS,
   ...PROJECT_HTTP_ROWS,
   ...TRIAGE_HTTP_ROWS,
+  ...IMPORT_HTTP_ROWS,
 ];
 
 describe('permission matrix over HTTP: completeness', () => {

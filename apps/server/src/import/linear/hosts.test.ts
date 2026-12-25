@@ -61,11 +61,12 @@ describe('hosts', () => {
     expect([...hosts].sort()).toEqual(['api.linear.app', 'uploads.linear.app']);
   });
 
-  it('only the client sends the key', () => {
+  it('only the client and the file download send the key', () => {
     const holders = SERVER_FILES.filter((path) =>
       /\bauthorization\b/i.test(readFileSync(path, 'utf8')),
     );
-    expect(holders.map((path) => relative(IMPORT_DIR, path))).toEqual([
+    expect(holders.map((path) => relative(IMPORT_DIR, path)).sort()).toEqual([
+      join('files', 'download.ts'),
       join('linear', 'client.ts'),
     ]);
   });
