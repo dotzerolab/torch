@@ -41,6 +41,11 @@ type Reader = Pick<Orm, 'select'>;
 export const SOURCE = 'linear';
 
 export type HereEntry = HereRow & { base: Base | null };
+/**
+ * The rows found, and `gone`: the ids that have a reference left by an earlier run but no row. A person deleted them
+ * here (links, relations, milestones, templates and views are really deleted), and they must stay deleted.
+ */
+export type HereRows = Map<string, HereEntry> & { gone: Map<string, Base> };
 
 const iso = (value: Date | null): string | null => (value ? value.toISOString() : null);
 const sortedIds = (rows: string[]): string[] => [...new Set(rows)].sort();
@@ -152,8 +157,10 @@ export async function loadHere(
   workspaceId: string,
   kind: ImportKind,
   ids: string[],
-): Promise<Map<string, HereEntry>> {
-  const out = new Map<string, HereEntry>();
+): Promise<HereRows> {
+  const out: HereRows = Object.assign(new Map<string, HereEntry>(), {
+    gone: new Map<string, Base>(),
+  });
   if (ids.length === 0 || kind === 'user') return out;
   const put = (
     id: string,
@@ -597,5 +604,6 @@ export async function loadHere(
       break;
     }
   }
+  for (const [id, base] of bases) if (!out.has(id)) out.gone.set(id, base ?? {});
   return out;
 }

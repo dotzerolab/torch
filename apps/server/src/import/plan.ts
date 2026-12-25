@@ -385,10 +385,23 @@ export function createPlanPhase(options: PlanOptions = {}): Phase {
           const decision: Decision = decideObject(
             mapped,
             hereEntry,
-            hereEntry?.base ?? null,
+            hereEntry?.base ?? here.gone.get(mapped.id) ?? null,
             policy,
           );
           const identifier = labelOf(kind, row.externalId, mapped.fields, map);
+          if (decision.op === 'gone') {
+            counts.skipped++;
+            notes.push({
+              code: 'deleted_here',
+              severity: 'info',
+              kind,
+              teamExternalId: mapped.teamExternalId,
+              identifier,
+              url: mapped.url,
+              data: {},
+            });
+            continue;
+          }
           if (decision.op === 'create') counts.create++;
           else if (decision.conflicts.length > 0) counts.conflict++;
           else if (decision.op === 'update') counts.update++;

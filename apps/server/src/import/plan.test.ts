@@ -1,6 +1,17 @@
-import { importNote, issue, issueLabel, member } from '@torch/shared/db/schema';
+import {
+  externalRef,
+  importNote,
+  issue,
+  issueLabel,
+  issueLink,
+  issueRelation,
+  issueTemplate,
+  member,
+  projectMilestone,
+  savedView,
+} from '@torch/shared/db/schema';
 import type { ImportOptions } from '@torch/shared/import-access';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Orm } from '../db.ts';
 import { addMember } from '../test/fixtures.ts';
@@ -417,6 +428,97 @@ describe.skipIf(!databaseUrl)('planPhase (Postgres)', () => {
       expect(decision.set).toEqual({});
       expect(decision.sets.labels).toEqual({ add: [], remove: [] });
     }, 90_000);
+
+    describe('what a person deletes here', () => {
+      const KINDS = ['link', 'relation', 'milestone', 'template', 'view'] as const;
+      const TABLES = {
+        link: issueLink,
+        relation: issueRelation,
+        milestone: projectMilestone,
+        template: issueTemplate,
+        view: savedView,
+      } as const;
+
+      async function deletedHere() {
+        const w = await imported();
+        const ids = {} as Record<(typeof KINDS)[number], string>;
+        for (const kind of KINDS) {
+          const entry = w.list.find((e) => e.mapped.kind === kind);
+          if (!entry) throw new Error(`no ${kind} in the small world`);
+          ids[kind] = entry.mapped.id;
+          await w.db.orm.delete(TABLES[kind]).where(eq(TABLES[kind].id, entry.mapped.id));
+        }
+        return { ...w, ids };
+      }
+
+      for (const policy of ['keep_local', 'take_source'] as const) {
+        it(`stays deleted at the next dry run, counted once as skipped, under ${policy}`, async () => {
+          const { db, staged, options, ids } = await deletedHere();
+          const mine = { ...options, conflicts: policy };
+          const second = await copyRun(db.orm, staged.run.runId, 'dry_run', mine);
+          await planPhase(await contextFor(db.orm, second, mine));
+          const summary = (await runRow(db.orm, second)).summary as {
+            counts: Record<string, Record<string, number>>;
+          };
+          for (const kind of KINDS) {
+            expect(summary.counts[kind]?.create, kind).toBe(0);
+            expect(summary.counts[kind]?.update, kind).toBe(0);
+          }
+          const gone = (await notesOf(db.orm, second)).filter((n) => n.code === 'deleted_here');
+          expect(gone.map((n) => n.kind).sort()).toEqual([...KINDS].sort());
+          expect(gone.every((n) => n.severity === 'info')).toBe(true);
+          // Nothing was written: the rows are still gone.
+          for (const kind of KINDS) {
+            const rows = await db.orm
+              .select()
+              .from(TABLES[kind])
+              .where(eq(TABLES[kind].id, ids[kind]));
+            expect(rows, kind).toEqual([]);
+          }
+        }, 90_000);
+      }
+
+      it('is counted as skipped, and what hangs on a deleted milestone keeps what is here without a conflict', async () => {
+        const { db, staged, options, ids } = await deletedHere();
+        const second = await copyRun(db.orm, staged.run.runId, 'dry_run', options);
+        await planPhase(await contextFor(db.orm, second, options));
+        const summary = (await runRow(db.orm, second)).summary as {
+          counts: Record<string, Record<string, number>>;
+        };
+        for (const kind of KINDS) {
+          const c = summary.counts[kind] as Record<string, number>;
+          expect(c.skipped ?? 0, kind).toBeGreaterThanOrEqual(1);
+          expect((c.same ?? 0) + (c.skipped ?? 0), kind).toBe(c.found);
+        }
+        expect(summary.counts.issue).toMatchObject({ create: 0, update: 0, conflict: 0 });
+        expect((await notesOf(db.orm, second)).filter((n) => n.code === 'conflict')).toEqual([]);
+        void ids;
+      }, 90_000);
+
+      it('an object that never was here is still created', async () => {
+        const { db, staged, options, ids, workspaceId } = await deletedHere();
+        // Take away the reference of the link too: the run never knew it.
+        await db.orm
+          .delete(externalRef)
+          .where(
+            and(eq(externalRef.workspaceId, workspaceId), eq(externalRef.subjectId, ids.link)),
+          );
+        const second = await copyRun(db.orm, staged.run.runId, 'dry_run', options);
+        await planPhase(await contextFor(db.orm, second, options));
+        const summary = (await runRow(db.orm, second)).summary as {
+          counts: Record<string, Record<string, number>>;
+        };
+        expect(summary.counts.link?.create).toBe(1);
+        expect(summary.counts.relation?.create).toBe(0);
+        const gone = (await notesOf(db.orm, second)).filter((n) => n.code === 'deleted_here');
+        expect(gone.map((n) => n.kind).sort()).toEqual([
+          'milestone',
+          'relation',
+          'template',
+          'view',
+        ]);
+      }, 90_000);
+    });
 
     it('an edit here and a change there to the same field is a conflict in the report, with the issue and its team', async () => {
       const { db, staged, options, workspaceId } = await imported();

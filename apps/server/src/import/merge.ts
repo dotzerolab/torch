@@ -81,7 +81,7 @@ export type HereRow = { fields: Record<string, unknown>; sets: Record<string, st
 export type Conflict = { field: string; source: unknown; here: unknown };
 export type Policy = { conflicts: 'keep_local' | 'take_source' };
 export type Decision = {
-  op: 'create' | 'update' | 'rebase' | 'same';
+  op: 'create' | 'update' | 'rebase' | 'same' | 'gone';
   /** Fields to write. */
   set: Record<string, unknown>;
   /** Members to add to and remove from each set. */
@@ -107,6 +107,10 @@ export function decideObject(
   base: Base | null,
   policy: Policy,
 ): Decision {
+  if (here === null && base !== null) {
+    // A reference of an earlier run, and no row: somebody deleted it here. It stays deleted, whatever the policy.
+    return { op: 'gone', set: {}, sets: {}, nextBase: base, conflicts: [] };
+  }
   if (here === null) {
     return {
       op: 'create',

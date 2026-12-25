@@ -123,6 +123,7 @@ export const IMPORT_NOTE_CODES = [
   'moved_into_text',
   'reaction_dropped',
   'not_imported',
+  'deleted_here',
 ] as const;
 export type ImportNoteCode = (typeof IMPORT_NOTE_CODES)[number];
 

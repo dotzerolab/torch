@@ -145,6 +145,20 @@ describe('decideObject', () => {
     expect(d.conflicts).toEqual([]);
   });
 
+  it('a reference with a base and no row is deleted here: nothing to write, under both policies', () => {
+    const m = mapped({ title: 'two' }, { labels: ['a'] });
+    const base = baseOf(mapped({ title: 'one' }, { labels: ['a'] }));
+    for (const policy of [KEEP, TAKE]) {
+      expect(decideObject(m, null, base, policy)).toMatchObject({
+        op: 'gone',
+        set: {},
+        sets: {},
+        conflicts: [],
+        nextBase: base,
+      });
+    }
+  });
+
   it('changed only there: take it; changed only here: keep it; both to the same: only the base moves', () => {
     const base = baseOf(mapped({ title: 'one', priority: 1, estimate: 2 }));
     const m = mapped({ title: 'two', priority: 1, estimate: 3 });
