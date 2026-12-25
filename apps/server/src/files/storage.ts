@@ -2,6 +2,8 @@
 // request this module presigned (the storage enforces the size range and the type itself), the server then verifies
 // the stored object, and reads are a redirect to a short-lived signed URL minted after the permission check.
 // Nothing here logs a URL, a key or a field: a signed request is a bearer credential for its lifetime.
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import {
   CopyObjectCommand,
   CreateBucketCommand,
@@ -11,6 +13,7 @@ import {
   HeadObjectCommand,
   PutBucketCorsCommand,
   PutBucketLifecycleConfigurationCommand,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
@@ -51,6 +54,12 @@ export type FileStorage = {
    * replaces whatever the target held. False when the source does not exist; nothing is created then.
    */
   copy(fromKey: string, toKey: string): Promise<boolean>;
+  /**
+   * Writes the file at `path` (exactly `size` bytes) as the object `key`, with the stored type `contentType`, replacing
+   * whatever the key held. Used by the server itself for files it fetched (an import); a file whose size is not `size`
+   * is refused and nothing is written. The bytes are streamed from disk, never held in memory.
+   */
+  put(input: { key: string; path: string; size: number; contentType: string }): Promise<void>;
   /** Deletes an object; a missing key is not an error. */
   remove(key: string): Promise<void>;
 };
@@ -154,6 +163,25 @@ export function createS3Storage(config: StorageConfig): FileStorage {
       } catch (error) {
         if (isMissing(error)) return false;
         throw error;
+      }
+    },
+
+    async put({ key, path, size, contentType }) {
+      // The length is sent with the request, so a file that is not the size we were told must not reach the storage.
+      if ((await stat(path)).size !== size) throw new Error('the file is not the size given');
+      const body = createReadStream(path);
+      try {
+        await inside.send(
+          new PutObjectCommand({
+            Bucket,
+            Key: key,
+            Body: body,
+            ContentLength: size,
+            ContentType: contentType,
+          }),
+        );
+      } finally {
+        body.destroy();
       }
     },
 

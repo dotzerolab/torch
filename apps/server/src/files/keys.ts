@@ -25,3 +25,10 @@ export const handoffFinalKeyOf = (workspaceId: string, fileId: string) =>
  */
 export const handoffAttemptKeyOf = (workspaceId: string, fileId: string, attemptId: string) =>
   `workspaces/${workspaceId}/handoffs/${fileId}/${attemptId}`;
+
+/**
+ * The key of a file an import copied in: one per row of `embedded_file` (the column is unique), written by the server
+ * alone. Outside the staging prefix, so the bucket never expires it.
+ */
+export const importedFileKeyOf = (workspaceId: string, embeddedFileId: string) =>
+  `workspaces/${workspaceId}/imported/${embeddedFileId}`;
