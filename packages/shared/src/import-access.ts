@@ -189,7 +189,7 @@ export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
  * Why a run is not going on (`paused`) or has ended (`failed`). A code only, never a message of the source.
  * `unauthorized`, `key_expired`: type a key of the same organization to resume. `retry`: the source or the database did not
  * answer; the run picks itself up (`retry.at`). `blocked`: the report holds a blocker. `too_many_issues`: more than the
- * limit. `gave_up`: five retries did not help. `idle_expired`: nobody came back within a day.
+ * limit. `gave_up`: five retries did not help. `idle_expired`: nobody came back within a day. `starter_changed`: the person who started it may not any more.
  */
 export const IMPORT_RUN_ERROR_CODES = [
   'unauthorized',
@@ -201,6 +201,8 @@ export const IMPORT_RUN_ERROR_CODES = [
   'idle_expired',
   /** A step of the run is not part of this build. */
   'not_ready',
+  /** Whoever started the run is no longer an owner or an administrator. */
+  'starter_changed',
 ] as const;
 export type ImportRunErrorCode = (typeof IMPORT_RUN_ERROR_CODES)[number];
 

@@ -10,10 +10,14 @@ import { readStorageConfig, StorageConfigError } from './files/config.ts';
 import { createS3Storage } from './files/storage.ts';
 import { readHandoffLimits } from './handoffs/files/limits.ts';
 import { startHandoffRelease } from './handoffs/release.ts';
+import { createImportPhases } from './import/phases.ts';
+import { startImportRunner } from './import/runs/runner.ts';
+import { tlsChecksOff } from './import/runs/tls.ts';
 import { createSmtpMailer } from './mail/mailer.ts';
 import { startNotificationConsumer } from './notifications/schedule.ts';
 import { McpConfigError, readMcpConfig } from './oauth/config.ts';
 import { readSecretsConfig, SecretsConfigError } from './secrets/config.ts';
+import { createAccessBus } from './sync/access-bus.ts';
 import { ElectricConfigError, readElectricConfig } from './sync/config.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -76,6 +80,13 @@ try {
   process.exit(1);
 }
 if (!secrets.key) console.info('SECRETS_KEY is not set: the import is off');
+// The import sends a key to another tool over https; with certificate checks turned off that would go to an unverified
+// host, so the import refuses to start or connect while it is (an internal certificate goes in NODE_EXTRA_CA_CERTS).
+if (secrets.key && tlsChecksOff(process.env)) {
+  console.warn(
+    'NODE_TLS_REJECT_UNAUTHORIZED=0: the import is refused while certificate checks are off (use NODE_EXTRA_CA_CERTS for an internal certificate)',
+  );
+}
 
 // Attachments need object storage. Without S3_ENDPOINT the server runs without them and says so.
 let storageConfig: ReturnType<typeof readStorageConfig>;
@@ -109,7 +120,20 @@ if (db && !mailer)
 const auth =
   db && config ? createSessionActorResolver({ orm: db.orm, appUrl: config.appUrl }) : undefined;
 // The same resolver feeds the sync proxy and the mutation routes: one session decides what a request may see and change.
-const app = createApp({ brand, db, config, mailer, auth, electric, files, handoffLimits, mcp });
+// ONE access bus for the app and the import runner: publishing an import must end the open sync requests of this process.
+const accessBus = createAccessBus();
+const app = createApp({
+  brand,
+  db,
+  config,
+  mailer,
+  auth,
+  electric,
+  files,
+  handoffLimits,
+  mcp,
+  accessBus,
+});
 const server = serve({ fetch: app.fetch, port });
 
 console.info(`server listening on port ${port}`);
@@ -127,14 +151,32 @@ const stopEmail =
 // Cycles: starts, closes and rolls over the cycles whose time has come, and keeps the upcoming ones planned (every minute).
 const stopCycles = db ? startCycleSchedule(db.orm) : undefined;
 
+// Imports: runs one at a time in this process (every 2 seconds it looks for work and sweeps expired keys). Off without SECRETS_KEY.
+const stopImports =
+  db && secrets.key
+    ? startImportRunner({
+        orm: db.orm,
+        secrets,
+        storage: files,
+        accessBus,
+        phases: createImportPhases({
+          limits: { maxFileBytes: secrets.maxFileBytes, maxTotalBytes: secrets.maxTotalBytes },
+        }),
+        tlsChecksOff: () => tlsChecksOff(process.env),
+        log: (event) => console.info('import:', JSON.stringify(event)),
+      })
+    : undefined;
+
 function shutdown() {
   stopCleanup?.();
   stopHandoffRelease?.();
   stopNotifications?.();
   stopEmail?.();
   stopCycles?.();
+  // The step in progress is told to stop and given a few seconds; its lease lapses and the next process takes the run over.
+  const imports = stopImports?.() ?? Promise.resolve();
   server.close(() => {
-    void (db ? db.close() : Promise.resolve()).finally(() => process.exit(0));
+    void imports.then(() => (db ? db.close() : Promise.resolve())).finally(() => process.exit(0));
   });
 }
 process.on('SIGTERM', shutdown);
