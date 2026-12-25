@@ -305,3 +305,14 @@
   color: var(--fg-subtle);
   font-size: var(--text-sm);
 }
+
+/* A file an import copied into a text: a picture is as wide as its text lets it be and at most 480px high. */
+.md .md-embedded-image {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  height: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}

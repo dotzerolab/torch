@@ -1,7 +1,8 @@
 // The one renderer of Markdown that other people wrote (comments, documents, and later descriptions). It renders what
 // Markdown means and nothing else: no raw HTML (it is dropped, not escaped into view), links only to http, https and mailto
 // opened with `noopener noreferrer` and no referrer, an image shown as the link text of its alt (nothing is fetched on
-// reading, so no remote image can report who read it), task boxes that cannot be ticked. There is no
+// reading, so no remote image can report who read it) except a file of this workspace written as `embed:<uuid>`, which is
+// shown from the server's own address (see `EmbeddedFile.tsx`), task boxes that cannot be ticked. There is no
 // `dangerouslySetInnerHTML` anywhere. An `@handle` and an identifier such as `ENG-12` are plain text beside the words; they
 // are drawn as a highlight and as a link inside the app only when the reader can see the person's team and the issue's.
 import { type ComponentProps, type MouseEvent, type ReactNode, useMemo } from 'react';
@@ -9,6 +10,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cx } from '../design/cx.ts';
 import { navigate } from '../navigation.ts';
+import { EmbeddedFileLink, EmbeddedImage, embeddedFileId } from './EmbeddedFile.tsx';
 import { ISSUE_KEY, splitIssueRefs } from './issue-refs.ts';
 import './comments.css';
 
@@ -98,7 +100,12 @@ const remarkIssueRefs = (keys: ReadonlySet<string>) =>
     );
   });
 
+/** What a link or an image may carry: a web address, or a strict `embed:<uuid>`; anything else is dropped. */
+const allowedUrl = (url: string) => (embeddedFileId(url) ? url.trim() : safeUrl(url));
+
 function Link({ href, children }: { href?: string; children?: ReactNode }) {
+  const embedded = embeddedFileId(href);
+  if (embedded) return <EmbeddedFileLink id={embedded}>{children}</EmbeddedFileLink>;
   const safe = safeUrl(href);
   if (!safe) return <span>{children}</span>;
   return (
@@ -111,6 +118,8 @@ function Link({ href, children }: { href?: string; children?: ReactNode }) {
 /** An image is never loaded: it reads as a link to it when its address is a web one, else as its alt text. */
 function Picture({ src, alt }: { src?: string | Blob; alt?: string }) {
   const address = typeof src === 'string' ? src.trim() : '';
+  const embedded = embeddedFileId(address);
+  if (embedded) return <EmbeddedImage id={embedded} alt={alt ?? ''} />;
   const label = alt || address;
   if (!SAFE_WEB.test(address)) return <span>{alt}</span>;
   return <Link href={address}>{label}</Link>;
@@ -164,12 +173,7 @@ export function MarkdownContent({
   }, [mentions, issueKeys]);
   return (
     <div className={cx('md', className)}>
-      <Markdown
-        remarkPlugins={plugins}
-        skipHtml
-        urlTransform={(url) => safeUrl(url)}
-        components={COMPONENTS}
-      >
+      <Markdown remarkPlugins={plugins} skipHtml urlTransform={allowedUrl} components={COMPONENTS}>
         {source}
       </Markdown>
     </div>
