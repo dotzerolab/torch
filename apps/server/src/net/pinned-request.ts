@@ -259,6 +259,9 @@ export function pinnedRequest(url: URL, opts: PinnedRequestOptions): Promise<Inc
             agent: false,
             lookup: pinnedLookup(addresses),
             minVersion: 'TLSv1.2',
+            // Written out: without it Node reads NODE_TLS_REJECT_UNAUTHORIZED, and a server run with it set to 0 (to reach an
+            // internal storage) would send the key to any certificate. `ca` still works, for the throw-away one of a test.
+            rejectUnauthorized: true,
             ...(opts.ca ? { ca: opts.ca } : {}),
           },
           (response: IncomingMessage) => {

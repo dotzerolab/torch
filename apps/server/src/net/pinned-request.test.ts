@@ -201,6 +201,23 @@ describe('pinnedRequest', () => {
     ).toBe('address');
   });
 
+  it('a certificate that is not trusted is refused even when the environment says not to verify, and the server sees no request', async () => {
+    handler = (_req, res) => void res.writeHead(200).end('ok');
+    const before = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+    try {
+      expect(
+        await codeOf(
+          pinnedRequest(url(), local({ ca: undefined, headers: { authorization: 'secret' } })),
+        ),
+      ).toBe('network');
+      expect(hits).toBe(0);
+    } finally {
+      if (before === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = before;
+    }
+  });
+
   it('the port override is a test option: without allowPrivate it is refused', async () => {
     const request = vi.spyOn(https, 'request');
     expect(
