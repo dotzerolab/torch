@@ -48,7 +48,7 @@ async function teamIsVisible(tx: Tx, actor: Actor, teamId: string): Promise<bool
 }
 
 /** Does the person see the object the file belongs to, now? */
-async function seesOwner(
+export async function seesOwner(
   tx: Tx,
   actor: Actor,
   file: { ownerType: string; ownerId: string },
