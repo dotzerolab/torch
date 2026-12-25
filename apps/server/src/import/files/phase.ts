@@ -101,8 +101,13 @@ export function createFilesPhase(options: FilesPhaseOptions): Phase {
         kind: row ? row.ownerType : null,
         teamExternalId: null,
         identifier: null,
-        url: row?.sourceKey.startsWith('https://') ? row.sourceKey : null,
-        data: { ...(row ? { ownerType: row.ownerType } : {}), ...data },
+        // Never the address of a file: at the source it opens for every member of its workspace, whatever the team, and a
+        // note without a team is shown to every admin. The report names the object by our ids; the object does its own check.
+        url: null,
+        data: {
+          ...(row ? { ownerType: row.ownerType, ownerId: row.ownerId, fileId: row.id } : {}),
+          ...data,
+        },
       });
     const flushNotes = async () => {
       if (notes.length === 0) return;
@@ -248,28 +253,35 @@ export function createFilesPhase(options: FilesPhaseOptions): Phase {
       }
 
       if (!result.ok) {
-        const first = group[0] as Row;
         if (result.code === 'local') return endWith('local');
         if (result.code === 'too_large' && limits.maxTotalBytes - bytes < limits.maxFileBytes) {
           return endWith('total'); // not that the file is too large: there is no room left in the run
         }
         await markFailed(group, result.code);
         const tooLarge = result.code === 'too_large';
-        const made = (): ImportNote => ({
-          code: tooLarge ? 'file_too_large' : 'file_failed',
-          severity: 'warning',
-          kind: first.ownerType,
-          teamExternalId: null,
-          identifier: null,
-          url: first.sourceKey.startsWith('https://') ? first.sourceKey : null,
-          data: { ownerType: first.ownerType, code: result.code as string },
-        });
+        // One line per text that holds the file: each of them is missing it.
+        const made = group.map(
+          (row): ImportNote => ({
+            code: tooLarge ? 'file_too_large' : 'file_failed',
+            severity: 'warning',
+            kind: row.ownerType,
+            teamExternalId: null,
+            identifier: null,
+            url: null,
+            data: {
+              ownerType: row.ownerType,
+              ownerId: row.ownerId,
+              fileId: row.id,
+              code: result.code as string,
+            },
+          }),
+        );
         if (result.code === 'forbidden') {
           forbiddenInARow += group.length;
-          forbiddenNotes.push(made());
+          forbiddenNotes.push(...made);
           if (forbiddenInARow >= FORBIDDEN_IN_A_ROW) endWith('forbidden');
         } else {
-          notes.push(made());
+          notes.push(...made);
         }
         return;
       }

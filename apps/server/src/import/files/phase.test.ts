@@ -383,6 +383,54 @@ describe.skipIf(!databaseUrl)('filesPhase', () => {
     });
   });
 
+  it('no note of the phase holds the address of a file, and each names its object by our ids', async () => {
+    const check = async (w: Awaited<ReturnType<typeof world>>) => {
+      const notes = await w.run.notes();
+      expect(notes.length).toBeGreaterThan(0);
+      for (const n of notes) {
+        const text = JSON.stringify(n);
+        expect(text).not.toContain('uploads.linear.app');
+        expect(text).not.toContain('https://');
+        expect(n.url).toBeNull();
+      }
+      return notes;
+    };
+
+    // a missing file, and one that is too large
+    const a = await world({ limits: { maxFileBytes: 10 * 1024 * 1024, maxTotalBytes: 1e9 } });
+    const gone = await a.add('gone.png');
+    const big = await a.add('demo.mp4');
+    await a.call();
+    const notes = await check(a);
+    expect(notes.map((n) => n.data.fileId).sort()).toEqual([gone, big].sort());
+    expect(
+      notes.every((n) => n.data.ownerType === 'issue' && typeof n.data.ownerId === 'string'),
+    ).toBe(true);
+
+    // a refused file among successes, and the note that ends the phase
+    ownHandler = (_req, res) => void res.writeHead(403).end();
+    const b = await world({}, ownPort);
+    for (let i = 0; i < 12; i++) await b.add(`f${i}.png`);
+    await b.call();
+    const ending = await check(b);
+    expect(ending).toHaveLength(1);
+    expect(ending[0]?.data).toMatchObject({ code: 'forbidden', stopped: true });
+
+    const c = await world({}, ownPort);
+    await c.add('one.png');
+    ownHandler = (req, res) => void res.writeHead(req.url?.includes('one') ? 403 : 200).end(PNG);
+    await c.call();
+    const single = await check(c);
+    expect(single[0]?.data).toMatchObject({ code: 'forbidden' });
+    expect(single[0]?.data.fileId).toBeTruthy();
+
+    // a text kept as a file
+    const d = await world({ textOf: async () => null });
+    await d.add('x', { sourceKey: `text:${'b'.repeat(64)}` });
+    await d.call();
+    await check(d);
+  });
+
   it('a few refusals among successes are listed one by one and the phase goes on', async () => {
     ownHandler = (req, res) => {
       if (req.url?.includes('secret')) return void res.writeHead(403).end();
