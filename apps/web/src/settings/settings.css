@@ -569,3 +569,329 @@
     gap: var(--space-1) var(--space-3);
   }
 }
+
+/* import from another tool: the four steps, the teams, a run, the report */
+.import-steps {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: import-step;
+}
+.import-steps__step {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 2px solid var(--border);
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  counter-increment: import-step;
+}
+.import-steps__step::before {
+  content: counter(import-step);
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font: var(--count-font);
+}
+.import-steps__step[data-state="current"] {
+  border-bottom-color: var(--accent);
+  color: var(--fg);
+}
+.import-steps__step[data-state="current"]::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.import-steps__step[data-state="done"] {
+  color: var(--fg-muted);
+}
+.import-steps__step[data-state="done"]::before {
+  border-color: var(--success);
+  color: var(--success);
+}
+@media (max-width: 480px) {
+  /* Four steps on a phone: the numbers stay, the names of the steps that are not the current one go. */
+  .import-steps__step[data-state="next"],
+  .import-steps__step[data-state="done"] {
+    flex: 0 0 auto;
+    font-size: 0;
+  }
+  .import-steps__step[data-state="next"]::before,
+  .import-steps__step[data-state="done"]::before {
+    font-size: var(--text-xs);
+  }
+}
+.import-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.import-what {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--fg-muted);
+}
+.import-what li + li {
+  margin-top: var(--space-1);
+}
+.import-teams {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.import-teams__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.import-teams__row:last-child {
+  border-bottom: 0;
+}
+.import-teams__row[data-chosen="true"] {
+  background: var(--bg-selected);
+}
+.import-teams__main,
+.import-teams__private {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  min-width: 0;
+}
+.import-teams__name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.import-teams__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.import-teams__private {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+@media (max-width: 640px) {
+  .import-teams__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .import-teams__meta {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
+.import-run__phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-run__phase {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+}
+.import-run__phase[data-state="current"] {
+  color: var(--fg);
+  font-weight: 600;
+}
+.import-run__phase[data-state="done"] {
+  color: var(--success);
+}
+.import-run__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.import-run__progress progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.import-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.import-blockers {
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+}
+.import-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table td.import-cell-top,
+.table th.import-cell-top {
+  vertical-align: top;
+}
+.import-counts th[scope="row"],
+.import-exposure th[scope="row"],
+.import-people th[scope="row"] {
+  color: var(--fg);
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.import-people th[scope="row"] {
+  font-weight: 500;
+}
+@media (max-width: 640px) {
+  /* A row of these two tables is a card on a phone: the team or the person, then what is said about them. */
+  .import-exposure thead,
+  .import-people thead {
+    display: none;
+  }
+  .import-exposure tr,
+  .import-exposure th,
+  .import-exposure td,
+  .import-people tr,
+  .import-people th,
+  .import-people td {
+    display: block;
+  }
+  .import-exposure tbody tr,
+  .import-people tbody tr {
+    border-bottom: 1px solid var(--border);
+  }
+  .import-exposure tbody tr:last-child,
+  .import-people tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .import-exposure th[scope="row"],
+  .import-people th[scope="row"] {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+}
+.import-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+.import-group__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
+}
+.import-group__size {
+  color: var(--fg-subtle);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+.import-group__hidden {
+  font-size: var(--text-sm);
+}
+.import-notes {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.import-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.import-note:last-child {
+  border-bottom: 0;
+}
+.import-note__label {
+  font: var(--id-font);
+  font-weight: 600;
+}
+.import-note__text {
+  flex: 1 1 16em;
+  min-width: 0;
+  color: var(--fg-muted);
+}
+.import-value {
+  max-width: 28ch;
+  overflow-wrap: anywhere;
+}
+.import-exposure__team {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+.import-exposure__count {
+  margin: 0;
+}
+.import-exposure__warning {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--warning);
+  font-weight: 600;
+}
+.import-exposure__extra {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-elevated));
+}
+.import-exposure__extra ul {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+.import-exposure__tick {
+  align-items: flex-start;
+  padding: var(--space-2) 0;
+}
+.import-people__address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.import-people__address .field {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+.import-people__address .form__error {
+  flex-basis: 100%;
+}
+.import-report__actions {
+  justify-content: space-between;
+}
+.import-confirm__teams,
+.import-confirm__people,
+.import-held__teams {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-4);
+}
+.import-held {
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+}

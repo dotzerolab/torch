@@ -20,6 +20,34 @@ function renderPanel(locale: 'en' | 'it' = 'en', onSubmit = vi.fn().mockResolved
   return onSubmit;
 }
 
+describe('InvitePanel opened with an address and teams', () => {
+  it('starts with them filled in, and sends them', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <LocaleProvider locale="en">
+        <InvitePanel
+          teams={teams}
+          roles={['member', 'guest']}
+          initial={{ email: 'nora@example.test', teamIds: [teams[1]?.id as string] }}
+          onSubmit={onSubmit}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(screen.getByLabelText('Email')).toHaveValue('nora@example.test');
+    expect(screen.getByRole('checkbox', { name: /Docs/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Engineering/ })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      email: 'nora@example.test',
+      role: 'member',
+      teamIds: [teams[1]?.id],
+      locale: 'en',
+    });
+  });
+});
+
 describe('InvitePanel', () => {
   it('blocks a guest without a team and says why', async () => {
     const onSubmit = renderPanel();
