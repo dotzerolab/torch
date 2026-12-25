@@ -1,7 +1,10 @@
-// Projects and project updates. A project is read through the teams the person sees: only those are named, and
+// Projects, project updates and cycles. A project is read through the teams the person sees: only those are named, and
 // every number counts the issues of those teams only (the services do that; nothing here adds a read of its own that
 // could say more). Projects are read only through `projects/visible.ts` and its services.
 import {
+  CYCLE_ISSUES_MAX,
+  cycleGet,
+  cycleList,
   decodeStampCursor,
   encodeCursor,
   projectGet,
@@ -9,7 +12,11 @@ import {
   type projectUpdateOut,
   projectUpdatePost,
 } from '@torch/mcp';
+import { issue } from '@torch/shared/db/schema';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
+import { cycleProgress } from '../../cycles/progress.ts';
+import { type CycleState, getCycle, listCycles } from '../../cycles/service.ts';
 import type { ProjectDto, ProjectUpdateDto } from '../../projects/dto.ts';
 import { listMilestones } from '../../projects/milestones.ts';
 import { getProject, listProjects } from '../../projects/service.ts';
@@ -22,7 +29,7 @@ import { listVisibleTeams } from '../../teams/visible.ts';
 import { type BoundTool, bindTool, type ToolContext } from '../context.ts';
 import { resolveTeamRef } from '../refs.ts';
 import { failed, invalidCursor, notFound } from './failure.ts';
-import { namedPeople } from './issue-read.ts';
+import { describeIssues, namedPeople } from './issue-read.ts';
 
 /** The updates shown with a project: the latest five. */
 const UPDATES_IN_PROJECT = 5;
@@ -36,6 +43,9 @@ async function teamKeys(ctx: ToolContext): Promise<Map<string, string>> {
 }
 
 const projectUrl = (ctx: ToolContext, id: string) => `${ctx.appUrl}/projects/${id}`;
+const cycleUrl = (ctx: ToolContext, key: string, number: number) =>
+  `${ctx.appUrl}/teams/${encodeURIComponent(key)}/cycles/${number}`;
+
 function updateOut(dto: ProjectUpdateDto, people: Map<string, Person>): UpdateOut {
   return {
     id: dto.id,
@@ -77,6 +87,13 @@ function serviceCursor(text: string | undefined): string | undefined | null {
   const at = decodeStampCursor(text);
   return at ? encodeProjectCursor(at.stamp, at.id) : null;
 }
+
+const STATE_OF_SCOPE: Record<string, CycleState | undefined> = {
+  current: 'active',
+  upcoming: 'upcoming',
+  past: 'completed',
+  all: undefined,
+};
 
 export const planningTools: readonly BoundTool[] = [
   bindTool(projectList, async (ctx, input) => {
@@ -181,6 +198,88 @@ export const planningTools: readonly BoundTool[] = [
       data: {
         project: { id: posted.value.projectId },
         update: updateOut(posted.value, people),
+      },
+    };
+  }),
+
+  bindTool(cycleList, async (ctx, input) => {
+    const teamId = await resolveTeamRef(ctx.orm, ctx.actor, input.team);
+    if (!teamId) return notFound();
+    const found = await listCycles(
+      ctx.orm,
+      ctx.actor,
+      teamId,
+      STATE_OF_SCOPE[input.scope ?? 'current'],
+    );
+    if (!found.ok) return failed(found);
+    const key = (await teamKeys(ctx)).get(teamId) ?? '';
+    const progress = await cycleProgress(ctx.orm, found.value);
+    return {
+      ok: true,
+      data: {
+        items: found.value.map((entry) => ({
+          id: entry.id,
+          number: entry.number,
+          name: entry.name,
+          state: entry.state,
+          startsAt: entry.startsAt,
+          endsAt: entry.endsAt,
+          progress: progress.get(entry.id) ?? { total: 0, done: 0 },
+          url: cycleUrl(ctx, key, entry.number),
+        })),
+      },
+    };
+  }),
+
+  bindTool(cycleGet, async (ctx, input) => {
+    const found = await getCycle(ctx.orm, ctx.actor, input.cycle.trim().toLowerCase(), {
+      now: ctx.now(),
+    });
+    if (!found.ok) return failed(found);
+    const { cycle: row, stats } = found.value;
+    // One read, bounded: the issues of the cycle's team that are in it and not archived, one more than is shown so that
+    // "more than 250" is known without counting them.
+    const rows = await ctx.orm
+      .select()
+      .from(issue)
+      .where(
+        and(
+          eq(issue.workspaceId, ctx.actor.workspaceId),
+          eq(issue.teamId, row.teamId),
+          eq(issue.cycleId, row.id),
+          isNull(issue.archivedAt),
+        ),
+      )
+      .orderBy(desc(issue.updatedAt), desc(issue.id))
+      .limit(CYCLE_ISSUES_MAX + 1);
+    const shown = rows.slice(0, CYCLE_ISSUES_MAX);
+    const key = (await teamKeys(ctx)).get(row.teamId) ?? '';
+    const progress = (await cycleProgress(ctx.orm, [row])).get(row.id) ?? { total: 0, done: 0 };
+    return {
+      ok: true,
+      data: {
+        id: row.id,
+        number: row.number,
+        name: row.name,
+        state: row.state,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        progress,
+        url: cycleUrl(ctx, key, row.number),
+        team: { key },
+        stats: {
+          unit: stats.unit,
+          scopeAtStart: stats.summary.scopeAtStart,
+          added: stats.summary.added,
+          removed: stats.summary.removed,
+          completed: stats.summary.completed,
+          remaining: stats.summary.remaining,
+          rolledOverIn: stats.summary.rolledOverIn,
+          rolledOverOut: stats.summary.rolledOverOut,
+          byState: stats.byState,
+        },
+        issues: await describeIssues(ctx, shown, input.detail === true),
+        truncated: rows.length > CYCLE_ISSUES_MAX,
       },
     };
   }),

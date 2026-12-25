@@ -4,7 +4,7 @@ import { PROJECT_HEALTHS, PROJECT_STATUSES } from '@torch/shared/planning/projec
 import { z } from 'zod';
 import { defineTool, type ToolDefinition } from '../define.ts';
 import { pageInput, pageOutput } from '../page.ts';
-import { person } from './issues.ts';
+import { compactIssue, person } from './issues.ts';
 
 const READ = {
   readOnlyHint: true,
@@ -130,8 +130,100 @@ export const projectUpdatePost = defineTool({
   output: z.object({ project: z.object({ id: z.string() }), update: projectUpdateOut }),
 });
 
+const progress = z.object({ total: z.number(), done: z.number() });
+const cycleState = z.enum(['active', 'upcoming', 'completed']);
+
+export const compactCycle = z.object({
+  id: z.string(),
+  number: z.number(),
+  name: z.string().nullable(),
+  state: cycleState,
+  startsAt: z.string(),
+  endsAt: z.string(),
+  /** Issues in the cycle and how many of them are done (archived and canceled issues are not counted). */
+  progress,
+  url: z.string(),
+});
+
+export const cycleList = defineTool({
+  name: 'cycle_list',
+  title: 'List cycles',
+  description:
+    "The cycles of a team, oldest first: scope `current` (the one that is running, the default), `upcoming`, `past` (the latest 200 completed) or `all`. Not paged. `team` is the team's key.",
+  scope: 'read',
+  hints: READ,
+  input: z.object({
+    team: z.string().max(64).describe('The team key, such as ENG.'),
+    scope: z.enum(['current', 'upcoming', 'past', 'all']).optional(),
+  }),
+  output: z.object({ items: z.array(compactCycle) }),
+});
+
+/** The most issues `cycle_get` lists. */
+export const CYCLE_ISSUES_MAX = 250;
+
+export const cycleGet = defineTool({
+  name: 'cycle_get',
+  title: 'Read a cycle',
+  description: `One cycle by id with its numbers (scope, what was added, removed, completed and rolled over, issues by state type) and its issues, newest change first, at most ${CYCLE_ISSUES_MAX} (\`truncated\` is true when there are more; read the rest with issue_search and the cycle filter). \`detail\` adds each issue's description, labels, project and due date.`,
+  scope: 'read',
+  hints: READ,
+  input: z.object({
+    cycle: z.string().max(64).describe('The cycle id.'),
+    detail: z
+      .boolean()
+      .optional()
+      .describe('Add the description, labels, project, cycle and due date to each issue.'),
+  }),
+  output: compactCycle.extend({
+    team: teamKey,
+    stats: z.object({
+      unit: z.enum(['points', 'count']),
+      scopeAtStart: z.number(),
+      added: z.number(),
+      removed: z.number(),
+      completed: z.number(),
+      remaining: z.number(),
+      rolledOverIn: z.number(),
+      rolledOverOut: z.number(),
+      byState: z.array(z.object({ stateType: z.string(), count: z.number(), points: z.number() })),
+    }),
+    issues: z.array(compactIssue),
+    truncated: z.boolean(),
+  }),
+});
+
+const notification = z.object({
+  id: z.string(),
+  kind: z.string(),
+  /** The title of the issue or of the handoff the notification is about; null when it is about neither. */
+  title: z.string().nullable(),
+  actor: person.nullable(),
+  issue: z.object({ ref: z.string() }).optional(),
+  handoff: z.object({ ref: z.string() }).optional(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+
+export const inboxList = defineTool({
+  name: 'inbox_list',
+  title: 'List notifications',
+  description:
+    "The person's own notifications, newest first (by default only the unread ones; pass unreadOnly: false for all). Reading them never marks them as read: that stays in the app.",
+  scope: 'read',
+  hints: READ,
+  input: z.object({
+    unreadOnly: z.boolean().optional().describe('Only the unread ones. Default: true.'),
+    ...pageInput,
+  }),
+  output: pageOutput(notification),
+});
+
 export const planningTools: readonly ToolDefinition[] = [
   projectList,
   projectGet,
   projectUpdatePost,
+  cycleList,
+  cycleGet,
+  inboxList,
 ];

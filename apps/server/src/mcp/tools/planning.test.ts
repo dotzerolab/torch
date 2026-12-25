@@ -1,6 +1,13 @@
 import { encodeCursor } from '@torch/mcp';
-import { event, project, projectUpdate } from '@torch/shared/db/schema';
-import { and, eq } from 'drizzle-orm';
+import {
+  cycle,
+  event,
+  issue,
+  project,
+  projectUpdate,
+  workflowState,
+} from '@torch/shared/db/schema';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMilestone } from '../../projects/milestones.ts';
 import { createProject } from '../../projects/service.ts';
@@ -9,6 +16,7 @@ import { actorOf, makeIssue, type Who } from '../../test/issue-helpers.ts';
 import { asObject, type HandoffWorld, handoffWorld } from '../../test/mcp-handoff-world.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
 import { spyOnPool } from '../../test/statement-spy.ts';
+import { failed } from './failure.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -412,6 +420,254 @@ describe.skipIf(!databaseUrl)('planning tools: projects and cycles', () => {
         expect(answer.isError, JSON.stringify(input).slice(0, 60)).toBe(true);
       }
       expect(await updatesOf(w, id)).toHaveLength(0);
+    });
+  });
+
+  describe('cycles', () => {
+    async function makeCycles(w: HandoffWorld, teamId: string) {
+      const base = Date.now();
+      const rows = await w.db.orm
+        .insert(cycle)
+        .values([
+          {
+            workspaceId: w.f.workspaceId,
+            teamId,
+            number: 10,
+            name: 'Past one',
+            startsAt: new Date(base - 28 * 86_400_000),
+            endsAt: new Date(base - 14 * 86_400_000),
+            startedAt: new Date(base - 28 * 86_400_000),
+            completedAt: new Date(base - 14 * 86_400_000),
+            timezone: 'UTC',
+          },
+          {
+            workspaceId: w.f.workspaceId,
+            teamId,
+            number: 11,
+            name: null,
+            startsAt: new Date(base - 7 * 86_400_000),
+            endsAt: new Date(base + 7 * 86_400_000),
+            startedAt: new Date(base - 7 * 86_400_000),
+            timezone: 'UTC',
+          },
+          {
+            workspaceId: w.f.workspaceId,
+            teamId,
+            number: 12,
+            name: 'Next',
+            startsAt: new Date(base + 7 * 86_400_000),
+            endsAt: new Date(base + 21 * 86_400_000),
+            timezone: 'UTC',
+          },
+        ])
+        .returning();
+      return rows as [(typeof rows)[number], (typeof rows)[number], (typeof rows)[number]];
+    }
+
+    it('cycle_list takes a scope, oldest first, with the progress of each cycle', async () => {
+      const w = await world();
+      const [past, current, next] = await makeCycles(w, publicTeam(w).id);
+      const open = await w.db.orm
+        .select()
+        .from(workflowState)
+        .where(
+          and(eq(workflowState.teamId, publicTeam(w).id), eq(workflowState.type, 'completed')),
+        );
+      const doneState = open[0];
+      if (!doneState) throw new Error('setup: no completed state');
+      await makeIssue(w.db, w.f, publicTeam(w).id, 'Open one', { cycleId: current.id });
+      const finished = await makeIssue(w.db, w.f, publicTeam(w).id, 'Done one', {
+        cycleId: current.id,
+      });
+      await w.db.orm
+        .update(issue)
+        .set({ stateId: doneState.id, completedAt: new Date() })
+        .where(eq(issue.id, finished.id));
+
+      const scoped = async (scope?: string) =>
+        asObject(await w.call('member', 'cycle_list', { team: 'ENG', ...(scope ? { scope } : {}) }))
+          .items.map((c: Item) => c.id)
+          // The world has an upcoming cycle in this team too.
+          .filter((id: string) => id !== w.seeded.cycles.public.id);
+      expect(await scoped()).toEqual([current.id]);
+      expect(await scoped('current')).toEqual([current.id]);
+      expect(await scoped('upcoming')).toEqual([next.id]);
+      expect(await scoped('past')).toEqual([past.id]);
+      expect(await scoped('all')).toEqual([past.id, current.id, next.id]);
+
+      const items = asObject(
+        await w.call('member', 'cycle_list', { team: 'ENG', scope: 'all' }),
+      ).items.filter((c: Item) => c.id !== w.seeded.cycles.public.id);
+      expect(items[1]).toMatchObject({
+        id: current.id,
+        number: 11,
+        name: null,
+        state: 'active',
+        progress: { total: 2, done: 1 },
+        url: `http://app.example.test/teams/ENG/cycles/11`,
+      });
+      expect(items[0]).toMatchObject({ number: 10, name: 'Past one', state: 'completed' });
+      expect(items[2]).toMatchObject({
+        number: 12,
+        state: 'upcoming',
+        progress: { total: 0, done: 0 },
+      });
+    });
+
+    it('cycle_list of a private team for a non-member is not_found, the same as a team that is not there', async () => {
+      const w = await world();
+      await makeCycles(w, privateTeam(w).id);
+      const hidden = await w.call('admin', 'cycle_list', { team: privateTeam(w).id });
+      const missing = await w.call('admin', 'cycle_list', {
+        team: '6f1c2f56-3a53-4c6b-9a07-5d3b6a6b0e11',
+      });
+      const byKey = await w.call('admin', 'cycle_list', { team: 'OPS' });
+      for (const answer of [hidden, missing, byKey]) {
+        expect(answer).toMatchObject({ isError: true, data: { error: 'not_found' } });
+        expect(answer.data).toEqual(hidden.data);
+      }
+      expect((await w.call('member', 'cycle_list', { team: 'OPS', scope: 'all' })).isError).toBe(
+        false,
+      );
+    });
+
+    /** `count` issues in the cycle, made in one statement (the tool reads many; making them one by one would take minutes). */
+    async function fill(
+      w: HandoffWorld,
+      teamId: string,
+      cycleId: string,
+      count: number,
+      first = 1000,
+    ) {
+      const [state] = await w.db.orm
+        .select()
+        .from(workflowState)
+        .where(and(eq(workflowState.teamId, teamId), eq(workflowState.type, 'unstarted')));
+      if (!state) throw new Error('setup: no state');
+      await w.db.orm.insert(issue).values(
+        Array.from({ length: count }, (_, n) => ({
+          workspaceId: w.f.workspaceId,
+          teamId,
+          number: first + n,
+          title: `Bulk ${first + n}`,
+          stateId: state.id,
+          creatorId: w.f.members.owner.id,
+          cycleId,
+        })),
+      );
+    }
+
+    it('cycle_get truncates at 250', async () => {
+      const w = await world();
+      const [, current] = await makeCycles(w, publicTeam(w).id);
+      await fill(w, publicTeam(w).id, current.id, 260);
+      const answer = asObject(await w.call('member', 'cycle_get', { cycle: current.id }));
+      expect(answer.issues).toHaveLength(250);
+      expect(answer.truncated).toBe(true);
+      expect(answer.progress).toEqual({ total: 260, done: 0 });
+      expect(answer.stats.remaining).toBe(260);
+
+      const small = await makeCycles(w, privateTeam(w).id);
+      await fill(w, privateTeam(w).id, small[1].id, 3);
+      const few = asObject(await w.call('member', 'cycle_get', { cycle: small[1].id }));
+      expect(few.issues).toHaveLength(3);
+      expect(few.truncated).toBe(false);
+    });
+
+    it('cycle_get reads its issues in one bounded query, not one read per issue', async () => {
+      const w = await world();
+      const [, current] = await makeCycles(w, publicTeam(w).id);
+      await fill(w, publicTeam(w).id, current.id, 5);
+      // Issues in projects: the names are read for the whole page at once, not one project (or one issue) at a time.
+      const spread = async (projects: number) => {
+        const ids = [];
+        for (let n = 0; n < projects; n++) {
+          ids.push(await makeProject(w, `Spread ${n}`, [publicTeam(w).id]));
+        }
+        const rows = await w.db.orm
+          .select({ id: issue.id })
+          .from(issue)
+          .where(eq(issue.cycleId, current.id));
+        for (const [n, projectId] of ids.entries()) {
+          await w.db.orm
+            .update(issue)
+            .set({ projectId })
+            .where(
+              inArray(
+                issue.id,
+                rows.filter((_, at) => at % ids.length === n).map((row) => row.id),
+              ),
+            );
+        }
+      };
+      const countStatements = async () => {
+        const spy = spyOnPool(w.db.pool);
+        try {
+          const answer = await w.call('member', 'cycle_get', { cycle: current.id, detail: true });
+          expect(answer.isError).toBe(false);
+          return { statements: spy.statements.length, issues: asObject(answer).issues as Item[] };
+        } finally {
+          spy.stop();
+        }
+      };
+      await spread(2);
+      await countStatements();
+      const few = await countStatements();
+      expect(few.issues).toHaveLength(5);
+      await fill(w, publicTeam(w).id, current.id, 255, 2000);
+      await spread(10);
+      const many = await countStatements();
+      expect(many.issues).toHaveLength(250);
+      expect(new Set(many.issues.map((issue) => issue.project?.name)).size).toBe(10);
+      expect(many.statements).toBe(few.statements);
+      expect(many.statements).toBeLessThan(40);
+    });
+
+    it('cycle_get lists the issues of its team that are not archived, and answers the numbers of the cycle', async () => {
+      const w = await world();
+      const [, current] = await makeCycles(w, publicTeam(w).id);
+      const kept = await makeIssue(w.db, w.f, publicTeam(w).id, 'Kept', { cycleId: current.id });
+      const archived = await makeIssue(w.db, w.f, publicTeam(w).id, 'Archived', {
+        cycleId: current.id,
+      });
+      await w.db.orm.update(issue).set({ archivedAt: new Date() }).where(eq(issue.id, archived.id));
+      const answer = asObject(await w.call('guest', 'cycle_get', { cycle: current.id }));
+      expect(answer).toMatchObject({
+        id: current.id,
+        number: 11,
+        state: 'active',
+        team: { key: 'ENG' },
+        truncated: false,
+        stats: { unit: 'count', completed: 0 },
+      });
+      expect(answer.issues.map((i: Item) => i.ref)).toEqual([`ENG-${kept.number}`]);
+      expect(answer.issues[0].description).toBeUndefined();
+      const detailed = asObject(
+        await w.call('guest', 'cycle_get', { cycle: current.id, detail: true }),
+      );
+      expect(detailed.issues[0]).toMatchObject({ description: '', labels: [], project: null });
+    });
+
+    it('cycle_get of a cycle the person cannot see is not_found, like one that is not there', async () => {
+      const w = await world();
+      const [, current] = await makeCycles(w, privateTeam(w).id);
+      await makeIssue(w.db, w.f, privateTeam(w).id, 'Private cycle issue', { cycleId: current.id });
+      const hidden = await w.call('guest', 'cycle_get', { cycle: current.id });
+      const missing = await w.call('guest', 'cycle_get', {
+        cycle: '6f1c2f56-3a53-4c6b-9a07-5d3b6a6b0e11',
+      });
+      expect(hidden).toMatchObject({ isError: true, data: { error: 'not_found' } });
+      expect(hidden.data).toEqual(missing.data);
+      expect(JSON.stringify(hidden)).not.toContain('Private cycle issue');
+    });
+  });
+
+  describe('refusals of the services reach the client unchanged', () => {
+    it('a team that is being moved in refuses with team_moving and its own words', () => {
+      const answer = failed({ code: 'team_moving' });
+      expect(answer).toMatchObject({ ok: false, error: 'team_moving' });
+      expect(answer.message.length).toBeGreaterThan(10);
+      expect(answer.message).not.toBe('The request was refused.');
     });
   });
 });
