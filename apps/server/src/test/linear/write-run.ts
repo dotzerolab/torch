@@ -8,6 +8,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Orm } from '../../db.ts';
 import { importedId } from '../../import/ids.ts';
 import type { Phase, PhaseContext } from '../../import/phase.ts';
+import { planPhase } from '../../import/plan.ts';
 import { contextFor, copyRun, prepareWorkspace, useFileHosts } from './plan-run.ts';
 import { type Staged, stageSmallWorld } from './staged.ts';
 
@@ -32,6 +33,11 @@ export type World = {
     runId?: string,
     options?: ImportOptions,
   ): Promise<PhaseContext>;
+  /**
+   * An import run that follows a dry run the admin confirmed: the dry run is planned first, so what it lists as one more
+   * person who will see a team is what the import may do.
+   */
+  confirmed(options?: ImportOptions): Promise<{ runId: string; dryRunId: string; options: ImportOptions }>;
   /** A new run on a copy of what the first one staged. */
   again(
     kind?: 'dry_run' | 'import',
@@ -76,6 +82,13 @@ export async function importWorld(
       const ctx = await contextFor(db.orm, runId, opts, extra);
       await phase(ctx);
       return ctx;
+    },
+    async confirmed(opts = options) {
+      const confirm = { ...opts, confirmExposure: true };
+      const dryRunId = await world.again('dry_run', confirm);
+      await world.run(planPhase, {}, dryRunId, confirm);
+      const runId = await world.again('import', confirm, dryRunId);
+      return { runId, dryRunId, options: confirm };
     },
     async again(kind = 'import', opts = options, dryRunId = null) {
       // One run at a time: the ones before are over.

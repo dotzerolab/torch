@@ -7,7 +7,15 @@ import { type HereEntry, loadHere, lockRows, SOURCE } from '../here.ts';
 import { noteOf } from '../map/types.ts';
 import { fingerprint } from '../merge.ts';
 import { toColumns } from './columns.ts';
-import { chunk, type Env, lockTeams, type Planned, writeNotes, writeRefs } from './engine.ts';
+import {
+  bumpTeam,
+  chunk,
+  type Env,
+  lockTeams,
+  type Planned,
+  writeNotes,
+  writeRefs,
+} from './engine.ts';
 import { embedIds, releaseFiles } from './files.ts';
 
 /** A team with more than this many issues missing, and more than this share of them, is not archived from. */
@@ -318,6 +326,7 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
           })),
         );
         env.counts.issue.update += archive.length;
+        bumpTeam(env, t.externalId, 'updated', archive.length);
       }
     }
 
@@ -353,6 +362,7 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
           .where(and(eq(comment.workspaceId, w), inArray(comment.id, tombstones)));
         after.push(...(await releaseFiles(tx, env, [...files])));
         env.counts.comment.update += tombstones.length;
+        bumpTeam(env, t.externalId, 'updated', tombstones.length);
       }
     }
   }

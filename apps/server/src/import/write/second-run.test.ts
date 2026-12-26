@@ -255,14 +255,12 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     const ops = world.id('team', 'team-ops');
 
     // People here put a label of ENG on it and moved it into another cycle of ENG: neither fits OPS.
-    await orm
-      .insert(issueLabel)
-      .values({
-        workspaceId: world.workspaceId,
-        teamId: world.id('team', 'team-eng'),
-        issueId: five,
-        labelId: world.id('label', 'lbl-front'),
-      });
+    await orm.insert(issueLabel).values({
+      workspaceId: world.workspaceId,
+      teamId: world.id('team', 'team-eng'),
+      issueId: five,
+      labelId: world.id('label', 'lbl-front'),
+    });
     await orm
       .update(issue)
       .set({ cycleId: world.id('cycle', 'cyc-eng-2') })

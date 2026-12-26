@@ -14,7 +14,7 @@ import type { SourceItem } from '../map/types.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
 import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
-import { type Env, emptyCounts, isRetryable } from './engine.ts';
+import { type Env, emptyCounts, isRetryable, type PerTeam } from './engine.ts';
 import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
 import { BRAKE, writeMissing } from './moves.ts';
 import { writePeople } from './people.ts';
@@ -45,6 +45,7 @@ export type WriteState = {
   stage: number;
   afterSeq: number;
   counts: ImportCounts;
+  perTeam: PerTeam;
   done: number;
 };
 
@@ -149,7 +150,13 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
   return async function writePhase(pc: PhaseContext): Promise<void> {
     const { orm } = pc;
     const saved = (pc.run.position as { write?: WriteState }).write;
-    const state: WriteState = saved ?? { stage: 0, afterSeq: 0, counts: emptyCounts(), done: 0 };
+    const state: WriteState = saved ?? {
+      stage: 0,
+      afterSeq: 0,
+      counts: emptyCounts(),
+      perTeam: {},
+      done: 0,
+    };
     const total = await countStaged(pc);
     const { map, known } = await loadMapContext(pc, 500);
     await options.afterContext?.();
@@ -178,6 +185,7 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           afterCommit: [],
           notes: [],
           brake: options.brake ?? BRAKE,
+          perTeam: draft.perTeam,
         };
         try {
           await orm.transaction(async (tx) => {

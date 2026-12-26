@@ -35,7 +35,23 @@ export type Env = {
   notes: ImportNote[];
   /** How much may be missing from the source before nothing is taken away from a team. */
   brake: { minimum: number; fraction: number };
+  /** Per team of the source: what this run created and changed in it, for the one event each changed team gets. */
+  perTeam: PerTeam;
 };
+
+export type PerTeam = Record<string, { created: number; updated: number }>;
+
+export function bumpTeam(
+  env: { perTeam: PerTeam },
+  teamExternalId: string | null,
+  what: 'created' | 'updated',
+  by = 1,
+): void {
+  if (!teamExternalId || by === 0) return;
+  const row = env.perTeam[teamExternalId] ?? { created: 0, updated: 0 };
+  row[what] += by;
+  env.perTeam[teamExternalId] = row;
+}
 
 export type Planned = {
   item: SourceItem;
@@ -251,6 +267,8 @@ export async function decideBatch(
         data: { field: c.field, source: short(c.source), here: short(c.here), id: full.id },
       });
     }
+    if (decision.op === 'create') bumpTeam(env, full.teamExternalId, 'created');
+    else if (decision.op === 'update') bumpTeam(env, full.teamExternalId, 'updated');
     planned.push({ item, mapped, here, decision, full });
   }
   return { planned, rows };

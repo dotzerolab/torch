@@ -9,6 +9,8 @@ import {
   cycle,
   cycleDay,
   document,
+  initiative,
+  initiativeProject,
   issueTemplate,
   label,
   project,
@@ -16,6 +18,7 @@ import {
   projectMilestone,
   projectTeam,
   projectUpdate,
+  savedView,
   team,
   workflowState,
 } from '@torch/shared/db/schema';
@@ -86,6 +89,30 @@ async function tightenTeams(tx: Tx, env: Env, planned: Planned[]): Promise<void>
     );
   const bus = env.pc.accessBus;
   if (bus) env.afterCommit.push(async () => bus.accessChanged(env.workspaceId, 'all'));
+}
+
+/** The projects of an initiative, in rows of their own. */
+async function initiativeSets(tx: Tx, env: Env, planned: Planned[]): Promise<void> {
+  const w = env.workspaceId;
+  const adds: Record<string, unknown>[] = [];
+  for (const p of planned) {
+    if (p.decision.op !== 'create' && p.decision.op !== 'update') continue;
+    const id = p.full.id;
+    for (const projectId of p.decision.sets.projects?.add ?? [])
+      adds.push({ workspaceId: w, initiativeId: id, projectId });
+    const drop = p.decision.sets.projects?.remove ?? [];
+    if (drop.length > 0)
+      await tx
+        .delete(initiativeProject)
+        .where(
+          and(
+            eq(initiativeProject.workspaceId, w),
+            eq(initiativeProject.initiativeId, id),
+            inArray(initiativeProject.projectId, drop),
+          ),
+        );
+  }
+  await insertRows(tx, initiativeProject, adds, { doNothing: true });
 }
 
 /** The sets a project keeps in rows of their own. */
@@ -228,6 +255,9 @@ const HANDLERS: Partial<Record<ImportKind, Handler>> = {
   },
   document: { table: document, hooks: { teamIds: teamOfFields } },
   template: { table: issueTemplate, hooks: { teamIds: teamOfFields } },
+  // Written when the teams are published: they would be seen at once.
+  initiative: { table: initiative, hooks: { teamIds: () => [] }, afterWrite: initiativeSets },
+  view: { table: savedView, hooks: { teamIds: teamOfFields } },
 };
 
 /** The texts of the kinds that can hold a file, by field: what a later run may take a file out of. */
@@ -240,7 +270,11 @@ export const TEXT_FIELD: Partial<Record<ImportKind, string>> = {
   initiative: 'description',
 };
 
-export const CONTAINER_KINDS = Object.keys(HANDLERS) as ImportKind[];
+/** What the write step writes: the rest waits for publishing. */
+export const PUBLISH_KINDS: readonly ImportKind[] = ['initiative', 'view'];
+export const CONTAINER_KINDS = (Object.keys(HANDLERS) as ImportKind[]).filter(
+  (kind) => !PUBLISH_KINDS.includes(kind),
+);
 
 /** One batch of one kind: decide, write, keep the reference. Called inside the transaction of the batch. */
 export async function writeContainerBatch(
