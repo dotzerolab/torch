@@ -1754,5 +1754,5 @@
   "import.error.exposure_hidden": "A team you cannot see has people who need to be confirmed. Somebody who is in that team has to start the import.",
   "import.ended.starter_changed": "The person who started this run is no longer an owner or an administrator, so it was stopped. What was already written stays. Start it again as an owner or an administrator.",
   "import.ended.people_changed": "The people in this workspace changed while the import was writing: somebody took an address the import counted on, or a person it matched is gone. Nothing visible was written. Check again, then import.",
-  "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. Nothing visible was written. Check again, then import."
+  "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import."
 }

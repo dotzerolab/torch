@@ -1754,5 +1754,5 @@
   "import.error.exposure_hidden": "Un team che non vedi ha persone da confermare. L'importazione deve avviarla una persona che fa parte di quel team.",
   "import.ended.starter_changed": "Chi ha avviato questa esecuzione non è più owner o admin, quindi è stata fermata. Quello che era già stato scritto resta. Riavviala come owner o admin.",
   "import.ended.people_changed": "Le persone di questo workspace sono cambiate mentre l'importazione scriveva: qualcuno ha preso un indirizzo su cui l'importazione contava, oppure una persona abbinata non c'è più. Non è stato scritto nulla di visibile. Verifica di nuovo e poi importa.",
-  "import.ended.team_changed": "Un team è stato cambiato da un'importazione precedente che non è finita, e la sua chiave non va più bene. Non è stato scritto nulla di visibile. Verifica di nuovo e poi importa."
+  "import.ended.team_changed": "Un team è stato cambiato da un'importazione precedente che non è finita, e la sua chiave non va più bene. Quello che era già stato scritto resta. Verifica di nuovo e poi importa."
 }
