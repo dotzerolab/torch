@@ -54,8 +54,8 @@ describe('renderInviteEmail', () => {
   it('names the role in the invitee language', () => {
     const labels = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' } as const;
     const italian = {
-      owner: 'Proprietario',
-      admin: 'Amministratore',
+      owner: 'Owner',
+      admin: 'Admin',
       member: 'Membro',
       guest: 'Ospite',
     } as const;

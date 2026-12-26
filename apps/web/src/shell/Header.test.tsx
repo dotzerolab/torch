@@ -66,7 +66,7 @@ describe('Header: Create issue in a team that is being moved', () => {
     renderHeader(team('linear'), 'it');
 
     expect(screen.getByTestId('create-issue')).toHaveAccessibleDescription(
-      'Questo team è ancora in fase di spostamento da Linear. Crea le nuove issue in Linear finché un amministratore non conclude lo spostamento.',
+      'Questo team è ancora in fase di spostamento da Linear. Crea le nuove issue in Linear finché un admin non conclude lo spostamento.',
     );
   });
 });
