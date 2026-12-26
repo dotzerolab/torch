@@ -458,6 +458,50 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     }, 180_000);
   });
 
+  it('a team that became private in the source is private here before anything of it is written (I2)', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    const lab = world.id('team', 'team-lab');
+    // The owner published LAB: it is public here, and nothing says it was held.
+    await orm.update(team).set({ private: false }).where(eq(team.id, lab));
+    await orm
+      .update(externalRef)
+      .set({
+        base: sql`(base - 'unpublished') || ${JSON.stringify({ private: fingerprint(false) })}::jsonb`,
+      })
+      .where(eq(externalRef.subjectId, lab));
+    const changed: [string, 'all' | readonly string[]][] = [];
+    const seen: { private: boolean; stage: string; changedBy: number }[] = [];
+    const opts = { ...world.options };
+    const runId = await world.again('import', opts);
+    await patchStaged(orm, runId, 'team', 'team-lab', { visibility: 'private' });
+    await patchStaged(orm, runId, 'issue', 'iss-lab-1', { title: 'Written after the team closed' });
+    await world.run(
+      createWritePhase({
+        afterBatch: async ({ stage }) => {
+          const [t] = await orm.select({ p: team.private }).from(team).where(eq(team.id, lab));
+          seen.push({ private: t?.p ?? false, stage, changedBy: changed.length });
+        },
+      }),
+      { accessBus: { accessChanged: (w, m) => void changed.push([w, m]) } },
+      runId,
+      opts,
+    );
+    // Closed with the team stage, ahead of states, labels, cycles and every issue; the bus was told after the commit.
+    const afterTeams = seen.filter((x) => x.stage === 'team');
+    expect(afterTeams.length).toBeGreaterThan(0);
+    expect(afterTeams.every((x) => x.private && x.changedBy === 1)).toBe(true);
+    expect(seen.filter((x) => x.stage !== 'people').every((x) => x.private)).toBe(true);
+    expect(changed).toEqual([[world.workspaceId, 'all']]);
+    // Opening is never done by the writer: a private team stays private when the source opens it.
+    const again = await world.again('import', opts);
+    await patchStaged(orm, again, 'team', 'team-lab', { visibility: 'public' });
+    await world.run(writePhase, {}, again, opts);
+    expect((await orm.select({ p: team.private }).from(team).where(eq(team.id, lab)))[0]?.p).toBe(
+      true,
+    );
+  }, 180_000);
+
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();
     const { orm } = world.db;

@@ -58,6 +58,36 @@ const teamOfFields = (mapped: Done): string[] => {
   return id ? [id] : [];
 };
 
+/**
+ * Tightening goes first: a team that is public here and private after the merge (the source closed it, or the owner chose
+ * so) is made private before anything else of it is written, so a new issue is never readable for even a moment by people
+ * who may no longer see the team. Who may read it changed for everybody, so the bus is told after the commit. Opening a
+ * team is never done here: it is the last thing the import does, and only when publishing says so.
+ */
+async function tightenTeams(tx: Tx, env: Env, planned: Planned[]): Promise<void> {
+  const closing = planned.filter(
+    (p) =>
+      p.here &&
+      p.here.fields.private === false &&
+      (p.full.fields as { private?: boolean }).private === true,
+  );
+  if (closing.length === 0) return;
+  await tx
+    .update(team)
+    .set({ private: true })
+    .where(
+      and(
+        eq(team.workspaceId, env.workspaceId),
+        inArray(
+          team.id,
+          closing.map((p) => p.full.id),
+        ),
+      ),
+    );
+  const bus = env.pc.accessBus;
+  if (bus) env.afterCommit.push(async () => bus.accessChanged(env.workspaceId, 'all'));
+}
+
 /** The sets a project keeps in rows of their own. */
 async function projectSets(tx: Tx, env: Env, planned: Planned[]): Promise<void> {
   const w = env.workspaceId;
@@ -177,6 +207,7 @@ const HANDLERS: Partial<Record<ImportKind, Handler>> = {
     hooks: { teamIds: (m) => [m.id], leave: { fields: ['private'], sets: ['members'] } },
     createColumns: () => ({ private: true }),
     createBase: (p) => ({ ...p.decision.nextBase, [UNPUBLISHED]: '1' }),
+    afterWrite: tightenTeams,
   },
   state: { table: workflowState, hooks: { teamIds: teamOfFields } },
   label: { table: label, hooks: { teamIds: teamOfFields }, prepare: freeLabelNames },
