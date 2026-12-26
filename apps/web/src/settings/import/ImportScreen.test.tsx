@@ -31,6 +31,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('./api.ts', () => api);
 slowMocks(api);
+vi.mock('../../comments/useMembers.ts', () => ({
+  useMembers: () => ({ members: [], byId: new Map(), ready: true, nameOf: (id: string) => id }),
+}));
 const admin = vi.hoisted(() => ({ adminApi: { members: vi.fn() } }));
 vi.mock('../admin-api.ts', () => admin);
 

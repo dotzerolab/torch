@@ -14,6 +14,14 @@ import { emptyCounts, report as reportOf, run, slowMocks } from './fixtures.ts';
 
 const api = vi.hoisted(() => ({ fetchImportNotes: vi.fn() }));
 vi.mock('./api.ts', () => api);
+vi.mock('../../comments/useMembers.ts', () => ({
+  useMembers: () => ({
+    members: [],
+    byId: new Map([['m1', { id: 'm1', name: 'Ada Admin' }]]),
+    ready: true,
+    nameOf: (id: string) => id,
+  }),
+}));
 slowMocks(api);
 
 const { ReportView } = await import('./ReportView.tsx');
@@ -322,6 +330,22 @@ describe('ReportView: conflicts and the choice for them', () => {
           identifier: 'ENG-9',
           data: { field: 'title', source: 'Their title', here: 'Our title' },
         }),
+        note('conflict', {
+          identifier: 'ENG-10',
+          data: { field: 'priority', source: 1, here: 2 },
+        }),
+        note('conflict', {
+          identifier: 'ENG-11',
+          data: { field: 'assigneeId', source: 'm1', here: null },
+        }),
+        note('conflict', {
+          identifier: 'ENG-12',
+          data: { field: 'dueDate', source: '2026-12-31', here: '2026-12-24' },
+        }),
+        note('conflict', {
+          identifier: 'ENG-13',
+          data: { field: 'labelIds', source: 'x', here: 'y' },
+        }),
       ]),
     });
     const props = show({
@@ -339,7 +363,17 @@ describe('ReportView: conflicts and the choice for them', () => {
     const cells = within(row)
       .getAllByRole('cell')
       .map((c) => c.textContent);
-    expect(cells).toEqual(expect.arrayContaining(['ENG-9', 'title', 'Our title', 'Their title']));
+    expect(cells).toEqual(expect.arrayContaining(['ENG-9', 'Title', 'Our title', 'Their title']));
+    // The words of the pickers and of the history, not the names of our columns and raw numbers.
+    const cellsOf = (id: RegExp) =>
+      within(within(table).getByRole('row', { name: id }))
+        .getAllByRole('cell')
+        .map((c) => c.textContent);
+    expect(cellsOf(/ENG-10/)).toEqual(['ENG-10', 'Priority', 'High', 'Urgent']);
+    expect(cellsOf(/ENG-11/)).toEqual(['ENG-11', 'Assignee', '–', 'Ada Admin']);
+    expect(cellsOf(/ENG-12/)).toEqual(['ENG-12', 'Due date', 'Dec 24, 2026', 'Dec 31, 2026']);
+    // A field with no words here stays as it is.
+    expect(cellsOf(/ENG-13/)).toEqual(['ENG-13', 'labelIds', 'y', 'x']);
     expect(screen.getByRole('radio', { name: /Keep what is here/ })).toBeChecked();
     await userEvent.click(screen.getByRole('radio', { name: /Take Linear’s/ }));
     expect(props.onConflictsChange).toHaveBeenCalledWith('take_source');

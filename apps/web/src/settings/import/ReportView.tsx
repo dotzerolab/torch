@@ -183,6 +183,7 @@ export function ReportView({
       ) : null}
 
       <ConflictsSection
+        workspaceId={workspaceId}
         group={groups[CONFLICT_CODE]}
         conflicts={conflicts}
         onConflictsChange={onConflictsChange}

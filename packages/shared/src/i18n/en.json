@@ -1732,5 +1732,8 @@
   "import.finish.confirm": "Finish the move",
   "import.finish.done": "The move is finished for {teams}.",
   "import.report.change": "Change the teams",
-  "import.resume.submit": "Resume"
+  "import.resume.submit": "Resume",
+  "import.conflicts.field.title": "Title",
+  "import.conflicts.field.description": "Description",
+  "import.conflicts.field.parent": "Parent issue"
 }

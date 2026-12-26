@@ -1,23 +1,24 @@
 import { tn } from '@torch/shared/i18n';
 import { useId } from 'react';
+import { useMembers } from '../../comments/useMembers.ts';
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
+import { type ConflictWords, conflictFieldKey, conflictValue } from './conflict-values.ts';
 import type { NoteGroup } from './useNoteGroups.ts';
-
-const text = (value: unknown): string =>
-  typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
 
 /**
  * The fields changed on both sides since the last import, with both values side by side, and the one choice that decides them
  * for the next import: keep what is here, or take Linear's. The values are text from both tools, shown as text.
  */
 export function ConflictsSection({
+  workspaceId,
   group,
   conflicts,
   onConflictsChange,
   onMore,
   readOnly,
 }: {
+  workspaceId: string;
   group: NoteGroup | undefined;
   conflicts: 'keep_local' | 'take_source';
   onConflictsChange: (value: 'keep_local' | 'take_source') => void;
@@ -28,6 +29,20 @@ export function ConflictsSection({
   const t = useT();
   const locale = useLocale();
   const ids = useId();
+  const { byId } = useMembers(workspaceId);
+  const words: ConflictWords = {
+    none: '–',
+    priority: (n) => (n >= 0 && n <= 4 ? t(`issue.priority.${n}`) : String(n)),
+    member: (id) => byId.get(id)?.name,
+    date: (iso) =>
+      new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+        new Date(iso),
+      ),
+  };
+  const fieldName = (field: unknown) => {
+    const key = conflictFieldKey(field);
+    return key ? t(key) : typeof field === 'string' ? field : '';
+  };
   if (!group || (group.notes.length === 0 && group.hidden === 0)) return null;
   return (
     <section className="settings-section" aria-labelledby={`${ids}-title`}>
@@ -50,9 +65,13 @@ export function ConflictsSection({
               {group.notes.map((note) => (
                 <tr key={note.id}>
                   <td>{note.identifier ?? ''}</td>
-                  <td>{text(note.data.field)}</td>
-                  <td className="import-value">{text(note.data.here)}</td>
-                  <td className="import-value">{text(note.data.source)}</td>
+                  <td>{fieldName(note.data.field)}</td>
+                  <td className="import-value">
+                    {conflictValue(note.data.field, note.data.here, words)}
+                  </td>
+                  <td className="import-value">
+                    {conflictValue(note.data.field, note.data.source, words)}
+                  </td>
                 </tr>
               ))}
             </tbody>
