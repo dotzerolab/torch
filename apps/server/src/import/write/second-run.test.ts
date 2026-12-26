@@ -724,6 +724,25 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
         expect(await isPrivate(world, 'team-ops')).toBe(false);
       }, 180_000);
     }
+
+    it('somebody who left a team in the source leaves it when the team is written, also when publishing holds the team back', async () => {
+      const world = await publishedFirst();
+      const { orm } = world.db;
+      const eli = world.id('user', 'usr-eli');
+      const ben = world.id('user', 'usr-ben');
+      expect(await membersOf(world, 'team-eng')).toEqual(expect.arrayContaining([eli, ben]));
+      const again = await world.confirmed();
+      await dropStaged(orm, again.runId, 'membership', ['mem-eng-eli']);
+      await world.run(writePhase, {}, again.runId, again.options);
+      // Gone with the team stage: nobody reads the new issues of a team they left until publishing.
+      const after = await membersOf(world, 'team-eng');
+      expect(after).not.toContain(eli);
+      expect(after).toContain(ben);
+      // Somebody joined the workspace: publishing holds ENG back, and the removal stays.
+      await addMember(orm, world.workspaceId, 'member');
+      await world.run(publishPhase, {}, again.runId, again.options);
+      expect(await membersOf(world, 'team-eng')).not.toContain(eli);
+    }, 180_000);
   });
 
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {

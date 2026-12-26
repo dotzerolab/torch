@@ -20,6 +20,7 @@ import {
   projectUpdate,
   savedView,
   team,
+  teamMember,
   workflowState,
 } from '@torch/shared/db/schema';
 import type { ImportKind } from '@torch/shared/import-access';
@@ -92,6 +93,19 @@ async function tightenTeams(tx: Tx, env: Env, planned: Planned[]): Promise<void>
         .update(team)
         .set({ private: true })
         .where(and(eq(team.workspaceId, w), eq(team.id, p.full.id)));
+      changed = true;
+    }
+    const leaving = rule.sets.members?.remove ?? [];
+    if (leaving.length > 0) {
+      await tx
+        .delete(teamMember)
+        .where(
+          and(
+            eq(teamMember.workspaceId, w),
+            eq(teamMember.teamId, p.full.id),
+            inArray(teamMember.memberId, leaving),
+          ),
+        );
       changed = true;
     }
   }
