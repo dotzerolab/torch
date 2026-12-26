@@ -15,6 +15,7 @@ import type {
   ImportNotesPage,
   ImportNotesQuery,
   ImportNoteView,
+  ImportOptions,
   ImportRunAnswer,
   ImportRunDetail,
   ImportSourceTeam,
@@ -46,10 +47,11 @@ import { isUuid } from '../../util/uuid.ts';
 import { inspectKey } from '../linear/inspect.ts';
 import { type ImportHttp, LINEAR_HTTP } from '../phase.ts';
 import { optionsHash } from './options-hash.ts';
-import { readerOf, reportFor } from './reader.ts';
+import { hiddenByCode, noteCountsFor, ownerOf, readerOf, reportFor, scopeOf } from './reader.ts';
 import { done, type ImportResult, refuse } from './result.ts';
 import { tlsChecksOff as tlsOff } from './tls.ts';
 import { connectionView, runView } from './views.ts';
+import { isActiveAdmin } from './who.ts';
 
 /** How long a key is kept, and how old a dry run may be for an import to follow it. */
 const DAY_MS = 24 * 60 * 60_000;
@@ -108,16 +110,39 @@ export function createImportService(deps: ImportServiceDeps) {
         )
     )[0];
 
-  const activeRun = async (tx: Tx, workspaceId: string) =>
-    (
-      await tx
-        .select()
-        .from(importRun)
-        .where(and(eq(importRun.workspaceId, workspaceId), inArray(importRun.status, [...ACTIVE])))
-    )[0];
+  /** The run in flight. `lockRow` takes its row lock (run first, then the connection: the order of the runner). */
+  const activeRun = async (tx: Tx, workspaceId: string, lockRow = false) => {
+    const query = tx
+      .select()
+      .from(importRun)
+      .where(and(eq(importRun.workspaceId, workspaceId), inArray(importRun.status, [...ACTIVE])));
+    return (lockRow ? await query.for('update') : await query)[0];
+  };
 
   const keyIsHeld = (c: { keyCiphertext: string | null; expiresAt: Date }) =>
     c.keyCiphertext !== null && c.expiresAt.getTime() > now().getTime();
+
+  /** Does the report of this dry run hold an exposure about a team this person cannot see? They cannot confirm what they cannot read. */
+  async function exposureHidden(
+    tx: Tx,
+    me: Actor,
+    dry: typeof importRun.$inferSelect,
+  ): Promise<boolean> {
+    const reader = await readerOf(tx, me, dry);
+    const notes = await tx
+      .select({ team: importNote.teamExternalId })
+      .from(importNote)
+      .where(and(eq(importNote.runId, dry.id), eq(importNote.code, 'exposure')));
+    if (notes.some((n) => !reader.seesTeam(n.team))) return true;
+    const listed = Array.isArray(dry.summary?.exposure) ? (dry.summary.exposure as unknown[]) : [];
+    return listed.some((raw) => {
+      const e = (raw ?? {}) as { teamExternalId?: unknown; extra?: unknown; pending?: unknown };
+      const someone =
+        (Array.isArray(e.extra) && e.extra.length > 0) ||
+        (Array.isArray(e.pending) && e.pending.length > 0);
+      return someone && typeof e.teamExternalId === 'string' && !reader.seesTeam(e.teamExternalId);
+    });
+  }
 
   // ---- state ----
 
@@ -166,7 +191,14 @@ export function createImportService(deps: ImportServiceDeps) {
       return done({
         enabled: true as const,
         tlsChecksOff: tlsChecksOff(),
-        connection: connection ? connectionView(connection, me.memberId, at) : null,
+        connection: connection
+          ? connectionView(
+              connection,
+              me.memberId,
+              at,
+              await isActiveAdmin(tx, me.workspaceId, connection.createdBy),
+            )
+          : null,
         run: latest ? runView(latest, me.memberId) : null,
         dryRun: dryRun ? runView(dryRun, me.memberId) : null,
         heldTeams,
@@ -204,7 +236,7 @@ export function createImportService(deps: ImportServiceDeps) {
       if (!me) return refuse('forbidden', 403);
       await lock(tx, me.workspaceId);
       const at = now();
-      const run = await activeRun(tx, me.workspaceId);
+      const run = await activeRun(tx, me.workspaceId, true);
       let resume: typeof run;
       if (run) {
         const [old] = await tx
@@ -221,6 +253,11 @@ export function createImportService(deps: ImportServiceDeps) {
         // Only a run that waits for its key takes a new one, and only the key of the organization it was reading.
         if (!waitingForKey) return refuse('run_active', 409);
         if (old?.orgId !== other.id) return refuse('wrong_workspace', 409);
+        // The run goes on with this key: it must see every team the run was started for, or the part it cannot see
+        // would look as if it had been deleted, and this person would read what another key found.
+        const seen = new Set(sourceTeams.map((t) => t.id));
+        const wanted = (run.options as ImportOptions).teamIds;
+        if (wanted.some((id) => !seen.has(id))) return refuse('key_sees_less', 409);
         resume = run;
       }
       await tx
@@ -320,6 +357,14 @@ export function createImportService(deps: ImportServiceDeps) {
       const at = now();
       const connection = await openConnection(tx, me.workspaceId);
       if (!connection || !keyIsHeld(connection)) return refuse('key_needed', 409);
+      // The key belongs to the person who typed it: once they cannot stand behind it, it is not used, for anybody.
+      if (!(await isActiveAdmin(tx, me.workspaceId, connection.createdBy))) {
+        await tx
+          .update(importConnection)
+          .set({ keyCiphertext: null })
+          .where(eq(importConnection.id, connection.id));
+        return refuse('key_needed', 409);
+      }
       if (await activeRun(tx, me.workspaceId)) return refuse('run_active', 409);
       const hash = optionsHash(input.options);
 
@@ -353,6 +398,8 @@ export function createImportService(deps: ImportServiceDeps) {
         if ((counts?.blockers ?? 0) > 0) return refuse('dry_run_needed', 409);
         if ((counts?.exposure ?? 0) > 0 && !input.options.confirmExposure)
           return refuse('dry_run_needed', 409);
+        if (input.options.confirmExposure && (await exposureHidden(tx, me, dry)))
+          return refuse('exposure_hidden', 409);
         dryRunId = dry.id;
       }
 
@@ -395,10 +442,12 @@ export function createImportService(deps: ImportServiceDeps) {
       const me = await allowed(tx, actor);
       if (!me) return refuse('forbidden', 403);
       await lock(tx, me.workspaceId);
+      // Under the row lock: an import that finishes at this moment is not overwritten as canceled.
       const [run] = await tx
         .select()
         .from(importRun)
-        .where(and(eq(importRun.workspaceId, me.workspaceId), eq(importRun.id, runId)));
+        .where(and(eq(importRun.workspaceId, me.workspaceId), eq(importRun.id, runId)))
+        .for('update');
       if (!run) return refuse('not_found', 404);
       // A run that has ended stays as it ended.
       if (!ACTIVE.includes(run.status as (typeof ACTIVE)[number]))
@@ -441,7 +490,11 @@ export function createImportService(deps: ImportServiceDeps) {
         .where(and(eq(importRun.workspaceId, me.workspaceId), eq(importRun.id, runId)));
       if (!run) return refuse('not_found', 404);
       const reader = await readerOf(tx, me, run);
-      return done({ run: runView(run, me.memberId), report: reportFor(run.summary, reader) });
+      const noteCounts = run.summary ? await noteCountsFor(tx, reader, run) : [];
+      return done({
+        run: runView(run, me.memberId),
+        report: reportFor(run.summary, reader, noteCounts),
+      });
     });
   }
 
@@ -463,41 +516,11 @@ export function createImportService(deps: ImportServiceDeps) {
         .where(and(eq(importRun.workspaceId, me.workspaceId), eq(importRun.id, runId)));
       if (!run) return refuse('not_found', 404);
       const reader = await readerOf(tx, me, run);
-      const visible = reader.visibleTeams();
-      const selection = and(
-        eq(importNote.workspaceId, me.workspaceId),
-        eq(importNote.runId, run.id),
-        query.code ? eq(importNote.code, query.code) : undefined,
+      const scope = scopeOf(run, reader);
+      const hidden = [...(await hiddenByCode(tx, reader, scope, query.code)).values()].reduce(
+        (sum, n) => sum + n,
+        0,
       );
-      // A note about a team this reader does not see (or one nothing is known about) is only counted.
-      const teamHidden = and(
-        isNotNull(importNote.teamExternalId),
-        visible.length > 0 ? notInArray(importNote.teamExternalId, [...visible]) : sql`true`,
-      );
-      const teamShown = not(teamHidden as SQL);
-      // A note about a file names its object by our ids; it is seen by the people who see that object.
-      const fileNote = sql`${importNote.data} ->> 'ownerId' is not null and ${importNote.data} ->> 'ownerType' is not null`;
-      const ownerOf = (data: Record<string, unknown>) =>
-        typeof data.ownerType === 'string' && typeof data.ownerId === 'string'
-          ? { type: data.ownerType, id: data.ownerId }
-          : null;
-      const hiddenFile = async (data: Record<string, unknown>) => {
-        const owner = ownerOf(data);
-        return owner !== null && !(await reader.seesFileOwner(owner.type, owner.id));
-      };
-
-      let hidden =
-        (
-          await tx
-            .select({ n: sql<number>`count(*)::int` })
-            .from(importNote)
-            .where(and(selection, teamHidden))
-        )[0]?.n ?? 0;
-      const fileRows = await tx
-        .select({ data: importNote.data })
-        .from(importNote)
-        .where(and(selection, teamShown, fileNote));
-      for (const row of fileRows) if (await hiddenFile(row.data)) hidden++;
 
       const notes: ImportNoteView[] = [];
       let after = cursor;
@@ -507,12 +530,20 @@ export function createImportService(deps: ImportServiceDeps) {
         const rows = await tx
           .select()
           .from(importNote)
-          .where(and(selection, teamShown, after ? gt(importNote.id, after) : undefined))
+          .where(
+            and(
+              scope.all(query.code),
+              scope.teamShown,
+              after ? gt(importNote.id, after) : undefined,
+            ),
+          )
           .orderBy(asc(importNote.id))
           .limit(CHUNK);
+        await reader.loadOwners(rows.flatMap((r) => ownerOf(r.data) ?? []));
         for (const row of rows) {
           after = row.id;
-          if (await hiddenFile(row.data)) continue;
+          const owner = ownerOf(row.data);
+          if (owner && !reader.seesFileOwner(owner.type, owner.id)) continue;
           if (notes.length === IMPORT_NOTES_PAGE) {
             more = true;
             break scan;

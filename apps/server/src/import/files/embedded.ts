@@ -12,12 +12,14 @@ import {
   embeddedFile,
   initiative,
   issue,
+  project,
+  projectTeam,
   projectUpdate,
   team,
 } from '@torch/shared/db/schema';
 import { ATTACHMENT_TYPES } from '@torch/shared/mutations/attachment';
-import { canSeeInitiative, canSeeTeam } from '@torch/shared/permissions';
-import { and, eq, isNull } from 'drizzle-orm';
+import { canSeeInitiative, canSeeProject, canSeeTeam } from '@torch/shared/permissions';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Orm, Tx } from '../../db.ts';
 import { DOWNLOAD_LIFETIME_SECONDS } from '../../files/attachments.ts';
 import type { FileStorage } from '../../files/storage.ts';
@@ -94,6 +96,112 @@ export async function seesOwner(
     }
     default:
       return false;
+  }
+}
+
+/**
+ * The objects among `ids` of one type that the person sees: the same answer as `seesOwner` for each, in a fixed number of
+ * queries whatever the number of ids (the report asks this for every file line of a page).
+ */
+export async function visibleOwnerIds(
+  tx: Tx,
+  actor: Actor,
+  ownerType: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const wanted = [...new Set(ids.filter(isUuid))];
+  const seen = new Set<string>();
+  if (wanted.length === 0) return seen;
+  const teamsSeen = async (teamIds: readonly string[]): Promise<Set<string>> => {
+    const rows = await tx
+      .select({ id: team.id, private: team.private })
+      .from(team)
+      .where(and(eq(team.workspaceId, actor.workspaceId), inArray(team.id, [...new Set(teamIds)])));
+    return new Set(
+      rows
+        .filter((r) =>
+          canSeeTeam(actor, { id: r.id, workspaceId: actor.workspaceId, private: r.private }),
+        )
+        .map((r) => r.id),
+    );
+  };
+  const projectsSeen = async (projectIds: readonly string[]): Promise<Set<string>> => {
+    const rows = await tx
+      .select({ id: project.id })
+      .from(project)
+      .where(and(eq(project.workspaceId, actor.workspaceId), inArray(project.id, [...projectIds])));
+    const links = rows.length
+      ? await tx
+          .select({
+            projectId: projectTeam.projectId,
+            id: team.id,
+            workspaceId: team.workspaceId,
+            private: team.private,
+          })
+          .from(projectTeam)
+          .innerJoin(
+            team,
+            and(eq(team.workspaceId, projectTeam.workspaceId), eq(team.id, projectTeam.teamId)),
+          )
+          .where(
+            and(
+              eq(projectTeam.workspaceId, actor.workspaceId),
+              inArray(
+                projectTeam.projectId,
+                rows.map((r) => r.id),
+              ),
+            ),
+          )
+      : [];
+    const out = new Set<string>();
+    for (const row of rows) {
+      const teams = links
+        .filter((l) => l.projectId === row.id)
+        .map((l) => ({ id: l.id, workspaceId: l.workspaceId, private: l.private }));
+      if (canSeeProject(actor, teams)) out.add(row.id);
+    }
+    return out;
+  };
+  switch (ownerType) {
+    case 'issue':
+    case 'document': {
+      const table = ownerType === 'issue' ? issue : document;
+      const rows = await tx
+        .select({ id: table.id, teamId: table.teamId })
+        .from(table)
+        .where(and(eq(table.workspaceId, actor.workspaceId), inArray(table.id, wanted)));
+      const ok = rows.length ? await teamsSeen(rows.map((r) => r.teamId)) : new Set<string>();
+      for (const r of rows) if (r.teamId && ok.has(r.teamId)) seen.add(r.id);
+      return seen;
+    }
+    case 'project':
+      return projectsSeen(wanted);
+    case 'project_update': {
+      const rows = await tx
+        .select({ id: projectUpdate.id, projectId: projectUpdate.projectId })
+        .from(projectUpdate)
+        .where(
+          and(
+            eq(projectUpdate.workspaceId, actor.workspaceId),
+            inArray(projectUpdate.id, wanted),
+            isNull(projectUpdate.deletedAt),
+          ),
+        );
+      const ok = rows.length ? await projectsSeen(rows.map((r) => r.projectId)) : new Set<string>();
+      for (const r of rows) if (ok.has(r.projectId)) seen.add(r.id);
+      return seen;
+    }
+    case 'initiative': {
+      if (!canSeeInitiative(actor)) return seen;
+      const rows = await tx
+        .select({ id: initiative.id })
+        .from(initiative)
+        .where(and(eq(initiative.workspaceId, actor.workspaceId), inArray(initiative.id, wanted)));
+      for (const r of rows) seen.add(r.id);
+      return seen;
+    }
+    default:
+      return seen;
   }
 }
 

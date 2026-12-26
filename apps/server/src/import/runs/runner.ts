@@ -45,6 +45,7 @@ import { FetchStop } from '../linear/fetch.ts';
 import { type ImportHttp, LINEAR_HTTP, type Phase, type PhaseContext } from '../phase.ts';
 import { PhaseNotReady } from '../phases.ts';
 import { PlanStop } from '../plan.ts';
+import { isActiveAdmin } from './who.ts';
 
 type RunRow = typeof importRun.$inferSelect;
 
@@ -56,6 +57,8 @@ const MAX_RETRIES = 5;
 const STOP_WAIT_MS = 10_000;
 /** A paused run nobody came back to for this long is let go, and the copy it read with it. */
 const IDLE_MS = 24 * 60 * 60_000;
+/** How often a pass sweeps: the key's own expiry is checked where it is opened, so a minute is enough. */
+const SWEEP_EVERY_MS = 60_000;
 /** The steps before which a person who started an import must still be allowed to. */
 const GUARDED_PHASES: readonly ImportPhase[] = ['write', 'publish'];
 
@@ -197,21 +200,46 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
       );
     for (const row of idle) {
       await orm.transaction(async (tx) => {
+        // Under the row lock, and judged again: a run that was resumed, canceled or ended meanwhile is left as it is.
+        const [still] = await tx
+          .select()
+          .from(importRun)
+          .where(
+            and(
+              eq(importRun.id, row.id),
+              eq(importRun.status, 'paused'),
+              lt(importRun.leaseUntil, addMs(t, -IDLE_MS)),
+              sql`${importRun.errorCode} is distinct from 'retry'`,
+            ),
+          )
+          .for('update');
+        if (!still) return;
         const [run] = await tx
           .update(importRun)
           .set({ status: 'failed', errorCode: 'idle_expired', finishedAt: t, leaseUntil: null })
-          .where(and(eq(importRun.id, row.id), eq(importRun.status, 'paused')))
+          .where(eq(importRun.id, still.id))
           .returning();
         if (run) await afterEnd(tx, run);
       });
     }
+    // A key whose owner cannot stand behind it any more is not kept.
+    const orphaned = await orm
+      .update(importConnection)
+      .set({ keyCiphertext: null })
+      .where(
+        and(
+          isNotNull(importConnection.keyCiphertext),
+          sql`not exists (select 1 from ${member} where ${member.workspaceId} = ${importConnection.workspaceId} and ${member.id} = ${importConnection.createdBy} and ${member.kind} = 'person' and ${member.role} in ('owner', 'admin') and ${member.deactivatedAt} is null)`,
+        ),
+      )
+      .returning({ id: importConnection.id });
     // The copy read from the source is gone as soon as the run that read it has ended, whatever way it ended.
     const removed = await orm.execute(sql`
       delete from ${importItem} using ${importRun}
       where ${importItem.runId} = ${importRun.id}
         and ${importRun.status} in ('done', 'failed', 'canceled')
     `);
-    const count = cleared.length + idle.length + (removed.rowCount ?? 0);
+    const count = cleared.length + orphaned.length + idle.length + (removed.rowCount ?? 0);
     if (count > 0) log({ event: 'swept', count });
   }
 
@@ -320,6 +348,7 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
             ciphertext: importConnection.keyCiphertext,
             expiresAt: importConnection.expiresAt,
             endedAt: importConnection.endedAt,
+            createdBy: importConnection.createdBy,
           })
           .from(importConnection)
           .where(
@@ -335,6 +364,14 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
           connection.expiresAt.getTime() <= now().getTime()
         )
           throw new KeyUnavailable();
+        // The key is its typist's: once they cannot stand behind it, nobody uses it, and it is not kept.
+        if (!(await isActiveAdmin(orm, run.workspaceId, connection.createdBy))) {
+          await orm
+            .update(importConnection)
+            .set({ keyCiphertext: null })
+            .where(eq(importConnection.id, run.connectionId));
+          throw new KeyUnavailable();
+        }
         const plain = openSecret(
           master,
           'import-key',
@@ -380,21 +417,7 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
     };
   }
 
-  async function starterMayRun(run: RunRow): Promise<boolean> {
-    const [row] = await orm
-      .select({ id: member.id })
-      .from(member)
-      .where(
-        and(
-          eq(member.workspaceId, run.workspaceId),
-          eq(member.id, run.startedBy),
-          eq(member.kind, 'person'),
-          inArray(member.role, ['owner', 'admin']),
-          sql`${member.deactivatedAt} is null`,
-        ),
-      );
-    return !!row;
-  }
+  const starterMayRun = (run: RunRow) => isActiveAdmin(orm, run.workspaceId, run.startedBy);
 
   async function finish(
     run: RunRow,
@@ -564,8 +587,13 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
     }
   }
 
+  let lastSweep: number | null = null;
   async function pass(): Promise<void> {
-    await sweep();
+    const t = now().getTime();
+    if (lastSweep === null || t - lastSweep >= SWEEP_EVERY_MS || t < lastSweep) {
+      lastSweep = t;
+      await sweep();
+    }
     if (stopping || working || tlsChecksOff()) return;
     working = (async () => {
       try {

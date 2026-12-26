@@ -73,6 +73,34 @@ describe.skipIf(!databaseUrl)('the import service', () => {
     return { db, f, service, bus, as };
   }
 
+  const teamIdOf = (key: string) => {
+    const found = fake.world.teams.find((t) => t.key === key);
+    if (!found) throw new Error(`no team ${key} in the stand-in`);
+    return found.id as string;
+  };
+
+  async function addAdminTo(w: { db: Db; f: WorkspaceFixture }) {
+    const { addMember } = await import('../../test/fixtures.ts');
+    const { loadActor } = await import('../../permissions/load-actor.ts');
+    const second = await addMember(w.db.orm, w.f.workspaceId, 'admin');
+    const actor = await loadActor(w.db.orm, w.f.workspaceId, second.id);
+    if (!actor) throw new Error('no actor');
+    return actor;
+  }
+
+  const openId = async (w: { db: Db; f: WorkspaceFixture }) =>
+    (
+      await w.db.orm
+        .select({ id: importConnection.id })
+        .from(importConnection)
+        .where(
+          and(
+            eq(importConnection.workspaceId, w.f.workspaceId),
+            sql`${importConnection.endedAt} is null`,
+          ),
+        )
+    )[0]?.id as string;
+
   const ok = <T>(result: { ok: boolean; value?: T; code?: string; status?: number }): T => {
     if (!result.ok) throw new Error(`expected success, got ${result.code} (${result.status})`);
     return result.value as T;
@@ -292,7 +320,12 @@ describe.skipIf(!databaseUrl)('the import service', () => {
 
     it('while a run is in flight only a run that waits for its key takes a new one, and only of the same organization', async () => {
       const w = await connected();
-      const run = ok(await w.service.startRun(w.admin, { kind: 'dry_run', options: OPTIONS })).run;
+      const run = ok(
+        await w.service.startRun(w.admin, {
+          kind: 'dry_run',
+          options: { ...OPTIONS, teamIds: [teamIdOf('ENG')] },
+        }),
+      ).run;
       // Queued or running: refused.
       expect(await w.service.connect(w.admin, { apiKey: fake.keys.owner })).toEqual(
         refusal('run_active', 409),
@@ -953,6 +986,269 @@ describe.skipIf(!databaseUrl)('the import service', () => {
       if (!actor) throw new Error('no actor');
       return actor;
     }
+  });
+
+  describe('resuming a run takes a key that sees every team the run was started for', () => {
+    async function waiting() {
+      const w = await connected();
+      const options = { ...OPTIONS, teamIds: [teamIdOf('ENG'), teamIdOf('OPS')] };
+      const { run } = ok(await w.service.startRun(w.admin, { kind: 'dry_run', options }));
+      await w.db.orm
+        .update(importRun)
+        .set({ status: 'paused', errorCode: 'unauthorized' })
+        .where(eq(importRun.id, run.id));
+      return { ...w, run };
+    }
+
+    it('a key that does not see one chosen private team: 409 key_sees_less and nothing changes', async () => {
+      const w = await waiting();
+      const second = await addAdminTo(w);
+      const before = await runOf(w.db.orm, w.run.id);
+      const keyBefore = (await connectionOf(w.db.orm, w.connectionId)).keyCiphertext;
+      expect(await w.service.connect(second, { apiKey: fake.keys.outsider })).toEqual(
+        refusal('key_sees_less', 409),
+      );
+      expect(await runOf(w.db.orm, w.run.id)).toEqual(before);
+      const old = await connectionOf(w.db.orm, w.connectionId);
+      expect(old.endedAt).toBeNull();
+      expect(old.keyCiphertext).toBe(keyBefore);
+      const all = await w.db.orm
+        .select()
+        .from(importConnection)
+        .where(eq(importConnection.workspaceId, w.f.workspaceId));
+      expect(all).toHaveLength(1);
+    });
+
+    it('a key that sees them all resumes it, and its owner is then the one who typed the key', async () => {
+      const w = await waiting();
+      const second = await addAdminTo(w);
+      const answer = ok(await w.service.connect(second, { apiKey: fake.keys.owner }));
+      expect(await runOf(w.db.orm, w.run.id)).toMatchObject({
+        status: 'queued',
+        connectionId: answer.connection.id,
+      });
+      const detail = ok(await w.service.getRun(second, w.run.id));
+      expect(detail.run.id).toBe(w.run.id);
+    });
+
+    it('the second administrator does not read the notes of a private team the first key read', async () => {
+      const w = await waiting();
+      const second = await addAdminTo(w);
+      await w.db.orm.insert(importNote).values({
+        workspaceId: w.f.workspaceId,
+        runId: w.run.id,
+        code: 'conflict',
+        severity: 'warning',
+        teamExternalId: teamIdOf('OPS'),
+        identifier: 'OPS-1 secret',
+        data: {},
+      });
+      expect(ok(await w.service.listNotes(second, w.run.id, {})).notes).toEqual([]);
+      expect(ok(await w.service.listNotes(w.admin, w.run.id, {})).notes).toHaveLength(1);
+    });
+  });
+
+  describe('fixes of the review of the first stop', () => {
+    it('m1: a cancel that waits for the row lock sees an import that finished meanwhile, and leaves it', async () => {
+      const w = await connected();
+      const dry = await finishedDryRun(w);
+      const { run } = ok(
+        await w.service.startRun(w.admin, { kind: 'import', options: OPTIONS, dryRunId: dry.id }),
+      );
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => {};
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holder = w.db.orm.transaction(async (tx) => {
+        await tx.select().from(importRun).where(eq(importRun.id, run.id)).for('update');
+        locked();
+        await gate;
+        await tx
+          .update(importRun)
+          .set({ status: 'done', finishedAt: new Date(), leaseUntil: null })
+          .where(eq(importRun.id, run.id));
+      });
+      await isLocked;
+      const canceling = w.service.cancelRun(w.admin, run.id);
+      await new Promise((r) => setTimeout(r, 150));
+      release();
+      await holder;
+      const answer = ok(await canceling);
+      expect(answer.run.status).toBe('done');
+      expect((await runOf(w.db.orm, run.id)).status).toBe('done');
+    });
+
+    it('m1: a resume that waits for the row lock does not queue a run that was canceled meanwhile', async () => {
+      const w = await connected();
+      const { run } = ok(
+        await w.service.startRun(w.admin, {
+          kind: 'dry_run',
+          options: { ...OPTIONS, teamIds: [teamIdOf('ENG')] },
+        }),
+      );
+      await w.db.orm
+        .update(importRun)
+        .set({ status: 'paused', errorCode: 'unauthorized' })
+        .where(eq(importRun.id, run.id));
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => {};
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holder = w.db.orm.transaction(async (tx) => {
+        await tx.select().from(importRun).where(eq(importRun.id, run.id)).for('update');
+        locked();
+        await gate;
+        await tx
+          .update(importRun)
+          .set({ status: 'canceled', finishedAt: new Date() })
+          .where(eq(importRun.id, run.id));
+      });
+      await isLocked;
+      const connecting = w.service.connect(w.admin, { apiKey: fake.keys.owner });
+      await new Promise((r) => setTimeout(r, 150));
+      release();
+      await holder;
+      ok(await connecting);
+      expect((await runOf(w.db.orm, run.id)).status).toBe('canceled');
+    });
+
+    it('m4: once the person who typed the key is not an active owner or administrator, the key is not used and is cleared', async () => {
+      for (const change of ['demoted', 'deactivated'] as const) {
+        const w = await connected();
+        await w.db.orm
+          .update(member)
+          .set(change === 'demoted' ? { role: 'member' } : { deactivatedAt: new Date() })
+          .where(eq(member.id, w.f.members.admin.id));
+        // Another administrator tries to use it.
+        expect(
+          await w.service.startRun(w.owner, { kind: 'dry_run', options: OPTIONS }),
+          change,
+        ).toEqual(refusal('key_needed', 409));
+        expect((await connectionOf(w.db.orm, w.connectionId)).keyCiphertext, change).toBeNull();
+      }
+    });
+
+    it('m5: a person cannot confirm an exposure about a team they cannot see', async () => {
+      const w = await connected();
+      const second = await addAdminTo(w);
+      const options = { ...OPTIONS, teamIds: ['ghost-team'], confirmExposure: true };
+      const dry = await finishedDryRun(w, {
+        options,
+        notes: [
+          {
+            code: 'exposure',
+            severity: 'blocker',
+            teamExternalId: 'ghost-team',
+            data: { extra: 2 },
+          },
+        ],
+      });
+      // Not here yet, not public there, and the second administrator did not type the key: they cannot see it.
+      expect(
+        await w.service.startRun(second, { kind: 'import', options, dryRunId: dry.id }),
+      ).toEqual(refusal('exposure_hidden', 409));
+      expect(
+        await w.db.orm
+          .select()
+          .from(importRun)
+          .where(and(eq(importRun.workspaceId, w.f.workspaceId), eq(importRun.kind, 'import'))),
+      ).toEqual([]);
+      // Whoever typed the key sees it and may confirm.
+      ok(await w.service.startRun(w.admin, { kind: 'import', options, dryRunId: dry.id }));
+    });
+  });
+
+  describe('the counts of the report', () => {
+    it('are per code, with what this reader sees and what is hidden, and add up to the lines of the run', async () => {
+      const w = await connected();
+      const opsId = importedId(w.f.workspaceId, 'team', 'team-ops');
+      await w.db.orm.insert(team).values({
+        id: opsId,
+        workspaceId: w.f.workspaceId,
+        key: 'OPSZ',
+        name: 'Ops',
+        private: true,
+      });
+      const dry = await finishedDryRun(w, {
+        options: { ...OPTIONS, teamIds: ['team-ops', 'team-eng'] },
+        summary: { teams: [], counts: {} },
+        notes: [
+          ...Array.from({ length: 4 }, () => ({
+            code: 'conflict' as const,
+            teamExternalId: 'team-ops',
+          })),
+          ...Array.from({ length: 3 }, () => ({ code: 'conflict' as const, teamExternalId: null })),
+          { code: 'person_not_joined' as const, severity: 'info' as const },
+        ],
+      });
+      const mine = ok(await w.service.getRun(w.admin, dry.id)).report;
+      expect(mine?.noteCounts).toEqual([
+        { code: 'conflict', visible: 3, hidden: 4 },
+        { code: 'person_not_joined', visible: 1, hidden: 0 },
+      ]);
+      const detail = ok(await w.service.listNotes(w.admin, dry.id, { code: 'conflict' }));
+      expect(detail.hidden).toBe(4);
+      expect(detail.notes).toHaveLength(3);
+    });
+
+    it('file lines are looked up in one query per type of object, not one per line', async () => {
+      const w = await connected();
+      const t = await freshTeam(w.db, w.f, 'CNT1');
+      const issues = await Promise.all(
+        Array.from({ length: 30 }, (_, i) => makeIssue(w.db, w.f, t.team.id, `Issue ${i}`)),
+      );
+      const dry = await finishedDryRun(w, {
+        summary: { teams: [], counts: {} },
+        notes: issues.map((made) => ({
+          code: 'file_failed' as const,
+          kind: 'issue' as const,
+          data: { ownerType: 'issue', ownerId: made.id, fileId: crypto.randomUUID() },
+        })),
+      });
+      let selects = 0;
+      const counting = new Proxy(w.db.orm, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          if (prop === 'transaction')
+            return (fn: (tx: unknown) => Promise<unknown>) =>
+              target.transaction((tx) =>
+                fn(
+                  new Proxy(tx, {
+                    get(t2, p2, r2) {
+                      const v = Reflect.get(t2, p2, r2);
+                      if (p2 === 'select')
+                        return (...args: unknown[]) => {
+                          selects++;
+                          return (v as (...a: unknown[]) => unknown).apply(t2, args);
+                        };
+                      return typeof v === 'function' ? v.bind(t2) : v;
+                    },
+                  }),
+                ),
+              );
+          return value;
+        },
+      });
+      const service = createImportService({
+        orm: counting as typeof w.db.orm,
+        secrets,
+        http: fake.http,
+        now,
+        tlsChecksOff: () => false,
+      });
+      const report = ok(await service.getRun(w.admin, dry.id)).report;
+      expect(report?.noteCounts).toEqual([{ code: 'file_failed', visible: 30, hidden: 0 }]);
+      // The run, the team lookups, the counts, the files of one type (a fixed few), whatever the 30 lines.
+      expect(selects).toBeLessThan(15);
+    });
   });
 
   describe('finishing the move of a team', () => {

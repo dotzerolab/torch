@@ -670,6 +670,101 @@ describe.skipIf(!databaseUrl)('the import runner', () => {
     });
   });
 
+  describe('review fixes', () => {
+    it('m3: a pass sweeps once a minute, not every time', async () => {
+      const time = clock();
+      const { db, connectionId } = await world('dry_run', { status: 'canceled', now: time.now() });
+      const r = runner({ now: time.now, phases: idlePhases() }).runner;
+      await r.pass();
+      // The key's day passes... in the database only: the clock of the runner has not moved a minute yet.
+      await db.orm
+        .update(importConnection)
+        .set({ expiresAt: new Date(time.now().getTime() - 1_000) })
+        .where(eq(importConnection.id, connectionId));
+      time.advance(30 * SECOND);
+      await r.pass();
+      expect((await connectionOf(db.orm, connectionId)).keyCiphertext).not.toBeNull();
+      time.advance(31 * SECOND);
+      await r.pass();
+      expect((await connectionOf(db.orm, connectionId)).keyCiphertext).toBeNull();
+    });
+
+    it('m4: a key whose typist is not an active administrator any more is not opened, and is cleared', async () => {
+      for (const change of ['demoted', 'deactivated'] as const) {
+        const { db, fixture, runId, connectionId } = await world();
+        await db.orm
+          .update(member)
+          .set(change === 'demoted' ? { role: 'member' } : { deactivatedAt: new Date() })
+          .where(eq(member.id, fixture.members.owner.id));
+        // The person who started the run is another administrator, still active.
+        await db.orm
+          .update(importRun)
+          .set({ startedBy: fixture.members.admin.id })
+          .where(eq(importRun.id, runId));
+        let opened = false;
+        await runner({
+          phases: idlePhases({
+            fetch: async (ctx) => {
+              await ctx.key();
+              opened = true;
+            },
+          }),
+        }).runner.pass();
+        expect(opened, change).toBe(false);
+        expect(await runOf(db.orm, runId), change).toMatchObject({
+          status: 'paused',
+          errorCode: 'key_expired',
+        });
+        expect((await connectionOf(db.orm, connectionId)).keyCiphertext, change).toBeNull();
+      }
+    });
+
+    it('m4: the sweep clears the key of a typist who left, even with no run', async () => {
+      const { db, fixture, connectionId } = await world('dry_run', { status: 'canceled' });
+      await db.orm
+        .update(member)
+        .set({ role: 'guest' })
+        .where(eq(member.id, fixture.members.owner.id));
+      await runner({ phases: idlePhases() }).runner.sweep();
+      expect((await connectionOf(db.orm, connectionId)).keyCiphertext).toBeNull();
+    });
+
+    it('m1: the idle sweep leaves a run that was resumed or canceled while it was looking', async () => {
+      const time = clock();
+      const { db, runId } = await world('import', { status: 'paused', now: time.now() });
+      await db.orm
+        .update(importRun)
+        .set({ errorCode: 'unauthorized', leaseUntil: time.now() })
+        .where(eq(importRun.id, runId));
+      time.advance(25 * 3_600_000);
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => {};
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holder = db.orm.transaction(async (tx) => {
+        await tx.select().from(importRun).where(eq(importRun.id, runId)).for('update');
+        locked();
+        await gate;
+        // A key was typed meanwhile: the run is queued again.
+        await tx
+          .update(importRun)
+          .set({ status: 'queued', errorCode: null, leaseUntil: null })
+          .where(eq(importRun.id, runId));
+      });
+      await isLocked;
+      const sweeping = runner({ now: time.now, phases: idlePhases() }).runner.sweep();
+      await sleep(150);
+      release();
+      await holder;
+      await sweeping;
+      expect((await runOf(db.orm, runId)).status).toBe('queued');
+    });
+  });
+
   it('a run stopped by the server keeps its lease until it lapses, and a stopped runner picks nothing up', async () => {
     const { db, runId } = await world();
     const r = runner({ phases: idlePhases() }).runner;

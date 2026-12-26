@@ -9,12 +9,12 @@
 // What is not seen is counted and nothing else: no name, key, title, identifier, address or person.
 
 import type { ImportRunRow } from '@torch/shared/db/schema';
-import { importConnection, team } from '@torch/shared/db/schema';
-import type { ImportReport, ImportReportTeam } from '@torch/shared/import-access';
+import { importConnection, importNote, team } from '@torch/shared/db/schema';
+import type { ImportNoteCount, ImportReport, ImportReportTeam } from '@torch/shared/import-access';
 import { type Actor, canSeeTeam } from '@torch/shared/permissions';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, not, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
-import { seesOwner } from '../files/embedded.ts';
+import { visibleOwnerIds } from '../files/embedded.ts';
 import { importedId } from '../ids.ts';
 
 export type Reader = {
@@ -22,8 +22,10 @@ export type Reader = {
   seesTeam(externalId: string | null): boolean;
   /** The external ids of the teams this reader sees. */
   visibleTeams(): readonly string[];
-  /** Does this reader see the object that holds a file? Remembers its answers. */
-  seesFileOwner(ownerType: string, ownerId: string): Promise<boolean>;
+  /** Looks up, in one query per type, which of these objects (that hold files) this reader sees. Remembers the answers. */
+  loadOwners(owners: readonly { type: string; id: string }[]): Promise<void>;
+  /** Does this reader see the object that holds a file? Only what `loadOwners` was given; anything else is not seen. */
+  seesFileOwner(ownerType: string, ownerId: string): boolean;
 };
 
 type SummaryTeam = { externalId: string; private: boolean };
@@ -76,15 +78,122 @@ export async function readerOf(tx: Tx, actor: Actor, run: ImportRunRow): Promise
   return {
     seesTeam: (externalId) => externalId === null || visible.get(externalId) === true,
     visibleTeams: () => [...visible].filter(([, v]) => v).map(([k]) => k),
-    async seesFileOwner(ownerType, ownerId) {
-      const key = `${ownerType}/${ownerId}`;
-      const known = owners.get(key);
-      if (known !== undefined) return known;
-      const answer = await seesOwner(tx, actor, { ownerType, ownerId });
-      owners.set(key, answer);
-      return answer;
+    async loadOwners(wanted) {
+      const byType = new Map<string, Set<string>>();
+      for (const { type, id } of wanted) {
+        if (owners.has(`${type}/${id}`)) continue;
+        const set = byType.get(type) ?? new Set<string>();
+        set.add(id);
+        byType.set(type, set);
+      }
+      for (const [type, ids] of byType) {
+        const seen = await visibleOwnerIds(tx, actor, type, [...ids]);
+        for (const id of ids) owners.set(`${type}/${id}`, seen.has(id));
+      }
     },
+    seesFileOwner: (type, id) => owners.get(`${type}/${id}`) === true,
   };
+}
+
+/** Where the lines of a run's report are, as one reader may see them. */
+export type NoteScope = {
+  /** All the lines of the run, narrowed by a code if there is one. */
+  all(code?: string): SQL;
+  /** Lines about a team this reader does not see, or about one nothing is known about. */
+  teamHidden: SQL;
+  /** Lines that are not about such a team. */
+  teamShown: SQL;
+};
+
+export function scopeOf(run: ImportRunRow, reader: Reader): NoteScope {
+  const visible = reader.visibleTeams();
+  const teamHidden = and(
+    isNotNull(importNote.teamExternalId),
+    visible.length > 0 ? notInArray(importNote.teamExternalId, [...visible]) : sql`true`,
+  ) as SQL;
+  return {
+    all: (code) =>
+      and(
+        eq(importNote.workspaceId, run.workspaceId),
+        eq(importNote.runId, run.id),
+        code ? eq(importNote.code, code) : undefined,
+      ) as SQL,
+    teamHidden,
+    teamShown: not(teamHidden),
+  };
+}
+
+/** The owner a line about a file names (by our ids), if it names one. */
+export const ownerOf = (data: Record<string, unknown>): { type: string; id: string } | null =>
+  typeof data.ownerType === 'string' && typeof data.ownerId === 'string'
+    ? { type: data.ownerType, id: data.ownerId }
+    : null;
+
+const CHUNK = 1000;
+
+/**
+ * How many lines of the selection this reader does not see, per code: the ones about a team they do not see, and the ones
+ * about a file of an object they do not see. The files are looked up a chunk at a time, one query per type of owner.
+ */
+export async function hiddenByCode(
+  tx: Tx,
+  reader: Reader,
+  scope: NoteScope,
+  code?: string,
+): Promise<Map<string, number>> {
+  const hidden = new Map<string, number>();
+  const add = (c: string, n: number) => hidden.set(c, (hidden.get(c) ?? 0) + n);
+  const byTeam = await tx
+    .select({ code: importNote.code, n: sql<number>`count(*)::int` })
+    .from(importNote)
+    .where(and(scope.all(code), scope.teamHidden))
+    .groupBy(importNote.code);
+  for (const row of byTeam) add(row.code, row.n);
+  let after: string | undefined;
+  for (;;) {
+    const rows = await tx
+      .select({ id: importNote.id, code: importNote.code, data: importNote.data })
+      .from(importNote)
+      .where(
+        and(
+          scope.all(code),
+          scope.teamShown,
+          sql`${importNote.data} ->> 'ownerId' is not null and ${importNote.data} ->> 'ownerType' is not null`,
+          after ? gt(importNote.id, after) : undefined,
+        ),
+      )
+      .orderBy(asc(importNote.id))
+      .limit(CHUNK);
+    const owners = rows.flatMap((r) => ownerOf(r.data) ?? []);
+    await reader.loadOwners(owners);
+    for (const r of rows) {
+      const owner = ownerOf(r.data);
+      if (owner && !reader.seesFileOwner(owner.type, owner.id)) add(r.code, 1);
+    }
+    if (rows.length < CHUNK) break;
+    after = rows[rows.length - 1]?.id;
+  }
+  return hidden;
+}
+
+/** For each code of the report: lines this reader sees, and lines they do not. */
+export async function noteCountsFor(
+  tx: Tx,
+  reader: Reader,
+  run: ImportRunRow,
+): Promise<ImportNoteCount[]> {
+  const scope = scopeOf(run, reader);
+  const totals = await tx
+    .select({ code: importNote.code, n: sql<number>`count(*)::int` })
+    .from(importNote)
+    .where(scope.all())
+    .groupBy(importNote.code)
+    .orderBy(asc(importNote.code));
+  const hidden = await hiddenByCode(tx, reader, scope);
+  return totals.map((t) => {
+    const h = hidden.get(t.code) ?? 0;
+    return { code: t.code as ImportNoteCount['code'], visible: t.n - h, hidden: h };
+  });
 }
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -96,6 +205,7 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(
 export function reportFor(
   summary: Record<string, unknown> | null,
   reader: Reader,
+  noteCounts: ImportNoteCount[],
 ): ImportReport | null {
   if (!summary || !Array.isArray(summary.teams)) return null;
   const teams: ImportReportTeam[] = [];
@@ -157,6 +267,6 @@ export function reportFor(
     exposure,
     files: { count: count(obj(summary.files).count) },
     blockers: count(summary.blockers),
-    noteCounts: [],
+    noteCounts,
   };
 }

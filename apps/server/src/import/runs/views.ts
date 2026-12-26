@@ -58,6 +58,7 @@ export function connectionView(
   row: ImportConnectionRow,
   memberId: string,
   now: Date,
+  typerActive = true,
 ): ImportConnectionView {
   return {
     id: row.id,
@@ -66,7 +67,8 @@ export function connectionView(
     keyOwnerName: row.keyOwnerName,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
-    keyPresent: row.keyCiphertext !== null && row.expiresAt.getTime() > now.getTime(),
+    keyPresent:
+      typerActive && row.keyCiphertext !== null && row.expiresAt.getTime() > now.getTime(),
     mine: row.createdBy === memberId,
   };
 }
