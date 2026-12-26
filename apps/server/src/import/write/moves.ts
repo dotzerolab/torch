@@ -90,20 +90,35 @@ export async function moveIssue(tx: Tx, env: Env, p: Planned): Promise<void> {
   };
   const set: Record<string, unknown> = { ...p.decision.set };
   const here = p.here?.fields as { cycleId: string | null } | undefined;
+  const identifier = env.map.issues.get(p.full.externalId)?.identifier ?? p.full.externalId;
+  const line = (field: string, reason: string, extra: Record<string, string | null> = {}) =>
+    noteOf('conflict', 'warning', 'issue', {
+      teamExternalId: p.full.teamExternalId,
+      identifier,
+      url: p.full.url,
+      data: { field, reason, id: id, ...extra },
+    });
   if (!('state' in set)) {
     set.state = full.state;
-    env.notes.push(
-      noteOf('conflict', 'warning', 'issue', {
-        teamExternalId: p.full.teamExternalId,
-        identifier: env.map.issues.get(p.full.externalId)?.identifier ?? p.full.externalId,
-        url: p.full.url,
-        data: { field: 'state', reason: 'moved_to_another_team' },
-      }),
-    );
+    env.notes.push(line('state', 'moved_to_another_team'));
   }
-  if (!('cycleId' in set) && here && here.cycleId !== null) set.cycleId = full.cycleId;
+  if (!('cycleId' in set) && here && here.cycleId !== null) {
+    // The cycle of the old team cannot stay. When somebody here chose it (it is not the one the import wrote), the line says so.
+    set.cycleId = full.cycleId;
+    const base = p.here?.base?.cycleId;
+    if (typeof base !== 'string' || base !== fingerprint(here.cycleId))
+      env.notes.push(line('cycleId', 'moved_to_another_team'));
+  }
 
   const to = full.place.teamId;
+  // A label of a team fits that team only: the ones people here put on the issue from its old team go, with a line each.
+  const dropped = await tx.execute<{ name: string }>(sql`
+    delete from issue_label il using label l
+     where il.workspace_id = ${w} and il.issue_id = ${id} and l.workspace_id = il.workspace_id and l.id = il.label_id
+       and l.team_id is not null and l.team_id <> ${to}
+    returning l.name`);
+  for (const row of dropped.rows)
+    env.notes.push(line('labels', 'label_of_old_team', { label: row.name }));
   const assignments = Object.entries(toColumns('issue', set)).map(
     ([name, value]) => sql`${sql.identifier(columnName(name))} = ${value}`,
   );
@@ -265,7 +280,7 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
             noteOf('changed_here_gone_there', 'warning', 'issue', {
               teamExternalId: t.externalId,
               identifier: `${t.key}-${place.number}`,
-              data: {},
+              data: { id: m.id },
             }),
           );
         } else archive.push(m);
@@ -320,7 +335,7 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
             noteOf('changed_here_gone_there', 'warning', 'comment', {
               teamExternalId: t.externalId,
               identifier: m.externalId,
-              data: {},
+              data: { id: m.id },
             }),
           );
           continue;

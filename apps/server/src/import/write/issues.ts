@@ -197,7 +197,7 @@ function keepOpenWhenEdited(env: Env, p: Planned, touched: ReadonlySet<string>):
       teamExternalId: p.full.teamExternalId,
       identifier: env.map.issues.get(p.full.externalId)?.identifier ?? p.full.externalId,
       url: p.full.url,
-      data: {},
+      data: { id: p.full.id },
     }),
   );
   const changesSets = Object.values(decision.sets).some(
@@ -241,8 +241,8 @@ async function wouldLoop(tx: Tx, w: string, issueId: string, parentId: string): 
 }
 
 /**
- * The second pass over the issues: parents. Under the workspace lock that serialises every change of a parent (the one
- * `updateIssue` takes), after the issue rows are locked, as the services do. A parent that would make an issue its own
+ * The second pass over the issues: parents. The workspace lock that serialises every change of a parent (the one
+ * `updateIssue` takes) comes first, then the team and issue rows, as the services do. A parent that would make an issue its own
  * ancestor is not written and the line says so; which one of a loop loses its parent depends only on the order the
  * issues were staged in, so a run that is resumed breaks the same one.
  */
@@ -255,6 +255,10 @@ export async function writeParentBatch(
   const mapped = items
     .map((item) => mapItem('issue', item, env.map))
     .filter((m): m is Done => !!m && !('skip' in m));
+  // The workspace lock that serialises parent changes comes BEFORE the team and row locks: every writer that takes both
+  // takes them in this order (`update-issue.ts`), so a person's edit of a parent can never be the victim of a deadlock
+  // with this batch; whoever comes second waits here and sees the first one's result.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${w}::text, 0))`);
   await lockTeams(tx, w, [
     ...mapped.map((m) => placeOf(m).teamId),
     ...(await currentTeams(
@@ -269,7 +273,6 @@ export async function writeParentBatch(
     'issue',
     mapped.map((m) => m.id),
   );
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${w}::text, 0))`);
   const here = await loadHere(
     tx,
     w,

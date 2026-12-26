@@ -941,7 +941,11 @@ export function mapRelation(item: SourceItem, ctx: MapContext): Mapped {
       from.team.externalId,
       'not_imported',
       'info',
-      `${from.identifier} ${kind} ${to.identifier}`,
+      // Across two teams the line names its own issue only: somebody who sees one team must not learn the number of
+      // an issue of a team they do not see.
+      from.team.externalId === to.team.externalId
+        ? `${from.identifier} ${kind} ${to.identifier}`
+        : from.identifier,
       { what: 'relation_pair' },
     );
   }

@@ -102,6 +102,28 @@ describe.skipIf(!databaseUrl)(
         expect(ends).toContainEqual([id('issue', 'iss-ops-1'), id('team', 'team-ops')]);
       });
 
+      it('a line about a relation across two teams names its own issue only', () => {
+        const ctx = build();
+        const original = item('relation', 'rel-9');
+        const payload = original.payload as { issue: unknown; relatedIssue: unknown };
+        const again = {
+          ...original,
+          externalId: 'rel-9-again',
+          payload: { ...payload, issue: payload.relatedIssue, relatedIssue: payload.issue },
+        };
+        const skip = (mapRelation(again, ctx) as { skip: { code: string; identifier: string } })
+          .skip;
+        expect(skip.code).toBe('not_imported');
+        expect(skip.identifier).toMatch(/^[A-Z]+-\d+$/);
+        // The same pair inside one team still names both ends.
+        const inside = {
+          ...item('relation', 'rel-6'),
+        };
+        expect(
+          (mapRelation(inside, ctx) as { skip: { identifier: string } }).skip.identifier,
+        ).toMatch(/ related /);
+      });
+
       it('a relation to an issue that does not come over is left out and said', () => {
         const ctx = build();
         const lonely = clone(item('relation', 'rel-1'), {

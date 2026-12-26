@@ -29,6 +29,7 @@ import {
   writeFingerprint,
 } from '../../test/linear/write-run.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
+import { spyOnPool } from '../../test/statement-spy.ts';
 import { fingerprint } from '../merge.ts';
 import type { PhaseContext } from '../phase.ts';
 import { createWritePhase, writePhase } from './phase.ts';
@@ -253,6 +254,20 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     const files = await orm.select().from(embeddedFile).where(eq(embeddedFile.ownerId, five));
     const ops = world.id('team', 'team-ops');
 
+    // People here put a label of ENG on it and moved it into another cycle of ENG: neither fits OPS.
+    await orm
+      .insert(issueLabel)
+      .values({
+        workspaceId: world.workspaceId,
+        teamId: world.id('team', 'team-eng'),
+        issueId: five,
+        labelId: world.id('label', 'lbl-front'),
+      });
+    await orm
+      .update(issue)
+      .set({ cycleId: world.id('cycle', 'cyc-eng-2') })
+      .where(eq(issue.id, five));
+
     const runId = await secondRun(world, 'keep_local', (run) =>
       patchStaged(
         orm,
@@ -320,7 +335,27 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     expect(((moved[0] as { toValue: unknown }).toValue as { fields: string[] }).fields).toContain(
       'place',
     );
-    expect(await notes(world, runId, 'conflict')).toEqual([]);
+    // The label of the old team went and the cycle was replaced; one line each says so (the state moved with the source's own change).
+    const labelsNow = await orm.select().from(issueLabel).where(eq(issueLabel.issueId, five));
+    expect(labelsNow.some((l) => l.labelId === world.id('label', 'lbl-front'))).toBe(false);
+    const lines = await notes(world, runId, 'conflict');
+    expect(lines.map((n) => n.data.field).sort()).toEqual(['cycleId', 'labels']);
+    expect(lines.find((n) => n.data.field === 'labels')?.data.label).toBe('Frontend');
+  }, 180_000);
+
+  it('lines about different objects with no name of their own are all written (m3)', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    const links = await orm
+      .select()
+      .from(issueLink)
+      .where(eq(issueLink.workspaceId, world.workspaceId));
+    expect(links.length).toBeGreaterThan(2);
+    await orm.delete(issueLink).where(eq(issueLink.workspaceId, world.workspaceId));
+    const runId = await secondRun(world, 'keep_local');
+    const lines = (await notes(world, runId, 'deleted_here')).filter((n) => n.kind === 'link');
+    expect(lines).toHaveLength(links.length);
+    expect(new Set(lines.map((n) => n.data.id)).size).toBe(links.length);
   }, 180_000);
 
   it('trashed and untouched: archived; trashed and edited here: listed', async () => {
@@ -598,6 +633,23 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
       }, 180_000);
     }
   });
+
+  it('the parent pass takes the workspace lock before any row, as every service does (m1)', async () => {
+    const world = await firstRun();
+    const opts = { ...world.options };
+    const runId = await world.again('import', opts);
+    const spy = spyOnPool(world.db.pool);
+    try {
+      await world.run(createWritePhase({ only: ['issue-parents'] }), {}, runId, opts);
+    } finally {
+      spy.stop();
+    }
+    const texts = spy.statements.map((x) => x.text);
+    const lock = texts.findIndex((t) => t.includes('pg_advisory_xact_lock'));
+    const firstRowLock = texts.findIndex((t) => /for no key update/i.test(t));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(firstRowLock).toBeGreaterThan(lock);
+  }, 180_000);
 
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();

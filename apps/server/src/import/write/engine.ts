@@ -183,9 +183,9 @@ export async function decideBatch(
         severity: 'info',
         kind,
         teamExternalId: entry.mapped.teamExternalId,
-        identifier: null,
+        identifier: labelOf(kind, entry.mapped.externalId, entry.mapped.fields, env.map),
         url: entry.mapped.url,
-        data: { reason: 'not_here_yet' },
+        data: { reason: 'not_here_yet', id: entry.mapped.id },
       });
       mappedList.splice(i, 1);
     }
@@ -211,9 +211,9 @@ export async function decideBatch(
         severity: 'info',
         kind,
         teamExternalId: full.teamExternalId,
-        identifier: null,
+        identifier: labelOf(kind, full.externalId, full.fields, env.map),
         url: full.url,
-        data: {},
+        data: { id: full.id },
       });
     } else if (here && hooks.untouchable?.(here)) {
       counts.skipped++;
@@ -230,9 +230,9 @@ export async function decideBatch(
         severity: 'info',
         kind,
         teamExternalId: full.teamExternalId,
-        identifier: null,
+        identifier: labelOf(kind, full.externalId, full.fields, env.map),
         url: full.url,
-        data: {},
+        data: { id: full.id },
       });
     } else if (decision.op === 'create') counts.create++;
     else if (decision.conflicts.length > 0) counts.conflict++;
@@ -248,7 +248,7 @@ export async function decideBatch(
         teamExternalId: full.teamExternalId,
         identifier: labelOf(kind, full.externalId, full.fields, env.map),
         url: full.url,
-        data: { field: c.field, source: short(c.source), here: short(c.here) },
+        data: { field: c.field, source: short(c.source), here: short(c.here), id: full.id },
       });
     }
     planned.push({ item, mapped, here, decision, full });
@@ -361,17 +361,25 @@ export async function writeNotes(tx: Tx, env: Env, notes: readonly ImportNote[])
     })
     .from(importNote)
     .where(and(eq(importNote.runId, env.pc.run.id), inArray(importNote.code, codes)));
-  const key = (n: {
+  type Line = {
     code: string;
     kind: string | null;
     identifier: string | null;
     data: Record<string, unknown>;
-  }) => `${n.code}|${n.kind ?? ''}|${n.identifier ?? ''}|${String(n.data.field ?? '')}`;
-  const seen = new Set(existing.map(key));
+  };
+  // A line is the same line when code, kind, name and field agree. A line the write step makes also carries our id of the
+  // object: two objects with the same name (or none) are two lines. A line the planning step wrote has no id and stands
+  // for every object of that name, so the write step does not say it again.
+  const base = (n: Line) =>
+    `${n.code}|${n.kind ?? ''}|${n.identifier ?? ''}|${String(n.data.field ?? '')}`;
+  const withId = (n: Line) => `${base(n)}|${String(n.data.label ?? '')}|${String(n.data.id ?? '')}`;
+  const planned = new Set(existing.filter((n) => n.data.id === undefined).map(base));
+  const seen = new Set(existing.map(withId));
   const fresh: ImportNote[] = [];
   for (const n of notes) {
-    const k = key(n);
-    if (seen.has(k)) continue;
+    const k = withId(n);
+    const same = n.data.id === undefined ? seen.has(k) : seen.has(k) || planned.has(base(n));
+    if (same) continue;
     seen.add(k);
     fresh.push(n);
   }
