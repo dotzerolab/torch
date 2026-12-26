@@ -164,6 +164,30 @@ describe('RunView: cancel', () => {
   });
 });
 
+describe('RunView: a key that sees less', () => {
+  it('key_sees_less asks for the key of somebody who is in every team of the run, and keeps the field', async () => {
+    api.connectToLinear.mockRejectedValue(new ApiError(409, 'key_sees_less', 'developer text'));
+    const props = show({
+      run: run({
+        kind: 'import',
+        status: 'paused',
+        phase: 'write',
+        errorCode: 'unauthorized',
+        finishedAt: null,
+      }),
+    });
+
+    await userEvent.type(screen.getByLabelText('Linear API key'), makeKey());
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This key does not see every team this run was started for. Use the key of somebody who is in all of them.',
+    );
+    expect(props.onResumed).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Linear API key')).toBeInTheDocument();
+  });
+});
+
 describe('RunView: paused', () => {
   it.each([
     [

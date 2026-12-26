@@ -1,9 +1,4 @@
-import type {
-  ImportConnectAnswer,
-  ImportRunErrorCode,
-  ImportRunView,
-  ImportState,
-} from '@torch/shared/import-access';
+import type { ImportConnectAnswer, ImportRunView, ImportState } from '@torch/shared/import-access';
 import { useEffect, useState } from 'react';
 import type { SessionWorkspace } from '../../auth/useSession.ts';
 import { Button } from '../../design/components/Button.tsx';
@@ -375,7 +370,8 @@ function CheckReport({
   );
 }
 
-const RUN_ERROR_KEYS: Record<ImportRunErrorCode, string> = {
+/** How a run ended, in plain words. A code this build does not know yet reads as a plain "the run stopped". */
+const RUN_ERROR_KEYS: Record<string, string | undefined> = {
   unauthorized: 'import.ended.unauthorized',
   key_expired: 'import.ended.key_expired',
   retry: 'import.ended.retry',
@@ -384,6 +380,10 @@ const RUN_ERROR_KEYS: Record<ImportRunErrorCode, string> = {
   gave_up: 'import.ended.gave_up',
   idle_expired: 'import.ended.idle_expired',
   not_ready: 'import.ended.not_ready',
+  starter_changed: 'import.ended.starter_changed',
+  // Stops of the writer: what the plan counted on changed while it was writing, before anything visible was written.
+  people_changed: 'import.ended.people_changed',
+  team_changed: 'import.ended.team_changed',
 };
 
 /** A run that is over: how it ended, and from there the report, what is left to do, and the way to go again. */
@@ -432,7 +432,7 @@ function EndedRun({
         ) : null}
         {status === 'failed' ? (
           <p className="form__error" role="alert">
-            {t(run.errorCode ? RUN_ERROR_KEYS[run.errorCode] : 'import.ended.unknown')}
+            {t((run.errorCode && RUN_ERROR_KEYS[run.errorCode]) || 'import.ended.unknown')}
           </p>
         ) : null}
         {isImport && filesLeft > 0 ? (

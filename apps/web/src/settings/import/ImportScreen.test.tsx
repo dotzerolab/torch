@@ -436,6 +436,28 @@ describe('ImportScreen: the report and the import', () => {
   });
 });
 
+describe('ImportScreen: an import refused because of what the reader cannot see', () => {
+  it('exposure_hidden tells that somebody of that team has to start the import', async () => {
+    api.fetchImportState.mockResolvedValue(
+      enabled({ connection: connection(), run: finishedDry(), dryRun: finishedDry() }),
+    );
+    api.fetchImportRun.mockResolvedValue({
+      run: finishedDry(),
+      report: reportOf({ teams: [reportTeam] }),
+    });
+    api.startImportRun.mockRejectedValue(new ApiError(409, 'exposure_hidden', 'x'));
+    show();
+
+    await screen.findByTestId('import-report');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Import now' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A team you cannot see has people who need to be confirmed. Somebody who is in that team has to start the import.',
+    );
+  });
+});
+
 describe('ImportScreen: cancel, ended and paused runs', () => {
   it('cancels a run after asking, and reads the state again', async () => {
     api.fetchImportState.mockResolvedValue(
@@ -473,6 +495,48 @@ describe('ImportScreen: cancel, ended and paused runs', () => {
       expect(screen.getByRole('button', { name: 'Choose the teams again' })).toBeInTheDocument();
     },
   );
+
+  // Codes of a run that stopped on its own: the person who started it lost the right, or what the plan counted on changed while
+  // it was writing (nothing visible was written, so the way on is a new check).
+  it.each([
+    [
+      'starter_changed',
+      'The person who started this run is no longer an owner or an administrator, so it was stopped.',
+    ],
+    [
+      'people_changed',
+      'The people in this workspace changed while the import was writing: somebody took an address the import counted on, or a person it matched is gone. Nothing visible was written. Check again, then import.',
+    ],
+    [
+      'team_changed',
+      'A team was changed by an earlier import that did not finish, and its key no longer fits. Nothing visible was written. Check again, then import.',
+    ],
+  ])('an import that ended with %s says why in plain words', async (code, words) => {
+    api.fetchImportState.mockResolvedValue(
+      enabled({
+        connection: connection(),
+        run: run({ kind: 'import', status: 'failed', errorCode: code as never }),
+      }),
+    );
+    show();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    expect(screen.getByRole('button', { name: 'Choose the teams again' })).toBeInTheDocument();
+  });
+
+  it('a code it does not know yet is a plain "the run stopped"', async () => {
+    api.fetchImportState.mockResolvedValue(
+      enabled({
+        connection: connection(),
+        run: run({ kind: 'import', status: 'failed', errorCode: 'a_new_code' as never }),
+      }),
+    );
+    show();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The run stopped. Start again to go on.',
+    );
+  });
 });
 
 describe('ImportScreen: after an import', () => {
