@@ -54,10 +54,8 @@ export const INFO_CODES: readonly ImportNoteCode[] = [
 /** The code with its own table, and the one that is the table of who will see what. */
 export const CONFLICT_CODE: ImportNoteCode = 'conflict';
 
-/** Every code the screen asks the server for, once: the report has no count per code, so each one is asked. */
-export const NOTE_CODES_TO_ASK: readonly ImportNoteCode[] = IMPORT_NOTE_CODES.filter(
-  (code) => code !== 'exposure',
-);
+/** Groups that are open when the report opens: what stops the import, and the fields changed on both sides. */
+export const OPEN_CODES: readonly ImportNoteCode[] = [...BLOCKER_CODES, CONFLICT_CODE];
 
 const placed = new Set<ImportNoteCode>([
   ...BLOCKER_CODES,

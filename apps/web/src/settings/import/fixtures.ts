@@ -98,6 +98,7 @@ export const report = (over: Partial<ImportReport> = {}): ImportReport => ({
   exposure: [],
   files: { count: 0 },
   blockers: 0,
+  noteCounts: [],
   ...over,
 });
 

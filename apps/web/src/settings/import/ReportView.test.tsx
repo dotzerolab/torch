@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type {
   ImportNoteCode,
+  ImportNoteCount,
   ImportNotesPage,
   ImportNoteView,
   ImportReport,
@@ -46,9 +47,20 @@ const page = (notes: ImportNoteView[], extra: Partial<ImportNotesPage> = {}): Im
 });
 const empty = page([]);
 
-/** Notes by code; every other code has none. */
+/** What `serveNotes` serves, counted: the report says how many lines each code has, the screen reads them only when asked. */
+let served: ImportNoteCount[] = [];
+
+/** Notes by code; every other code has none. The report of `show` carries the counts of what is served here. */
 function serveNotes(byCode: Partial<Record<ImportNoteCode, ImportNotesPage | ImportNotesPage[]>>) {
   const given = new Map<string, number>();
+  served = Object.entries(byCode).map(([code, entry]) => {
+    const pages = Array.isArray(entry) ? entry : entry ? [entry] : [];
+    return {
+      code: code as ImportNoteCode,
+      visible: pages.reduce((sum, p) => sum + p.notes.length, 0),
+      hidden: pages[0]?.hidden ?? 0,
+    };
+  });
   api.fetchImportNotes.mockImplementation(
     async (_ws: string, _run: string, opts: { code?: string; cursor?: string } = {}) => {
       const entry = byCode[opts.code as ImportNoteCode];
@@ -92,10 +104,11 @@ const exposure = (teamExternalId = 'tx1'): ImportReport['exposure'][number] => (
 
 type Props = Parameters<typeof ReportView>[0];
 function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
+  const given = over.report ?? reportOf({ teams: [ENG, OPS] });
   const props: Props = {
     workspaceId: 'w1',
     run: run(),
-    report: reportOf({ teams: [ENG, OPS] }),
+    report: given.noteCounts.length > 0 ? given : { ...given, noteCounts: served },
     mode: 'check',
     confirmed: false,
     onConfirmedChange: vi.fn(),
@@ -108,6 +121,11 @@ function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
     importError: null,
     ...over,
   };
+  props.report = over.report
+    ? over.report.noteCounts.length > 0
+      ? over.report
+      : { ...over.report, noteCounts: served }
+    : props.report;
   render(
     <LocaleProvider locale={locale}>
       <ReportView {...props} />
@@ -116,9 +134,14 @@ function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
   return props;
 }
 
+/** A closed group is one line with its title and number of lines: its lines are read when it is opened. */
+const openGroup = async (title: string | RegExp) =>
+  userEvent.click(await screen.findByText(title, { selector: 'summary' }));
+
 const importButton = () => screen.getByRole('button', { name: 'Import' });
 
 beforeEach(() => {
+  served = [];
   api.fetchImportNotes.mockReset();
   serveNotes({});
 });
@@ -267,6 +290,7 @@ describe('ReportView: what the reader may see', () => {
     });
     show();
 
+    await openGroup(/Mentions that could not be matched/);
     expect(await screen.findByText('ENG-5')).toBeInTheDocument();
     expect(screen.getByText('3 more lines are about teams you cannot see.')).toBeInTheDocument();
   });
@@ -404,6 +428,7 @@ describe('ReportView: a cut text says what happened to the rest', () => {
     });
     show();
 
+    await openGroup(/Texts and names that were cut/);
     const rows = await screen.findAllByRole('listitem');
     const text = (id: string) => rows.find((row) => row.textContent?.includes(id))?.textContent;
     expect(text('ENG-1')).toContain(
@@ -430,7 +455,7 @@ describe('ReportView: a cut text says what happened to the rest', () => {
 });
 
 describe('ReportView: the notes', () => {
-  it('shows the lines of a code 50 at a time', async () => {
+  it('shows ten lines of a group, then ten more at each "Show more", reading the next page only when it needs it', async () => {
     const first = Array.from({ length: 50 }, (_, i) =>
       note('value_shortened', { identifier: `ENG-${i + 1}` }),
     );
@@ -440,8 +465,19 @@ describe('ReportView: the notes', () => {
     });
     show();
 
+    await openGroup(/Texts and names that were cut/);
     await screen.findByText('ENG-1');
-    expect(screen.queryByText('ENG-51')).not.toBeInTheDocument();
+    expect(screen.getByText('ENG-10')).toBeInTheDocument();
+    expect(screen.queryByText('ENG-11')).not.toBeInTheDocument();
+    for (const last of ['ENG-20', 'ENG-30', 'ENG-40', 'ENG-50']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      expect(await screen.findByText(last)).toBeInTheDocument();
+    }
+    // Fifty lines are read, fifty are shown: the second page is not read before it is needed.
+    expect(api.fetchImportNotes).not.toHaveBeenCalledWith('w1', 'r1', {
+      code: 'value_shortened',
+      cursor: 'c1',
+    });
     await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
 
     expect(await screen.findByText('ENG-51')).toBeInTheDocument();
@@ -458,6 +494,7 @@ describe('ReportView: the notes', () => {
     });
     show();
 
+    await openGroup(/^Deleted here/);
     expect(
       await screen.findByText(/Deleted here after the last import: it stays deleted\./),
     ).toBeInTheDocument();
@@ -481,6 +518,7 @@ describe('ReportView: the notes', () => {
     });
     show({ mode: 'imported', run: run({ kind: 'import' }) });
 
+    await openGroup(/Files that could not be copied/);
     const link = await screen.findByRole('link', { name: 'Open the project' });
     expect(link).toHaveAttribute('href', '/projects/99999999-9999-4999-8999-999999999999');
   });
@@ -498,17 +536,92 @@ describe('ReportView: the notes', () => {
     });
     show();
 
+    await openGroup(/Files that could not be copied/);
     expect(await screen.findByText(/A file could not be copied/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open the project' })).not.toBeInTheDocument();
   });
 
-  it('asks for every code once and shows no group that has no line', async () => {
+  it('reads nothing for a closed group until it is opened, and once', async () => {
+    serveNotes({
+      mention_unresolved: page([note('mention_unresolved', { identifier: 'ENG-5' })]),
+      private_initiative_skipped: page([
+        note('private_initiative_skipped', { kind: 'initiative' }),
+      ]),
+    });
     show();
 
-    await waitFor(() => expect(api.fetchImportNotes).toHaveBeenCalled());
-    const codes = api.fetchImportNotes.mock.calls.map((call) => call[2]?.code);
-    expect(new Set(codes).size).toBe(codes.length);
+    // Closed: its title and its number of lines, and no request for them.
+    const summary = await screen.findByText(/Mentions that could not be matched/, {
+      selector: 'summary',
+    });
+    expect(summary).toHaveTextContent('1 line');
+    expect(api.fetchImportNotes).not.toHaveBeenCalled();
+    await userEvent.click(summary);
+    expect(await screen.findByText('ENG-5')).toBeInTheDocument();
+    await userEvent.click(summary);
+    await userEvent.click(summary);
+    expect(api.fetchImportNotes).toHaveBeenCalledTimes(1);
+    expect(api.fetchImportNotes).toHaveBeenCalledWith('w1', 'r1', { code: 'mention_unresolved' });
+    expect(screen.queryByRole('heading', { name: /Needs a look/ })).toBeInTheDocument();
+  });
+
+  it('shows no group, no heading, for a code with no line', async () => {
+    show();
+
     expect(screen.queryByRole('heading', { name: /Needs a look/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /What is not imported/ })).not.toBeInTheDocument();
+    expect(api.fetchImportNotes).not.toHaveBeenCalled();
+  });
+
+  it('reads at once only what blocks the import and the fields changed on both sides', async () => {
+    serveNotes({
+      team_key_taken: page([note('team_key_taken', { severity: 'blocker', kind: 'team' })]),
+      conflict: page([note('conflict', { data: { field: 'title', source: 'a', here: 'b' } })]),
+      value_shortened: page([note('value_shortened')]),
+      deleted_here: page([note('deleted_here', { severity: 'info' })]),
+    });
+    show({ report: reportOf({ teams: [ENG], blockers: 1 }) });
+
+    await screen.findByText(/Another team here already uses this key/);
+    await screen.findByRole('table', { name: 'Fields changed on both sides' });
+    const codes = api.fetchImportNotes.mock.calls.map((call) => call[2]?.code).sort();
+    expect(codes).toEqual(['conflict', 'team_key_taken']);
+  });
+
+  it('says in one line, above the button, how many problems and how many lines to look at', async () => {
+    serveNotes({
+      team_key_taken: page([note('team_key_taken', { severity: 'blocker', kind: 'team' })]),
+      mention_unresolved: page([note('mention_unresolved'), note('mention_unresolved')], {
+        hidden: 1,
+      }),
+      conflict: page([note('conflict', { data: { field: 'title', source: 'a', here: 'b' } })]),
+      deleted_here: page([note('deleted_here', { severity: 'info' })]),
+    });
+    show({ report: reportOf({ teams: [ENG], blockers: 1 }) });
+
+    // Lines to look at: what needs a look and the fields changed on both sides (hidden lines count), not the lines of information.
+    expect(screen.getByTestId('import-summary')).toHaveTextContent(
+      '1 problem to fix first. 4 lines to look at.',
+    );
+    const summary = screen.getByTestId('import-summary');
+    const button = importButton();
+    expect(summary.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says "no problems" in the same line when nothing blocks', () => {
+    show();
+
+    expect(screen.getByTestId('import-summary')).toHaveTextContent(
+      '0 problems to fix first. 0 lines to look at.',
+    );
+  });
+
+  it('in Italian, with the plurals of Italian', () => {
+    show({ report: reportOf({ teams: [ENG], blockers: 1 }) }, 'it');
+
+    expect(screen.getByTestId('import-summary')).toHaveTextContent(
+      '1 problema da risolvere prima. 0 righe da controllare.',
+    );
   });
 });
 
@@ -709,7 +822,6 @@ describe('ReportView: the file', () => {
     Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     show();
-    await screen.findByText('ENG-5');
 
     await userEvent.click(screen.getByRole('button', { name: 'Download report' }));
 

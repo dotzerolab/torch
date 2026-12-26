@@ -1,65 +1,76 @@
-// The lines of a report, by code. The report holds no count per code, so each code is asked once (a few at a time) and a code
-// with no line shows no group. A group holds its first page; `more` reads the next one with the cursor the last page gave.
-import type { ImportNotesPage, ImportNoteView } from '@torch/shared/import-access';
-import { useCallback, useEffect, useRef, useState } from 'react';
+// The lines of a report, by code, read when they are asked for. The report says how many lines each code has (`noteCounts`), so
+// nothing is read for a code nobody opens: the groups that are open from the start (what blocks, and the fields changed on both
+// sides) are read when the report appears, every other group when it is opened. A group holds the pages read so far; `more`
+// reads the next one with the cursor the last page gave.
+import type { ImportNoteCount, ImportNotesPage, ImportNoteView } from '@torch/shared/import-access';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchImportNotes } from './api.ts';
-import { NOTE_CODES_TO_ASK } from './note-codes.ts';
+import { OPEN_CODES } from './note-codes.ts';
 
 export type NoteGroup = {
   code: string;
   notes: ImportNoteView[];
-  /** Lines of this code about something this reader cannot see: a number, nothing else. */
-  hidden: number;
   nextCursor: string | null;
   loadingMore: boolean;
   failed: boolean;
 };
 
-const AT_A_TIME = 6;
+export type CodeCount = { visible: number; hidden: number };
+const NONE: CodeCount = { visible: 0, hidden: 0 };
 
-export function useNoteGroups(workspaceId: string, runId: string) {
+export function useNoteGroups(workspaceId: string, runId: string, noteCounts: ImportNoteCount[]) {
+  const counts = useMemo(
+    () => new Map(noteCounts.map((entry) => [entry.code as string, entry])),
+    [noteCounts],
+  );
+  const countOf = useCallback((code: string): CodeCount => counts.get(code) ?? NONE, [counts]);
   const [groups, setGroups] = useState<Record<string, NoteGroup>>({});
-  const [ready, setReady] = useState(false);
   const alive = useRef(true);
+  const asked = useRef(new Set<string>());
   const cursorOf = useRef(new Map<string, string | null>());
 
+  const load = useCallback(
+    async (code: string) => {
+      if (asked.current.has(code)) return;
+      asked.current.add(code);
+      let page: ImportNotesPage | null = null;
+      try {
+        page = await fetchImportNotes(workspaceId, runId, { code });
+      } catch {
+        page = null;
+      }
+      if (!alive.current) return;
+      const got = page;
+      // A group that could not be read is asked for again when it is opened again.
+      if (got === null) asked.current.delete(code);
+      cursorOf.current.set(code, got?.nextCursor ?? null);
+      setGroups((current) => ({
+        ...current,
+        [code]: {
+          code,
+          notes: got?.notes ?? [],
+          nextCursor: got?.nextCursor ?? null,
+          loadingMore: false,
+          failed: got === null,
+        },
+      }));
+    },
+    [workspaceId, runId],
+  );
+
+  // A new report starts with nothing read; the groups that are open from the start are read at once.
   useEffect(() => {
     alive.current = true;
-    setGroups({});
-    setReady(false);
+    asked.current.clear();
     cursorOf.current.clear();
-    const queue = [...NOTE_CODES_TO_ASK];
-    const lane = async () => {
-      for (let code = queue.shift(); code !== undefined; code = queue.shift()) {
-        let page: ImportNotesPage | null = null;
-        try {
-          page = await fetchImportNotes(workspaceId, runId, { code });
-        } catch {
-          page = null;
-        }
-        if (!alive.current) return;
-        const got = page;
-        cursorOf.current.set(code, got?.nextCursor ?? null);
-        setGroups((current) => ({
-          ...current,
-          [code]: {
-            code,
-            notes: got?.notes ?? [],
-            hidden: got?.hidden ?? 0,
-            nextCursor: got?.nextCursor ?? null,
-            loadingMore: false,
-            failed: got === null,
-          },
-        }));
-      }
-    };
-    void Promise.all(Array.from({ length: AT_A_TIME }, lane)).then(() => {
-      if (alive.current) setReady(true);
-    });
+    setGroups({});
+    for (const code of OPEN_CODES) {
+      if ((counts.get(code)?.visible ?? 0) > 0) void load(code);
+    }
     return () => {
       alive.current = false;
     };
-  }, [workspaceId, runId]);
+  }, [counts, load]);
 
   const more = useCallback(
     async (code: string) => {
@@ -86,7 +97,6 @@ export function useNoteGroups(workspaceId: string, runId: string) {
             ? {
                 ...group,
                 notes: [...group.notes, ...got.notes],
-                hidden: group.hidden + got.hidden,
                 nextCursor: got.nextCursor,
                 loadingMore: false,
               }
@@ -97,10 +107,11 @@ export function useNoteGroups(workspaceId: string, runId: string) {
     [workspaceId, runId],
   );
 
-  /** Every line of the report, read to the end: for the file a person downloads. */
+  /** Every line of the report, read to the end: for the file a person downloads. Only codes that have lines are read. */
   const everything = useCallback(async (): Promise<ImportNoteView[]> => {
     const all: ImportNoteView[] = [];
-    for (const code of NOTE_CODES_TO_ASK) {
+    for (const entry of noteCounts) {
+      if (entry.visible === 0) continue;
       let cursor: string | null | undefined;
       let first = true;
       while (first || cursor) {
@@ -108,14 +119,14 @@ export function useNoteGroups(workspaceId: string, runId: string) {
         const page: ImportNotesPage = await fetchImportNotes(
           workspaceId,
           runId,
-          cursor ? { code, cursor } : { code },
+          cursor ? { code: entry.code, cursor } : { code: entry.code },
         );
         all.push(...page.notes);
         cursor = page.nextCursor;
       }
     }
     return all;
-  }, [workspaceId, runId]);
+  }, [workspaceId, runId, noteCounts]);
 
-  return { groups, ready, more, everything };
+  return { groups, countOf, load, more, everything };
 }

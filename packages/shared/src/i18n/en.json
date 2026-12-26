@@ -1514,7 +1514,6 @@
   "import.report.hidden.more.other": "{count} more lines are about teams you cannot see.",
   "import.report.group.size.one": "{count} line",
   "import.report.group.size.other": "{count} lines",
-  "import.report.group.sizeMore": "{count}+ lines",
   "import.report.more": "Show more",
   "import.report.download": "Download report",
   "import.report.download.busy": "Preparing the file…",
@@ -1744,5 +1743,11 @@
   "import.exposure.private.undo": "Undo",
   "import.report.recheck.one": "Check again with {count} change",
   "import.report.recheck.other": "Check again with {count} changes",
-  "import.report.import.pending": "You have changes that are not checked yet. Check again first."
+  "import.report.import.pending": "You have changes that are not checked yet. Check again first.",
+  "import.report.summary.problems.one": "{count} problem to fix first",
+  "import.report.summary.problems.other": "{count} problems to fix first",
+  "import.report.summary.look.one": "{count} line to look at",
+  "import.report.summary.look.other": "{count} lines to look at",
+  "import.report.summary": "{problems}. {look}.",
+  "import.report.group.failed": "These lines could not be read. Close the group and open it again, or reload the page."
 }

@@ -1514,7 +1514,6 @@
   "import.report.hidden.more.other": "{count} altre righe riguardano team che non vedi.",
   "import.report.group.size.one": "{count} riga",
   "import.report.group.size.other": "{count} righe",
-  "import.report.group.sizeMore": "{count}+ righe",
   "import.report.more": "Mostra altro",
   "import.report.download": "Scarica il report",
   "import.report.download.busy": "Preparazione del file…",
@@ -1744,5 +1743,11 @@
   "import.exposure.private.undo": "Annulla",
   "import.report.recheck.one": "Verifica di nuovo con {count} modifica",
   "import.report.recheck.other": "Verifica di nuovo con {count} modifiche",
-  "import.report.import.pending": "Hai modifiche non ancora verificate. Prima verifica di nuovo."
+  "import.report.import.pending": "Hai modifiche non ancora verificate. Prima verifica di nuovo.",
+  "import.report.summary.problems.one": "{count} problema da risolvere prima",
+  "import.report.summary.problems.other": "{count} problemi da risolvere prima",
+  "import.report.summary.look.one": "{count} riga da controllare",
+  "import.report.summary.look.other": "{count} righe da controllare",
+  "import.report.summary": "{problems}. {look}.",
+  "import.report.group.failed": "Non è stato possibile leggere queste righe. Chiudi il gruppo e riaprilo, oppure ricarica la pagina."
 }

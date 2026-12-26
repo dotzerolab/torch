@@ -67,20 +67,26 @@ export function ReportView({
   const t = useT();
   const locale = useLocale();
   const ids = useId();
-  const { groups, ready, more, everything } = useNoteGroups(workspaceId, run.id);
+  const { groups, countOf, load, more, everything } = useNoteGroups(
+    workspaceId,
+    run.id,
+    report.noteCounts,
+  );
   const [asking, setAsking] = useState(false);
   const [importing, setImporting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const imported = mode === 'imported';
 
   const exposed = report.exposure.filter((entry) => entry.extra.length > 0);
-  const listedBlockers = BLOCKER_CODES.reduce((sum, code) => {
-    const group = groups[code];
-    return sum + (group ? group.notes.length + group.hidden : 0);
-  }, 0);
+  const total = (code: string) => countOf(code).visible + countOf(code).hidden;
+  const listedBlockers = BLOCKER_CODES.reduce((sum, code) => sum + total(code), 0);
+  const toLookAt = [...ATTENTION_CODES, ...UNPLACED_CODES, CONFLICT_CODE].reduce(
+    (sum, code) => sum + total(code),
+    0,
+  );
   // The report counts every blocker of the run; the ones that are not about who will see what are the rest.
   const otherBlocked = listedBlockers > 0 || report.blockers > exposed.length;
-  const unseenBlocker = ready && report.blockers > exposed.length + listedBlockers;
+  const unseenBlocker = report.blockers > exposed.length + listedBlockers;
   const needsTick = exposed.length > 0;
   const waiting = pendingCount(pending);
   const canImport =
@@ -137,8 +143,11 @@ export function ReportView({
           <NoteGroups
             codes={BLOCKER_CODES}
             groups={groups}
+            countOf={countOf}
             imported={imported}
-            onMore={(code) => void more(code)}
+            open
+            onOpen={(code) => void load(code)}
+            onMore={more}
           />
           {unseenBlocker ? (
             <p className="form__error">{t('import.report.blockers.unseen')}</p>
@@ -199,9 +208,10 @@ export function ReportView({
       <ConflictsSection
         workspaceId={workspaceId}
         group={groups[CONFLICT_CODE]}
+        count={countOf(CONFLICT_CODE)}
         conflicts={conflicts}
         onConflictsChange={onConflictsChange}
-        onMore={(code) => void more(code)}
+        onMore={more}
         readOnly={false}
       />
 
@@ -214,10 +224,7 @@ export function ReportView({
         { id: 'skipped', title: 'import.report.skipped.title', codes: SKIPPED_CODES },
         { id: 'info', title: 'import.report.info.title', codes: INFO_CODES },
       ].map((section) =>
-        section.codes.some((code) => {
-          const group = groups[code];
-          return group && (group.notes.length > 0 || group.hidden > 0);
-        }) ? (
+        section.codes.some((code) => total(code) > 0) ? (
           <section
             key={section.id}
             className="settings-section"
@@ -229,13 +236,23 @@ export function ReportView({
             <NoteGroups
               codes={section.codes}
               groups={groups}
+              countOf={countOf}
               imported={imported}
-              onMore={(code) => void more(code)}
+              onOpen={(code) => void load(code)}
+              onMore={more}
             />
           </section>
         ) : null,
       )}
 
+      {mode === 'check' ? (
+        <p className="import-summary" data-testid="import-summary">
+          {t('import.report.summary', {
+            problems: tn(locale, 'import.report.summary.problems', report.blockers),
+            look: tn(locale, 'import.report.summary.look', toLookAt),
+          })}
+        </p>
+      ) : null}
       <div className="form__actions import-report__actions">
         <Button size="sm" loading={downloading} onClick={() => void download()}>
           {downloading ? t('import.report.download.busy') : t('import.report.download')}

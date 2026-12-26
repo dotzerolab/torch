@@ -3,7 +3,8 @@ import { IMPORT_KINDS, type ImportKind, type ImportNoteView } from '@torch/share
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
 import { navigate } from '../../navigation.ts';
-import type { NoteGroup } from './useNoteGroups.ts';
+import { usePagedLines } from './paging.ts';
+import type { CodeCount, NoteGroup } from './useNoteGroups.ts';
 
 const isKind = (value: unknown): value is ImportKind =>
   typeof value === 'string' && (IMPORT_KINDS as readonly string[]).includes(value);
@@ -70,53 +71,113 @@ function sentenceOf(t: (key: string) => string, note: ImportNoteView): string {
   return text === key ? t('import.note.unknown') : text;
 }
 
-/** The lines of one code: its title, the lines read so far, "show more", and how many lines are about teams the reader cannot see. */
-export function NoteGroupView({
+/** The lines of a group, ten at a time, with "Show more" and how many lines are about teams the reader cannot see. */
+function GroupBody({
   group,
+  hidden,
   imported,
   onMore,
 }: {
-  group: NoteGroup;
+  group: NoteGroup | undefined;
+  hidden: number;
   imported: boolean;
-  onMore: (code: string) => void;
+  onMore: (code: string) => Promise<void>;
 }) {
   const t = useT();
   const locale = useLocale();
-  const shown = group.notes.length;
-  const titleKey = `import.note.${group.code}.title`;
-  const title = t(titleKey) === titleKey ? t('import.note.unknown') : t(titleKey);
-  const size =
-    group.nextCursor !== null
-      ? t('import.report.group.sizeMore', { count: String(shown) })
-      : tn(locale, 'import.report.group.size', shown);
+  const { lines, canMore, showMore, loadingMore } = usePagedLines(group, onMore);
   return (
-    <section className="import-group" data-code={group.code} aria-label={title}>
-      <h4 className="import-group__title">
-        {title}
-        {shown > 0 ? <span className="import-group__size">{size}</span> : null}
-      </h4>
-      {shown > 0 ? (
+    <>
+      {group === undefined ? (
+        <p className="settings-note" aria-busy="true">
+          {t('import.report.loading')}
+        </p>
+      ) : null}
+      {group?.failed ? <p className="form__error">{t('import.report.group.failed')}</p> : null}
+      {lines.length > 0 ? (
         <ul className="import-notes">
-          {group.notes.map((note) => (
+          {lines.map((note) => (
             <NoteLine key={note.id} note={note} imported={imported} />
           ))}
         </ul>
       ) : null}
-      {group.nextCursor !== null ? (
-        <Button size="sm" loading={group.loadingMore} onClick={() => onMore(group.code)}>
+      {canMore ? (
+        <Button size="sm" loading={loadingMore} onClick={() => void showMore()}>
           {t('import.report.more')}
         </Button>
       ) : null}
-      {group.hidden > 0 ? (
+      {hidden > 0 ? (
         <p className="settings-note import-group__hidden">
-          {tn(
-            locale,
-            shown > 0 ? 'import.report.hidden.more' : 'import.report.hidden.only',
-            group.hidden,
-          )}
+          {tn(locale, 'import.report.hidden.more', hidden)}
         </p>
       ) : null}
-    </section>
+    </>
+  );
+}
+
+/**
+ * One kind of line of a report. A group that blocks the import is open from the start; every other group is one closed line
+ * with its title and its number of lines, and its lines are read only when it is opened. A group whose lines are all about teams
+ * the reader cannot see has nothing to open: it says how many, as a number.
+ */
+export function NoteGroupView({
+  code,
+  count,
+  group,
+  imported,
+  open,
+  onOpen,
+  onMore,
+}: {
+  code: string;
+  count: CodeCount;
+  group: NoteGroup | undefined;
+  imported: boolean;
+  /** Open from the start, with no way to close it. */
+  open: boolean;
+  onOpen: (code: string) => void;
+  onMore: (code: string) => Promise<void>;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const titleKey = `import.note.${code}.title`;
+  const title = t(titleKey) === titleKey ? t('import.note.unknown') : t(titleKey);
+  if (count.visible === 0) {
+    return count.hidden > 0 ? (
+      <section className="import-group" data-code={code} aria-label={title}>
+        <h4 className="import-group__title">{title}</h4>
+        <p className="settings-note import-group__hidden">
+          {tn(locale, 'import.report.hidden.only', count.hidden)}
+        </p>
+      </section>
+    ) : null;
+  }
+  const size = tn(locale, 'import.report.group.size', count.visible);
+  if (open) {
+    return (
+      <section className="import-group" data-code={code} aria-label={title}>
+        <h4 className="import-group__title">
+          {title}
+          <span className="import-group__size">{size}</span>
+        </h4>
+        <GroupBody group={group} hidden={count.hidden} imported={imported} onMore={onMore} />
+      </section>
+    );
+  }
+  return (
+    <details
+      className="import-group import-group--closed"
+      data-code={code}
+      onToggle={(event) => {
+        if (event.currentTarget.open) onOpen(code);
+      }}
+    >
+      <summary className="import-group__title">
+        {title}
+        <span className="import-group__size">{size}</span>
+      </summary>
+      <GroupBody group={group} hidden={count.hidden} imported={imported} onMore={onMore} />
+    </details>
   );
 }
 
@@ -124,22 +185,34 @@ export function NoteGroupView({
 export function NoteGroups({
   codes,
   groups,
+  countOf,
   imported,
+  open,
+  onOpen,
   onMore,
 }: {
   codes: readonly string[];
   groups: Record<string, NoteGroup | undefined>;
+  countOf: (code: string) => CodeCount;
   imported: boolean;
-  onMore: (code: string) => void;
+  open?: boolean;
+  onOpen: (code: string) => void;
+  onMore: (code: string) => Promise<void>;
 }) {
   return (
     <>
-      {codes.map((code) => {
-        const group = groups[code];
-        return group && (group.notes.length > 0 || group.hidden > 0) ? (
-          <NoteGroupView key={code} group={group} imported={imported} onMore={onMore} />
-        ) : null;
-      })}
+      {codes.map((code) => (
+        <NoteGroupView
+          key={code}
+          code={code}
+          count={countOf(code)}
+          group={groups[code]}
+          imported={imported}
+          open={open ?? false}
+          onOpen={onOpen}
+          onMore={onMore}
+        />
+      ))}
     </>
   );
 }

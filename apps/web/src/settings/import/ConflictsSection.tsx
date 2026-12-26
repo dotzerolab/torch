@@ -4,7 +4,8 @@ import { useMembers } from '../../comments/useMembers.ts';
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
 import { type ConflictWords, conflictFieldKey, conflictValue } from './conflict-values.ts';
-import type { NoteGroup } from './useNoteGroups.ts';
+import { usePagedLines } from './paging.ts';
+import type { CodeCount, NoteGroup } from './useNoteGroups.ts';
 
 /**
  * The fields changed on both sides since the last import, with both values side by side, and the one choice that decides them
@@ -13,6 +14,7 @@ import type { NoteGroup } from './useNoteGroups.ts';
 export function ConflictsSection({
   workspaceId,
   group,
+  count,
   conflicts,
   onConflictsChange,
   onMore,
@@ -20,9 +22,10 @@ export function ConflictsSection({
 }: {
   workspaceId: string;
   group: NoteGroup | undefined;
+  count: CodeCount;
   conflicts: 'keep_local' | 'take_source';
   onConflictsChange: (value: 'keep_local' | 'take_source') => void;
-  onMore: (code: string) => void;
+  onMore: (code: string) => Promise<void>;
   /** After an import the choice is for the next one; it is still shown. */
   readOnly?: boolean;
 }) {
@@ -43,14 +46,15 @@ export function ConflictsSection({
     const key = conflictFieldKey(field);
     return key ? t(key) : typeof field === 'string' ? field : '';
   };
-  if (!group || (group.notes.length === 0 && group.hidden === 0)) return null;
+  const { lines, canMore, showMore, loadingMore } = usePagedLines(group, onMore);
+  if (count.visible === 0 && count.hidden === 0) return null;
   return (
     <section className="settings-section" aria-labelledby={`${ids}-title`}>
       <h3 className="settings-section__title" id={`${ids}-title`}>
         {t('import.report.conflicts.title')}
       </h3>
       <p className="settings-note">{t('import.conflicts.hint')}</p>
-      {group.notes.length > 0 ? (
+      {lines.length > 0 ? (
         <div className="table-wrap">
           <table className="table" aria-label={t('import.report.conflicts.title')}>
             <thead>
@@ -62,7 +66,7 @@ export function ConflictsSection({
               </tr>
             </thead>
             <tbody>
-              {group.notes.map((note) => (
+              {lines.map((note) => (
                 <tr key={note.id}>
                   <td>{note.identifier ?? ''}</td>
                   <td>{fieldName(note.data.field)}</td>
@@ -78,17 +82,17 @@ export function ConflictsSection({
           </table>
         </div>
       ) : null}
-      {group.nextCursor !== null ? (
-        <Button size="sm" loading={group.loadingMore} onClick={() => onMore(group.code)}>
+      {canMore ? (
+        <Button size="sm" loading={loadingMore} onClick={() => void showMore()}>
           {t('import.report.more')}
         </Button>
       ) : null}
-      {group.hidden > 0 ? (
+      {count.hidden > 0 ? (
         <p className="settings-note">
           {tn(
             locale,
-            group.notes.length > 0 ? 'import.report.hidden.more' : 'import.report.hidden.only',
-            group.hidden,
+            count.visible > 0 ? 'import.report.hidden.more' : 'import.report.hidden.only',
+            count.hidden,
           )}
         </p>
       ) : null}
