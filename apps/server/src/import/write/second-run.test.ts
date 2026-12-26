@@ -16,11 +16,13 @@ import {
   issueTemplate,
   projectMilestone,
   team,
+  teamMember,
 } from '@torch/shared/db/schema';
 import type { ImportOptions } from '@torch/shared/import-access';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createFakeStorage } from '../../files/fake-storage.ts';
+import { addMember } from '../../test/fixtures.ts';
 import {
   dropStaged,
   importWorld,
@@ -33,6 +35,7 @@ import { spyOnPool } from '../../test/statement-spy.ts';
 import { fingerprint } from '../merge.ts';
 import type { PhaseContext } from '../phase.ts';
 import { createWritePhase, writePhase } from './phase.ts';
+import { publishPhase } from './publish.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 const POLICIES = ['keep_local', 'take_source'] as const;
@@ -674,6 +677,54 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     // Nothing of the batch was written: ENG-2 is still ENG-2.
     expect((await row(world, 'iss-eng-2')).number).toBe(2);
   }, 180_000);
+
+  describe('what the rule allows is done when the team is written', () => {
+    /** The world written and published once, as an import that follows a confirmed dry run does. */
+    async function publishedFirst() {
+      const world = await importWorld(database());
+      const first = await world.confirmed();
+      await world.run(writePhase, {}, first.runId, first.options);
+      await world.run(publishPhase, {}, first.runId, first.options);
+      return world;
+    }
+    const isPrivate = async (world: World, ext: string) =>
+      (
+        await world.db.orm
+          .select({ p: team.private })
+          .from(team)
+          .where(eq(team.id, world.id('team', ext)))
+      )[0]?.p;
+    const membersOf = async (world: World, ext: string) =>
+      (
+        await world.db.orm
+          .select({ m: teamMember.memberId })
+          .from(teamMember)
+          .where(eq(teamMember.teamId, world.id('team', ext)))
+      ).map((r) => r.m);
+
+    for (const policy of POLICIES) {
+      it(`a team private there, opened here and unchanged there stays open, under ${policy}`, async () => {
+        const world = await importWorld(database());
+        const { orm } = world.db;
+        const ops = world.id('team', 'team-ops');
+        const first = await world.confirmed({ ...world.options, conflicts: policy });
+        await world.run(writePhase, {}, first.runId, first.options);
+        // An administrator opened OPS after the import published it private: the source still says private.
+        await orm
+          .update(externalRef)
+          .set({
+            base: sql`(base - 'unpublished') || ${JSON.stringify({ private: fingerprint(true), members: [] })}::jsonb`,
+          })
+          .where(eq(externalRef.subjectId, ops));
+        await orm.update(team).set({ private: false }).where(eq(team.id, ops));
+        const again = await world.confirmed({ ...world.options, conflicts: policy });
+        await world.run(writePhase, {}, again.runId, again.options);
+        expect(await isPrivate(world, 'team-ops')).toBe(false);
+        await world.run(publishPhase, {}, again.runId, again.options);
+        expect(await isPrivate(world, 'team-ops')).toBe(false);
+      }, 180_000);
+    }
+  });
 
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();

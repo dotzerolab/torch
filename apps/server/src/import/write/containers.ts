@@ -29,6 +29,7 @@ import type { Tx } from '../../db.ts';
 import { UNPUBLISHED } from '../here.ts';
 import type { SourceItem } from '../map/types.ts';
 import { noteOf } from '../map/types.ts';
+import { decideObject } from '../merge.ts';
 import { toColumns } from './columns.ts';
 import {
   type Done,
@@ -62,33 +63,40 @@ const teamOfFields = (mapped: Done): string[] => {
 };
 
 /**
- * Tightening goes first: a team that is public here and private after the merge (the source closed it, or the owner chose
- * so) is made private before anything else of it is written, so a new issue is never readable for even a moment by people
- * who may no longer see the team. Who may read it changed for everybody, so the bus is told after the commit. Opening a
- * team is never done here: it is the last thing the import does, and only when publishing says so.
+ * Tightening goes first: what only makes a team harder to reach is done when the team is written, before any state,
+ * label or issue of it, so a new issue is never readable for even a moment by somebody who may no longer see the team.
+ * That is closing a team the rule says to close, and taking out the people the source took out. The rule is the one of
+ * publishing, decided on `private` and on the members alone, on the row read under the lock: a team that is private in
+ * the source and was opened here, with nothing changed in the source, stays open. Opening a team and putting people in it
+ * is never done here: it waits for publishing, which also does it last. Who may read a team changed for everybody, so the
+ * bus is told after the commit.
  */
 async function tightenTeams(tx: Tx, env: Env, planned: Planned[]): Promise<void> {
-  const closing = planned.filter(
-    (p) =>
-      p.here &&
-      p.here.fields.private === false &&
-      (p.full.fields as { private?: boolean }).private === true,
-  );
-  if (closing.length === 0) return;
-  await tx
-    .update(team)
-    .set({ private: true })
-    .where(
-      and(
-        eq(team.workspaceId, env.workspaceId),
-        inArray(
-          team.id,
-          closing.map((p) => p.full.id),
-        ),
-      ),
+  const w = env.workspaceId;
+  let changed = false;
+  for (const p of planned) {
+    // A team that was never published is private and empty already: there is nothing to tighten.
+    if (!p.here || p.here.base?.[UNPUBLISHED] === '1') continue;
+    const rule = decideObject(
+      {
+        fields: { private: (p.full.fields as { private?: boolean }).private },
+        sets: { members: p.full.sets.members ?? [] },
+      },
+      { fields: { private: p.here.fields.private }, sets: { members: p.here.sets.members ?? [] } },
+      p.here.base,
+      env.policy,
     );
+    if (rule.op === 'gone') continue;
+    if (rule.set.private === true) {
+      await tx
+        .update(team)
+        .set({ private: true })
+        .where(and(eq(team.workspaceId, w), eq(team.id, p.full.id)));
+      changed = true;
+    }
+  }
   const bus = env.pc.accessBus;
-  if (bus) env.afterCommit.push(async () => bus.accessChanged(env.workspaceId, 'all'));
+  if (changed && bus) env.afterCommit.push(async () => bus.accessChanged(w, 'all'));
 }
 
 /** The projects of an initiative, in rows of their own. */
