@@ -371,6 +371,93 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     ).toEqual(['comment', 'issue']);
   }, 180_000);
 
+  describe('comments the source no longer returns (I1)', () => {
+    const commentOf = async (world: World, ext: string) => {
+      const [c] = await world.db.orm
+        .select()
+        .from(comment)
+        .where(eq(comment.id, world.id('comment', ext)));
+      if (!c) throw new Error(`no comment ${ext}`);
+      return c;
+    };
+    const externalOfIssue = async (world: World, issueId: string) => {
+      const [r] = await world.db.orm
+        .select({ e: externalRef.externalId })
+        .from(externalRef)
+        .where(and(eq(externalRef.subjectType, 'issue'), eq(externalRef.subjectId, issueId)));
+      return (r as { e: string }).e;
+    };
+
+    it('the comments of an issue the source archived, and does not return, stay', async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const issueId = (await commentOf(world, 'cmt-10-root')).issueId;
+      const ext = await externalOfIssue(world, issueId);
+      const runId = await secondRun(world, 'keep_local', async (run) => {
+        await patchStaged(orm, run, 'issue', ext, { archivedAt: '2025-06-01T00:00:00.000Z' });
+        await dropStaged(orm, run, 'comment', ['cmt-10-root']);
+      });
+      const kept = await commentOf(world, 'cmt-10-root');
+      expect(kept.deletedAt).toBeNull();
+      expect(kept.body).toContain('Root comment 10');
+      expect(await notes(world, runId, 'changed_here_gone_there')).toEqual([]);
+      // The same for an issue that sits in the source's trash.
+      const trashedIssue = (await commentOf(world, 'cmt-9-root')).issueId;
+      const trashedExt = await externalOfIssue(world, trashedIssue);
+      await secondRun(world, 'keep_local', async (run) => {
+        await patchStaged(orm, run, 'issue', trashedExt, { trashed: true });
+        await dropStaged(orm, run, 'comment', ['cmt-9-root']);
+      });
+      expect((await commentOf(world, 'cmt-9-root')).deletedAt).toBeNull();
+    }, 180_000);
+
+    it('a comment gone from a live issue is still deleted here', async () => {
+      const world = await firstRun();
+      await secondRun(world, 'keep_local', (run) =>
+        dropStaged(world.db.orm, run, 'comment', ['cmt-10-root']),
+      );
+      expect((await commentOf(world, 'cmt-10-root')).deletedAt).not.toBeNull();
+    }, 180_000);
+
+    it('the brake holds for comments: too many gone at once removes none and says so', async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const ids = Array.from({ length: 6 }, (_, n) => `cmt-${n}-root`);
+      const opts = { ...world.options };
+      const runId = await world.again('import', opts);
+      await dropStaged(orm, runId, 'comment', ids);
+      await world.run(createWritePhase({ brake: { minimum: 3, fraction: 0.05 } }), {}, runId, opts);
+      for (const id of ids) expect((await commentOf(world, id)).deletedAt, id).toBeNull();
+      const lines = await notes(world, runId, 'missing_too_many');
+      expect(lines.some((n) => n.kind === 'comment')).toBe(true);
+    }, 180_000);
+
+    it('a team the source returned fewer issues for than it holds loses nothing, and the lines say so', async () => {
+      const world = await firstRun();
+      const { orm } = world.db;
+      const opts = { ...world.options };
+      const runId = await world.again('import', opts);
+      await dropStaged(orm, runId, 'issue', ['iss-eng-9']);
+      await dropStaged(orm, runId, 'comment', ['cmt-10-root']);
+      await orm.insert(importNote).values({
+        workspaceId: world.workspaceId,
+        runId,
+        code: 'count_mismatch',
+        severity: 'warning',
+        kind: 'issue',
+        teamExternalId: 'team-eng',
+        identifier: 'ENG',
+        data: { staged: 21, expected: 22 },
+      });
+      await world.run(writePhase, {}, runId, opts);
+      expect((await row(world, 'iss-eng-9')).archivedAt).toBeNull();
+      expect((await commentOf(world, 'cmt-10-root')).deletedAt).toBeNull();
+      const lines = await notes(world, runId, 'missing_too_many');
+      expect(lines.filter((n) => n.teamExternalId === 'team-eng').length).toBeGreaterThanOrEqual(1);
+      expect(lines.some((n) => n.data.reason === 'count_mismatch')).toBe(true);
+    }, 180_000);
+  });
+
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();
     const { orm } = world.db;

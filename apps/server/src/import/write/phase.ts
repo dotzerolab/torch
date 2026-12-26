@@ -16,7 +16,7 @@ import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable } from './engine.ts';
 import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
-import { writeMissing } from './moves.ts';
+import { BRAKE, writeMissing } from './moves.ts';
 import { writePeople } from './people.ts';
 
 export type StageId =
@@ -51,6 +51,8 @@ export type WriteState = {
 export type WriteOptions = {
   /** Objects per batch; the default is 200 (500 for comments). */
   blockSize?: number;
+  /** Test code only: lowers the brake of what the source no longer returns. */
+  brake?: { minimum: number; fraction: number };
   /** Test code only: write these stages and no others. */
   only?: readonly StageId[];
   /** Test code only: called when the lookups are built, before the first write. */
@@ -175,6 +177,7 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           counts: draft.counts,
           afterCommit: [],
           notes: [],
+          brake: options.brake ?? BRAKE,
         };
         try {
           await orm.transaction(async (tx) => {

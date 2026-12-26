@@ -33,6 +33,8 @@ export type Env = {
   afterCommit: (() => Promise<void>)[];
   /** The report lines of this batch. */
   notes: ImportNote[];
+  /** How much may be missing from the source before nothing is taken away from a team. */
+  brake: { minimum: number; fraction: number };
 };
 
 export type Planned = {

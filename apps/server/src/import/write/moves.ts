@@ -1,6 +1,6 @@
 // What a second run adds to writing: an issue that changed team moves with everything that hangs on it, and what the
 // source no longer returns is archived here when nobody changed it here, and only listed when somebody did.
-import { comment, commentEdit, issue, issueActivity } from '@torch/shared/db/schema';
+import { comment, commentEdit, importNote, issue, issueActivity } from '@torch/shared/db/schema';
 import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import { type HereEntry, loadHere, lockRows, SOURCE } from '../here.ts';
@@ -11,7 +11,8 @@ import { type Env, lockTeams, type Planned, writeNotes, writeRefs } from './engi
 import { embedIds, releaseFiles } from './files.ts';
 
 /** A team with more than this many issues missing, and more than this share of them, is not archived from. */
-export const BRAKE = { minimum: 20, fraction: 0.05 } as const;
+export type Brake = { minimum: number; fraction: number };
+export const BRAKE: Brake = { minimum: 20, fraction: 0.05 };
 
 /** Fields that say nothing about what a person did here: the order on a board and the time of the last edit. */
 const NOT_A_CHANGE = new Set(['sortOrder', 'updatedAt', 'archivedAt']);
@@ -130,12 +131,36 @@ const missingComments = async (tx: Tx, env: Env, teamId: string): Promise<Missin
        and c.team_id = ${teamId} and c.deleted_at is null
        and exists (
          select 1 from import_item iti
-          where iti.run_id = ${env.pc.run.id} and iti.kind = 'issue' and iti.external_id = ri.external_id)
+          where iti.run_id = ${env.pc.run.id} and iti.kind = 'issue' and iti.external_id = ri.external_id
+            and iti.payload ->> 'archivedAt' is null
+            and iti.payload ->> 'trashed' is distinct from 'true')
        and not exists (
          select 1 from import_item it
           where it.run_id = ${env.pc.run.id} and it.kind = 'comment' and it.external_id = r.external_id)`);
   return rows.rows.map((r) => ({ externalId: r.external_id, id: r.subject_id }));
 };
+
+const importedComments = async (tx: Tx, env: Env, teamId: string): Promise<number> => {
+  const rows = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n
+      from external_ref r
+      join comment c on c.workspace_id = r.workspace_id and c.id = r.subject_id
+     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'comment'
+       and c.team_id = ${teamId} and c.deleted_at is null`);
+  return rows.rows[0]?.n ?? 0;
+};
+
+/** Teams for which the reading says fewer issues came than the source holds: nothing of them is taken away. */
+const shortTeams = async (tx: Tx, env: Env): Promise<Set<string>> => {
+  const rows = await tx
+    .select({ team: importNote.teamExternalId })
+    .from(importNote)
+    .where(and(eq(importNote.runId, env.pc.run.id), eq(importNote.code, 'count_mismatch')));
+  return new Set(rows.flatMap((r) => (r.team ? [r.team] : [])));
+};
+
+const overBrake = (brake: Brake, missing: number, total: number): boolean =>
+  missing > brake.minimum && missing > total * brake.fraction;
 
 /**
  * What the source does not return any more, team by team. An issue that was imported and is not staged is archived here
@@ -154,21 +179,42 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
     teams.map((t) => t.id),
   );
   const after: (() => Promise<void>)[] = [];
+  const short = await shortTeams(tx, env);
+  const brake = env.brake;
   for (const t of teams) {
     const missing = await missingIssues(tx, env, t.id);
     const total = await importedIssues(tx, env, t.id);
-    const braked = missing.length > BRAKE.minimum && missing.length > total * BRAKE.fraction;
-    if (braked) {
+    const gone = await missingComments(tx, env, t.id);
+    const totalComments = await importedComments(tx, env, t.id);
+    // A team the reading found short of what Linear says it holds loses nothing, neither issues nor comments: what
+    // looks gone may only not have been returned. Listed, so the owner sees what would have been taken away.
+    const reason = short.has(t.externalId)
+      ? 'count_mismatch'
+      : overBrake(brake, missing.length, total)
+        ? 'brake'
+        : null;
+    const commentReason = short.has(t.externalId)
+      ? 'count_mismatch'
+      : overBrake(brake, gone.length, totalComments)
+        ? 'brake'
+        : null;
+    if (reason && missing.length > 0)
       env.notes.push(
         noteOf('missing_too_many', 'warning', 'issue', {
           teamExternalId: t.externalId,
           identifier: t.key,
-          data: { missing: missing.length, total },
+          data: { missing: missing.length, total, reason },
         }),
       );
-      continue;
-    }
-    if (missing.length > 0) {
+    if (commentReason && gone.length > 0)
+      env.notes.push(
+        noteOf('missing_too_many', 'warning', 'comment', {
+          teamExternalId: t.externalId,
+          identifier: t.key,
+          data: { missing: gone.length, total: totalComments, reason: commentReason },
+        }),
+      );
+    if (!reason && missing.length > 0) {
       const ids = missing.map((m) => m.id);
       await lockRows(tx, w, 'issue', ids);
       const here = await loadHere(tx, w, 'issue', ids);
@@ -223,8 +269,7 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
       }
     }
 
-    const gone = await missingComments(tx, env, t.id);
-    if (gone.length > 0) {
+    if (!commentReason && gone.length > 0) {
       const ids = gone.map((m) => m.id);
       await lockRows(tx, w, 'comment', ids);
       const here = await loadHere(tx, w, 'comment', ids);
