@@ -10,12 +10,11 @@ const emailInput = inviteCreateInput.shape.email;
 
 type Person = ImportReport['people'][number];
 
-const howKey = (person: Person): string =>
-  person.how === 'new' || person.how === 'service'
-    ? `import.people.how.${person.how}`
-    : person.active
-      ? `import.people.how.${person.how}`
-      : 'import.people.how.inactive';
+// How a person was matched is always said. That a matched person cannot sign in (yet) is said next to it: a person who never
+// signed in here is the usual case, and "was my address used?" has to stay answerable.
+const howKey = (person: Person): string => `import.people.how.${person.how}`;
+const cannotSignIn = (person: Person): boolean =>
+  person.active === false && person.how !== 'new' && person.how !== 'service';
 
 /**
  * The people of the other tool: who is matched, who will be created and invited, who cannot sign in. A person who is not matched
@@ -57,6 +56,12 @@ export function PeopleTable({
                 <th scope="row">{person.name}</th>
                 <td>
                   <span>{t(howKey(person))}</span>
+                  {cannotSignIn(person) ? (
+                    <span className="import-people__note">
+                      {' '}
+                      · {t('import.people.cannotSignIn')}
+                    </span>
+                  ) : null}
                   {person.how === 'new' && !readOnly ? (
                     pending.addresses[person.externalId] ? (
                       <p className="import-people__kept">

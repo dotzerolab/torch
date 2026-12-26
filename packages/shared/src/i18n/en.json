@@ -1544,7 +1544,6 @@
   "import.people.how.ref": "Matched",
   "import.people.how.email": "Matched by email",
   "import.people.how.override": "Matched by an address you typed",
-  "import.people.how.inactive": "Matched, cannot sign in",
   "import.people.how.new": "To invite",
   "import.people.how.service": "Application of Linear",
   "import.people.toInvite": "People who are not matched are created without the right to sign in. They can join through an invite sent to their address.",
@@ -1754,5 +1753,8 @@
   "import.error.exposure_hidden": "A team you cannot see has people who need to be confirmed. Somebody who is in that team has to start the import.",
   "import.ended.starter_changed": "The person who started this run is no longer an owner or an administrator, so it was stopped. What was already written stays. Start it again as an owner or an administrator.",
   "import.ended.people_changed": "The people in this workspace changed while the import was writing: somebody took an address the import counted on, or a person it matched is gone. Nothing visible was written. Check again, then import.",
-  "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import."
+  "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import.",
+  "import.people.cannotSignIn": "Cannot sign in yet",
+  "import.note.team_changed.title": "Issue number already used",
+  "import.note.team_changed": "A number this issue had in Linear is already used by another issue of the team here, so the team cannot be imported as it is. Leave the team out."
 }

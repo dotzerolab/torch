@@ -1544,7 +1544,6 @@
   "import.people.how.ref": "Trovato",
   "import.people.how.email": "Trovato per email",
   "import.people.how.override": "Trovato con un indirizzo che hai inserito",
-  "import.people.how.inactive": "Trovato, non può accedere",
   "import.people.how.new": "Da invitare",
   "import.people.how.service": "Applicazione di Linear",
   "import.people.toInvite": "Le persone che non si trovano vengono create senza poter accedere. Possono entrare con un invito inviato al loro indirizzo.",
@@ -1754,5 +1753,8 @@
   "import.error.exposure_hidden": "Un team che non vedi ha persone da confermare. L'importazione deve avviarla una persona che fa parte di quel team.",
   "import.ended.starter_changed": "Chi ha avviato questa esecuzione non è più owner o admin, quindi è stata fermata. Quello che era già stato scritto resta. Riavviala come owner o admin.",
   "import.ended.people_changed": "Le persone di questo workspace sono cambiate mentre l'importazione scriveva: qualcuno ha preso un indirizzo su cui l'importazione contava, oppure una persona abbinata non c'è più. Non è stato scritto nulla di visibile. Verifica di nuovo e poi importa.",
-  "import.ended.team_changed": "Un team è stato cambiato da un'importazione precedente che non è finita, e la sua chiave non va più bene. Quello che era già stato scritto resta. Verifica di nuovo e poi importa."
+  "import.ended.team_changed": "Un team è stato cambiato da un'importazione precedente che non è finita, e la sua chiave non va più bene. Quello che era già stato scritto resta. Verifica di nuovo e poi importa.",
+  "import.people.cannotSignIn": "Non può ancora accedere",
+  "import.note.team_changed.title": "Numero di issue già usato",
+  "import.note.team_changed": "Un numero che questa issue aveva in Linear è già usato da un'altra issue del team qui, quindi il team non si può importare così com'è. Lascia fuori il team."
 }

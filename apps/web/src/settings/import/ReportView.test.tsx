@@ -652,7 +652,7 @@ describe('ReportView: people', () => {
       externalId: 'u4',
       name: 'Ada Typed',
       how: 'override' as const,
-      active: true,
+      active: false,
       mayJoinPrivate: false,
     },
   ];
@@ -664,8 +664,12 @@ describe('ReportView: people', () => {
     const rowOf = (name: string) => within(table).getByRole('row', { name: new RegExp(name) });
     expect(rowOf('Mia Match')).toHaveTextContent('Matched by email');
     expect(rowOf('Nora New')).toHaveTextContent('To invite');
-    expect(rowOf('Sam Suspended')).toHaveTextContent('Matched, cannot sign in');
+    // How a person was matched is always said; that they cannot sign in (yet) is said next to it, not instead of it.
+    expect(rowOf('Sam Suspended')).toHaveTextContent('Matched');
+    expect(rowOf('Sam Suspended')).toHaveTextContent('Cannot sign in yet');
+    expect(rowOf('Mia Match')).not.toHaveTextContent('Cannot sign in yet');
     expect(rowOf('Ada Typed')).toHaveTextContent('Matched by an address you typed');
+    expect(rowOf('Ada Typed')).toHaveTextContent('Cannot sign in yet');
   });
 
   it('lets the address of an unmatched person be typed, and keeps it for the next check without starting one', async () => {
