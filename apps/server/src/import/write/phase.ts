@@ -10,7 +10,7 @@ import type { ImportCounts, ImportKind } from '@torch/shared/import-access';
 import { and, asc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import { loadMapContext } from '../context-load.ts';
-import type { SourceItem } from '../map/types.ts';
+import { noteOf, type SourceItem } from '../map/types.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
 import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
@@ -18,6 +18,7 @@ import { type Env, emptyCounts, isRetryable, type PerTeam } from './engine.ts';
 import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
 import { BRAKE, driveMissing } from './moves.ts';
 import { writePeople } from './people.ts';
+import { WriteStop } from './stop.ts';
 
 export type StageId =
   | 'people'
@@ -204,9 +205,30 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           return;
         } catch (error) {
           if (attempt < 4 && isRetryable(error)) continue;
+          await explainNumberClash(error);
           throw error;
         }
       }
+    };
+
+    /**
+     * A number of a team that another issue holds (the source never gives a number to another issue, but a copy made here
+     * could) is not a fault to try again: the run ends with `team_changed`, and one line names the team.
+     */
+    const explainNumberClash = async (error: unknown): Promise<void> => {
+      const cause = (error as { cause?: { code?: string; constraint?: string; detail?: string } })
+        .cause;
+      if (cause?.code !== '23505' || cause.constraint !== 'issue_team_number_unique') return;
+      const id = /Key \(team_id, number\)=\(([0-9a-f-]{36}),/.exec(cause.detail ?? '')?.[1];
+      const t = [...map.teams.values()].find((x) => x.id === id);
+      await pc.note([
+        noteOf('team_changed', 'blocker', 'issue', {
+          teamExternalId: t?.externalId ?? null,
+          identifier: t?.key ?? null,
+          data: { reason: 'number_taken' },
+        }),
+      ]);
+      throw new WriteStop('team_changed');
     };
 
     const envFor = (draft: WriteState): Env => ({

@@ -101,7 +101,7 @@ describe.skipIf(!databaseUrl)('writing issues, relations and comments (Postgres)
         await db.orm
           .select({ key: team.key, n: team.issueCounter })
           .from(team)
-          .where(eq(team.movingFrom, 'linear'))
+          .where(and(eq(team.workspaceId, world.workspaceId), eq(team.movingFrom, 'linear')))
       ).map((t) => [t.key, t.n]),
     );
     // ENG has 22; OPS has 8 and an engineering issue was once OPS-9; LAB 3; OLD 4.

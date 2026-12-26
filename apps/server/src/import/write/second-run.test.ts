@@ -320,7 +320,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
         await orm
           .select({ key: team.key, n: team.issueCounter })
           .from(team)
-          .where(eq(team.movingFrom, 'linear'))
+          .where(and(eq(team.workspaceId, world.workspaceId), eq(team.movingFrom, 'linear')))
       ).map((t) => [t.key, t.n]),
     );
     expect(counters.OPS).toBe(12);
@@ -647,6 +647,32 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     const firstRowLock = texts.findIndex((t) => /for no key update/i.test(t));
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(firstRowLock).toBeGreaterThan(lock);
+  }, 180_000);
+
+  it('a number of a team taken by another issue ends the run with team_changed and a line naming the team', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    const opts = { ...world.options };
+    const runId = await world.again('import', opts);
+    // The source now gives ENG-3 to the issue that was ENG-2: the number is held here by another issue.
+    await patchStaged(orm, runId, 'issue', 'iss-eng-2', { identifier: 'ENG-3', number: 3 });
+    await expect(world.run(writePhase, {}, runId, opts)).rejects.toMatchObject({
+      name: 'WriteStop',
+      code: 'team_changed',
+    });
+    const lines = await orm
+      .select()
+      .from(importNote)
+      .where(and(eq(importNote.runId, runId), eq(importNote.code, 'team_changed')));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      kind: 'issue',
+      teamExternalId: 'team-eng',
+      identifier: 'ENG',
+    });
+    expect(lines[0]?.severity).toBe('blocker');
+    // Nothing of the batch was written: ENG-2 is still ENG-2.
+    expect((await row(world, 'iss-eng-2')).number).toBe(2);
   }, 180_000);
 
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
