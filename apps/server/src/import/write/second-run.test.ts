@@ -344,7 +344,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     expect(lines.find((n) => n.data.field === 'labels')?.data.label).toBe('Frontend');
   }, 180_000);
 
-  it('lines about different objects with no name of their own are all written (m3)', async () => {
+  it('lines about different objects with no name of their own are all written', async () => {
     const world = await firstRun();
     const { orm } = world.db;
     const links = await orm
@@ -410,7 +410,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     ).toEqual(['comment', 'issue']);
   }, 180_000);
 
-  describe('comments the source no longer returns (I1)', () => {
+  describe('comments the source no longer returns', () => {
     const commentOf = async (world: World, ext: string) => {
       const [c] = await world.db.orm
         .select()
@@ -497,7 +497,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     }, 180_000);
   });
 
-  it('a team that became private in the source is private here before anything of it is written (I2)', async () => {
+  it('a team that became private in the source is private here before anything of it is written', async () => {
     const world = await firstRun();
     const { orm } = world.db;
     const lab = world.id('team', 'team-lab');
@@ -541,7 +541,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     );
   }, 180_000);
 
-  describe('something hangs on the issue that no import brought (I3)', () => {
+  describe('something hangs on the issue that no import brought', () => {
     const HANGING = ['comment', 'attachment', 'link', 'relation', 'sub-issue', 'handoff'] as const;
     // One issue for each kind of thing, and one nobody touched.
     const TARGETS = ['iss-eng-2', 'iss-eng-3', 'iss-eng-4', 'iss-eng-5', 'iss-eng-6', 'iss-eng-7'];
@@ -635,7 +635,7 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     }
   });
 
-  it('the parent pass takes the workspace lock before any row, as every service does (m1)', async () => {
+  it('the parent pass takes the workspace lock before any row, as every service does', async () => {
     const world = await firstRun();
     const opts = { ...world.options };
     const runId = await world.again('import', opts);
@@ -745,6 +745,21 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     }, 180_000);
   });
 
+  it('the brake counts what is not archived here yet, so deleting one issue after another is not stopped by the earlier ones', async () => {
+    const world = await firstRun();
+    const { orm } = world.db;
+    const brake = { minimum: 1, fraction: 0 };
+    const opts = { ...world.options };
+    for (const gone of [['iss-eng-7'], ['iss-eng-7', 'iss-eng-8']]) {
+      const runId = await world.again('import', opts);
+      await dropStaged(orm, runId, 'issue', gone);
+      await world.run(createWritePhase({ brake }), {}, runId, opts);
+    }
+    // One at a time, each run finds one missing: both are archived, though two are gone from the source by now.
+    expect((await row(world, 'iss-eng-7')).archivedAt).not.toBeNull();
+    expect((await row(world, 'iss-eng-8')).archivedAt).not.toBeNull();
+  }, 180_000);
+
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();
     const { orm } = world.db;
@@ -776,11 +791,17 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
     expect(after).toEqual(opsIssues);
     expect(await notes(world, lost, 'missing_in_source')).toEqual([]);
 
-    // Twenty-one of ENG's twenty-two issues are not returned: the key may have lost access, so none is archived.
-    const brake = await secondRun(world, 'keep_local', async (run) => {
-      const ids = Array.from({ length: 21 }, (_, i) => `iss-eng-${i + 2}`);
-      await dropStaged(orm, run, 'issue', ids);
-    });
+    // Most of ENG's issues are not returned (the ones the source archived on its own do not count as missing): the key may
+    // have lost access, so none of them is archived.
+    const opts = { ...world.options };
+    const brake = await world.again('import', opts);
+    await dropStaged(
+      orm,
+      brake,
+      'issue',
+      Array.from({ length: 21 }, (_, i) => `iss-eng-${i + 2}`),
+    );
+    await world.run(createWritePhase({ brake: { minimum: 10, fraction: 0.05 } }), {}, brake, opts);
     const eng = await orm
       .select({ archivedAt: issue.archivedAt })
       .from(issue)

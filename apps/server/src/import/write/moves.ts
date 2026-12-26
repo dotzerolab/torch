@@ -185,7 +185,7 @@ async function stagedLive(
   return new Set(rows.rows.map((r) => r.external_id));
 }
 
-type Page = { externalId: string; id: string; issueId?: string; issueExternal?: string }[];
+type Page = { externalId: string; id: string; archived?: boolean; issueExternal?: string }[];
 
 /**
  * The references of one kind of a team, a page at a time in the order of their ids in the source: the page is read, then
@@ -212,18 +212,18 @@ async function* pages(
       type === 'issue'
         ? await db.execute<{
             id: string;
-            issue_id: string | null;
+            archived: boolean;
             issue_external: string | null;
           }>(sql`
-            select i.id, null::uuid as issue_id, null::text as issue_external from issue i
+            select i.id, (i.archived_at is not null) as archived, null::text as issue_external from issue i
              where i.workspace_id = ${env.workspaceId} and i.team_id = ${teamId}
                and i.id = any(array(select (jsonb_array_elements_text(${ids}::jsonb))::uuid))`)
         : await db.execute<{
             id: string;
-            issue_id: string | null;
+            archived: boolean;
             issue_external: string | null;
           }>(sql`
-            select c.id, c.issue_id, ri.external_id as issue_external from comment c
+            select c.id, false as archived, ri.external_id as issue_external from comment c
               join external_ref ri on ri.workspace_id = c.workspace_id and ri.subject_type = 'issue'
                and ri.subject_id = c.issue_id and ri.source = ${SOURCE}
              where c.workspace_id = ${env.workspaceId} and c.team_id = ${teamId} and c.deleted_at is null
@@ -236,6 +236,7 @@ async function* pages(
             {
               externalId: r.external_id,
               id: r.subject_id,
+              archived: o.archived,
               ...(o.issue_external ? { issueExternal: o.issue_external } : {}),
             },
           ]
@@ -276,6 +277,8 @@ async function scan(
         : new Set<string>();
     for (const p of page) {
       if (staged.has(p.externalId)) continue;
+      // An issue an earlier run archived is not missing again: the brake counts what is still to do.
+      if (p.archived) continue;
       if (type === 'comment' && !(p.issueExternal && liveIssues.has(p.issueExternal))) continue;
       missing.push({ externalId: p.externalId, id: p.id });
     }
