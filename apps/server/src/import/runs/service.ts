@@ -124,10 +124,10 @@ export function createImportService(deps: ImportServiceDeps) {
     if (notes.some((n) => !reader.seesTeam(n.team))) return true;
     const listed = Array.isArray(dry.summary?.exposure) ? (dry.summary.exposure as unknown[]) : [];
     return listed.some((raw) => {
-      const e = (raw ?? {}) as { teamExternalId?: unknown; extra?: unknown; pending?: unknown };
-      const someone =
-        (Array.isArray(e.extra) && e.extra.length > 0) ||
-        (Array.isArray(e.pending) && e.pending.length > 0);
+      const e = (raw ?? {}) as { teamExternalId?: unknown; extra?: unknown };
+      // Only people who would see a team here and do not in the source: those who see it there and have not joined
+      // here yet (`pending`) are nobody's to confirm.
+      const someone = Array.isArray(e.extra) && e.extra.length > 0;
       return someone && typeof e.teamExternalId === 'string' && !reader.seesTeam(e.teamExternalId);
     });
   }

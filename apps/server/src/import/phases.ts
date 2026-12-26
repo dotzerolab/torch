@@ -3,7 +3,7 @@
 // nothing, so a run that reaches them stops with a code instead of looking as if it had finished.
 import type { ImportPhase } from '@torch/shared/import-access';
 import { createFilesPhase } from './files/phase.ts';
-import { textOfStaged } from './files/text-of.ts';
+import { freeingTextLookups, textOfStaged } from './files/text-of.ts';
 import { fetchPhase } from './linear/fetch.ts';
 import type { Phase } from './phase.ts';
 import { planPhase } from './plan.ts';
@@ -33,7 +33,7 @@ export function createImportPhases(options: ImportPhasesOptions): Record<ImportP
     plan: planPhase,
     write: notReady,
     publish: notReady,
-    files: createFilesPhase({ textOf: textOfStaged, limits: options.limits }),
+    files: freeingTextLookups(createFilesPhase({ textOf: textOfStaged, limits: options.limits })),
     close: notReady,
   };
 }

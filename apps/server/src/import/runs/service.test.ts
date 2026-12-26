@@ -1153,6 +1153,44 @@ describe.skipIf(!databaseUrl)('the import service', () => {
     });
   });
 
+  describe('confirming an exposure', () => {
+    it('people who only have not joined here yet do not make a hidden team one to confirm; a hidden extra person does', async () => {
+      const w = await connected();
+      const second = await addAdminTo(w);
+      const options = { ...OPTIONS, teamIds: ['ghost-a', 'ghost-b'], confirmExposure: true };
+      const summary = (hiddenExtra: boolean) => ({
+        teams: [],
+        counts: {},
+        exposure: [
+          // A private team the second administrator cannot see: people who see it in the source, not joined here yet.
+          {
+            teamExternalId: 'ghost-a',
+            sees: [],
+            extra: hiddenExtra
+              ? [{ memberId: w.f.members.member.id, name: 'X', why: 'no_linear_account' }]
+              : [],
+            pending: ['u-1', 'u-2'],
+          },
+        ],
+      });
+      const pendingOnly = await finishedDryRun(w, {
+        options,
+        summary: summary(false),
+        notes: [{ code: 'exposure', severity: 'blocker', teamExternalId: null, data: {} }],
+      });
+      // Nothing for the second administrator to confirm about the hidden team: the import starts.
+      ok(await w.service.startRun(second, { kind: 'import', options, dryRunId: pendingOnly.id }));
+      await w.db.orm
+        .update(importRun)
+        .set({ status: 'canceled' })
+        .where(eq(importRun.workspaceId, w.f.workspaceId));
+      const withExtra = await finishedDryRun(w, { options, summary: summary(true), notes: [] });
+      expect(
+        await w.service.startRun(second, { kind: 'import', options, dryRunId: withExtra.id }),
+      ).toEqual(refusal('exposure_hidden', 409));
+    });
+  });
+
   describe('the counts of the report', () => {
     it('are per code, with what this reader sees and what is hidden, and add up to the lines of the run', async () => {
       const w = await connected();

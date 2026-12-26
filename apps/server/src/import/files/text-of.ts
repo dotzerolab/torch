@@ -10,7 +10,7 @@ import { importedId } from '../ids.ts';
 import { fullTextOf, TEXT_KINDS, type TextKind } from '../map/objects.ts';
 import { sha256Hex } from '../map/text.ts';
 import type { MapContext } from '../map/types.ts';
-import type { PhaseContext } from '../phase.ts';
+import type { Phase, PhaseContext } from '../phase.ts';
 
 type Row = { ownerType: string; ownerId: string; sourceKey: string };
 
@@ -28,9 +28,26 @@ async function mapOf(pc: PhaseContext): Promise<MapContext> {
   return map;
 }
 
-/** Forgets the lookups of a run (the files step calls it when it ends, tests call it between worlds). */
+/** Forgets the lookups of a run. */
 export function forgetTextLookups(): void {
   kept = null;
+}
+
+/** Are lookups held? (for tests: nothing outside this file needs to know). */
+export const textLookupsHeld = (): boolean => kept !== null;
+
+/**
+ * A step that frees the lookups of a whole workspace when it ends, however it ends: finished, stopped by a signal, or failed.
+ * The next run builds them again from what is stored then.
+ */
+export function freeingTextLookups(step: Phase): Phase {
+  return async (pc) => {
+    try {
+      await step(pc);
+    } finally {
+      forgetTextLookups();
+    }
+  };
 }
 
 const isTextKind = (kind: string): kind is TextKind =>

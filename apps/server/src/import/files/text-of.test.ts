@@ -10,7 +10,7 @@ import { importedId } from '../ids.ts';
 import { mapItem } from '../map/index.ts';
 import { sha256Hex } from '../map/text.ts';
 import type { SourceItem } from '../map/types.ts';
-import { forgetTextLookups, textOfStaged } from './text-of.ts';
+import { forgetTextLookups, freeingTextLookups, textLookupsHeld, textOfStaged } from './text-of.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -133,5 +133,21 @@ describe.skipIf(!databaseUrl)('the text kept as a file', () => {
     forgetTextLookups();
     expect(await textOfStaged(row, w.pc)).toBeNull();
     expect(importedId(w.pc.run.workspaceId, 'issue', 'x')).toBeTruthy();
+  });
+
+  it('the lookups of a run are freed when the files step ends, however it ends', async () => {
+    const w = await world();
+    const [row] = await kept(w);
+    if (!row) throw new Error('no kept text');
+    for (const how of ['done', 'stopped', 'failed'] as const) {
+      expect(await textOfStaged(row, w.pc)).not.toBeNull();
+      expect(textLookupsHeld()).toBe(true);
+      const step = freeingTextLookups(async () => {
+        if (how === 'failed') throw new Error('boom');
+        if (how === 'stopped') throw new DOMException('stopped', 'AbortError');
+      });
+      await step(w.pc).catch(() => {});
+      expect(textLookupsHeld(), how).toBe(false);
+    }
   });
 });
