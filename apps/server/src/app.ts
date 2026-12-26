@@ -17,6 +17,8 @@ import { createHandoffFileRoutes } from './handoffs/files/routes.ts';
 import { createHandoffRoutes } from './handoffs/routes.ts';
 import { createPeopleViewRoutes } from './handoffs/team-routes.ts';
 import { createEmbeddedFileRoutes } from './import/files/routes.ts';
+import type { ImportHttp } from './import/phase.ts';
+import { createImportRoutes } from './import/runs/routes.ts';
 import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
@@ -31,6 +33,7 @@ import { createOAuthRoutes } from './oauth/routes.ts';
 import type { ActorResolver } from './permissions/load-actor.ts';
 import { createPlanningRoutes } from './planning/routes.ts';
 import { createSearchRoutes } from './search/routes.ts';
+import type { SecretsConfig } from './secrets/config.ts';
 import { createServiceAccountRoutes } from './service-accounts/routes.ts';
 import { type AccessBus, createAccessBus } from './sync/access-bus.ts';
 import type { ElectricConfig } from './sync/config.ts';
@@ -62,6 +65,10 @@ export type AppDeps = {
   handoffLimits?: HandoffLimits;
   /** MCP and OAuth settings (MCP_ENABLED, OAUTH_SIGNING_KEY, MCP_ALLOWED_ORIGINS). Absent: the defaults, which leave `/oauth` off (no key). */
   mcp?: McpConfig;
+  /** SECRETS_KEY and the import limits. Absent, or without a key: the import is off (`GET .../import` says so, the rest is 404). */
+  secrets?: SecretsConfig;
+  /** Where the import sends the key; the source's own hosts unless a test says otherwise. */
+  importHttp?: ImportHttp;
   /** Replaces `fetch` towards Electric in tests. */
   fetchUpstream?: typeof fetch;
   /** Clock for sessions and tokens; tests move it. */
@@ -266,6 +273,17 @@ export function createApp(deps: AppDeps): App {
     app.route(
       '/api',
       createEmbeddedFileRoutes({ orm: deps.db.orm, auth: deps.auth, files: deps.files }),
+    );
+    app.route(
+      '/api',
+      createImportRoutes({
+        orm: deps.db.orm,
+        auth: deps.auth,
+        secrets: deps.secrets ?? { key: null, maxFileBytes: 0, maxTotalBytes: 0 },
+        http: deps.importHttp,
+        accessBus,
+        now: deps.now,
+      }),
     );
     app.route('/api', createDocumentRoutes({ orm: deps.db.orm, auth: deps.auth, now: deps.now }));
     app.route('/api', createLabelRoutes({ orm: deps.db.orm, auth: deps.auth }));

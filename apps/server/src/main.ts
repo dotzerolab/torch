@@ -132,6 +132,7 @@ const app = createApp({
   files,
   handoffLimits,
   mcp,
+  secrets,
   accessBus,
 });
 const server = serve({ fetch: app.fetch, port });

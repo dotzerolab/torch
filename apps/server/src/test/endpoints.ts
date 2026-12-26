@@ -54,10 +54,12 @@ import {
   EMBEDDED_FILE_UNUSED,
   type EmbeddedFileKey,
   embeddedFileRows,
+  startImportWorld,
 } from './endpoints-import.ts';
 import { PROJECT_ENDPOINTS } from './endpoints-projects.ts';
 import { TRIAGE_ENDPOINTS } from './endpoints-triage.ts';
 import { addMember, createWorkspaceFixture } from './fixtures.ts';
+import { testSecrets } from './import-runs.ts';
 
 // ---- the endpoint table ----
 
@@ -2422,6 +2424,9 @@ export type World = {
 export async function createWorld(db: Db): Promise<World> {
   // The files of the world live in memory: the same contract as the S3 storage, no network.
   const files = createFakeStorage();
+  // The import is on in the world, over a stand-in of the other tool: no request leaves this machine.
+  const importSecrets = testSecrets();
+  const importWorld = await startImportWorld(importSecrets);
   const app = createApp({
     brand: testBrand,
     db,
@@ -2430,6 +2435,8 @@ export async function createWorld(db: Db): Promise<World> {
     auth: createSessionActorResolver({ orm: db.orm, appUrl: ORIGIN }),
     electric: { url: 'http://electric.test:3000', secret: 'test-secret' },
     files,
+    secrets: importSecrets,
+    importHttp: importWorld.http,
     fetchUpstream: async () =>
       new Response('[{"headers":{"control":"up-to-date"}}]', {
         status: 200,
