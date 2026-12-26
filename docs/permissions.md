@@ -270,11 +270,20 @@ of the client next to it ("via Example client").
 Connecting to the other tool, running a dry run or an import, and finishing the move are for **owners and admins**.
 A member or a guest gets 403, and a service account, which is a guest, can never run one.
 
-- **A recent sign-in is needed.** These actions also ask that the person signed in during the last 60 minutes. The time
+- **A recent sign-in is needed** to connect, to start an import and to finish a move (a dry run changes nothing and does
+  not ask). These actions ask that the person signed in during the last 60 minutes. The time
   is the one the session row was created at, which never moves: using the session does not make an old sign-in recent.
   A session that is older answers `sign_in_again`, and signing in again is all that is needed.
 - **Only a person's own session.** A bearer token of any kind, a service token, a personal token or a connected client's
   token, never reaches these routes, whatever role the person has.
+- **The key belongs to the person who typed it.** It is kept for a day at most, for an import until the import ends, and
+  it is never opened again once that person is no longer an active owner or administrator. A run that waits for a new
+  key is resumed only by a key of the same organization that sees every team the run was started for
+  (`key_sees_less` otherwise).
+- **A report is read per person.** Lines, counts and the summary about a private team the reader is not in are not
+  shown: they are a number (`hidden`). A team that does not exist here yet is shown to the person who typed the key,
+  or when it is public in the other tool. Lines about a file are shown to whoever sees the object that holds it. An
+  exposure about a team a person cannot see cannot be confirmed by them (`exposure_hidden`).
 - **Every step is in the audit log** (connected, disconnected, dry run started, started, completed, canceled, finished),
   with ids and counts only.
 - **While a team is being moved it takes no new issues.** Creating an issue in it answers 409 `team_moving` on every

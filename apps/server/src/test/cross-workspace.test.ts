@@ -27,6 +27,7 @@ import {
   succeeds,
   type World,
 } from './endpoints.ts';
+import { IMPORT_WITHOUT_OTHER_IDS } from './endpoints-import.ts';
 import { useSharedDatabase } from './shared-database.ts';
 
 // The table lives in endpoints.ts so other test files can read it without running this file's tests again.
@@ -115,6 +116,7 @@ const takesOtherIds = (c: EndpointCase) =>
 
 /** Endpoints whose request holds no id but the workspace's: there is nothing of workspace B to put in them. */
 const WITHOUT_OTHER_IDS = [
+  ...IMPORT_WITHOUT_OTHER_IDS,
   'members: list',
   'service accounts: list',
   'profile: edit own profile',

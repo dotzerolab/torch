@@ -5,8 +5,10 @@ import { createApp } from '../app.ts';
 import { createSessionActorResolver } from '../auth/resolver.ts';
 import type { Db } from '../db.ts';
 import type { FileStorage } from '../files/storage.ts';
+import type { ImportHttp } from '../import/phase.ts';
 import { createMemoryMailer } from '../mail/mailer.ts';
 import type { McpConfig } from '../oauth/config.ts';
+import type { SecretsConfig } from '../secrets/config.ts';
 import type { AccessBus } from '../sync/access-bus.ts';
 
 export const testBrand: Brand = {
@@ -38,6 +40,10 @@ export function createAuthTestApp(
     files?: FileStorage;
     /** MCP and OAuth settings; absent: the defaults (no signing key, so `/oauth` is off). */
     mcp?: McpConfig;
+    /** SECRETS_KEY and the import limits; absent: the import is off. */
+    secrets?: SecretsConfig;
+    /** Where the import sends a key: a stand-in of the other tool, never the real one. */
+    importHttp?: ImportHttp;
   } = {},
 ) {
   const appUrl = opts.appUrl ?? 'http://app.example.test';
@@ -62,6 +68,8 @@ export function createAuthTestApp(
     accessBus: opts.accessBus,
     files: opts.files,
     mcp: opts.mcp,
+    secrets: opts.secrets,
+    importHttp: opts.importHttp,
   });
   const origin = new URL(appUrl).origin;
 

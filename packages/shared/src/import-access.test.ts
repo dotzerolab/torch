@@ -109,3 +109,67 @@ describe('the lists', () => {
     expect(IMPORT_NOTE_CODES).toHaveLength(7 + 17 + 11);
   });
 });
+
+describe('the bodies of the import routes', () => {
+  it('a key is 20 to 200 visible characters, trimmed, and nothing else', async () => {
+    const { importConnectInput } = await import('./import-access.ts');
+    const key = 'k'.repeat(30);
+    expect(importConnectInput.parse({ apiKey: `  ${key}\n` })).toEqual({ apiKey: key });
+    for (const bad of [
+      'k'.repeat(19),
+      'k'.repeat(201),
+      `${key} ${key}`,
+      `${key}\u00e9`,
+      '',
+      `${key}\r\nX: y`,
+    ]) {
+      expect(importConnectInput.safeParse({ apiKey: bad }).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+    }
+    expect(importConnectInput.safeParse({ apiKey: key, extra: 1 }).success).toBe(false);
+  });
+
+  it('an import names the dry run it follows; a dry run follows nothing', async () => {
+    const { importStartInput } = await import('./import-access.ts');
+    const id = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    expect(importStartInput.parse({ kind: 'import', options: valid, dryRunId: id }).dryRunId).toBe(
+      id.toLowerCase(),
+    );
+    // Without it the route answers 409 `dry_run_needed`, so the body itself is still well-formed.
+    expect(importStartInput.safeParse({ kind: 'import', options: valid }).success).toBe(true);
+    expect(importStartInput.safeParse({ kind: 'dry_run', options: valid }).success).toBe(true);
+    expect(
+      importStartInput.safeParse({ kind: 'dry_run', options: valid, dryRunId: id }).success,
+    ).toBe(false);
+    expect(
+      importStartInput.safeParse({ kind: 'import', options: valid, dryRunId: 'x' }).success,
+    ).toBe(false);
+    expect(importStartInput.safeParse({ kind: 'other', options: valid }).success).toBe(false);
+  });
+
+  it('finishing names teams of this workspace by id, at least one and at most the most a run takes', async () => {
+    const { importFinishInput, IMPORT_MAX_TEAMS } = await import('./import-access.ts');
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect(importFinishInput.safeParse({ teamIds: [id] }).success).toBe(true);
+    expect(importFinishInput.safeParse({ teamIds: [] }).success).toBe(false);
+    expect(importFinishInput.safeParse({ teamIds: ['ENG'] }).success).toBe(false);
+    expect(
+      importFinishInput.safeParse({ teamIds: Array(IMPORT_MAX_TEAMS + 1).fill(id) }).success,
+    ).toBe(false);
+  });
+
+  it('a dry run goes through two steps and an import through all of them', async () => {
+    const { IMPORT_RUN_PHASES } = await import('./import-access.ts');
+    expect(IMPORT_RUN_PHASES.dry_run).toEqual(['fetch', 'plan']);
+    expect(IMPORT_RUN_PHASES.import).toEqual(IMPORT_PHASES);
+  });
+});
+
+describe('the codes of a refusal', () => {
+  it('names the two ways a resume or a confirmation can be refused', async () => {
+    const { IMPORT_ERROR_CODES } = await import('./import-access.ts');
+    expect(IMPORT_ERROR_CODES).toContain('key_sees_less');
+    expect(IMPORT_ERROR_CODES).toContain('exposure_hidden');
+  });
+});

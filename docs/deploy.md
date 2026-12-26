@@ -252,6 +252,15 @@ shown again and never written to a log.
   copied as they were; the next import tries them again.
 - **Certificates.** The other tool's file host is reached over HTTPS and its certificate is always verified, whatever
   `NODE_TLS_REJECT_UNAUTHORIZED` says: the key is sent to it.
+- **Certificate checks must be on.** With `NODE_TLS_REJECT_UNAUTHORIZED=0` every HTTPS request of the server accepts any
+  certificate, the one that carries the key included. While that variable is `0` the import refuses to check a key or to
+  start a run (the answer says why), the runner takes up no run, and the server says so once when it starts. To trust an
+  internal certificate authority, give its certificate through `NODE_EXTRA_CA_CERTS` instead.
+- **Runs live in the server process.** A run is worked on by one server at a time and survives a restart: the step in
+  progress is told to stop (it has 10 seconds), and the run is taken up again from the last place it saved, by this server
+  or another, once its 60-second hold has lapsed. Keep the clocks of servers that share a database in step (NTP). A run
+  that cannot reach the other tool or the database waits five minutes and tries again, five times; a refused or expired key
+  pauses it until a key of the same organization is typed.
 
 **Going back from the import tables.** Migration 0018 only adds: five tables (`import_connection`, `import_run`,
 `import_item`, `import_note`, `embedded_file`) and two nullable columns (`external_ref.base`, `team.moving_from`). It

@@ -24,6 +24,23 @@ describe('server startup', () => {
     expect(source.match(/startCycleSchedule\(/g)).toHaveLength(1);
   });
 
+  it('runs imports in this process, with the access bus the app uses, only with a database and a secrets key, and stops them on shutdown', () => {
+    const source = readFileSync(mainPath, 'utf8');
+    expect(source).toMatch(/startImportRunner\(/);
+    expect(source).toMatch(/db && secrets\.key/);
+    expect(source).toMatch(/const accessBus = createAccessBus\(\)/);
+    expect(source).toMatch(/createApp\(\{[\s\S]*?\baccessBus\b[\s\S]*?\}\)/);
+    expect(source).toMatch(/startImportRunner\(\{[\s\S]*?\baccessBus\b[\s\S]*?\}\)/);
+    expect(source).toMatch(/function shutdown\(\)[\s\S]*stopImports\?\.\(\)/);
+    expect(source.match(/startImportRunner\(/g)).toHaveLength(1);
+  });
+
+  it('says once at startup that certificate checks are off, when the import is on', () => {
+    const source = readFileSync(mainPath, 'utf8');
+    expect(source).toMatch(/secrets\.key && tlsChecksOff\(process\.env\)/);
+    expect(source).toContain('NODE_EXTRA_CA_CERTS');
+  });
+
   it('stops with the file path and field name when the brand file is missing a field', () => {
     const dir = mkdtempSync(join(tmpdir(), 'main-test-'));
     try {
