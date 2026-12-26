@@ -3,23 +3,27 @@ import type { ImportReport } from '@torch/shared/import-access';
 import { Badge } from '../../design/components/Badge.tsx';
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
+import type { Pending } from './pending.ts';
 
 /**
  * Who will see which team here, and who of them does not see it in Linear (a person with no Linear account, a guest there who
  * is a member here). The extra people are in a warning colour, named with the reason, and one tick confirms them all. A team can
- * be made private here instead, which asks for a new check.
+ * be made private here instead, which is kept for the next check.
  */
 export function ExposureTable({
   report,
   confirmed,
   onConfirmedChange,
-  onMakePrivate,
+  pending,
+  onPrivate,
   readOnly,
 }: {
   report: ImportReport;
   confirmed: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
-  onMakePrivate: (teamExternalId: string) => void;
+  /** The teams already chosen to be made private, waiting for the next check. */
+  pending: Pending;
+  onPrivate: (teamExternalId: string, on: boolean) => void;
   /** After an import there is nothing left to confirm or change. */
   readOnly?: boolean;
 }) {
@@ -70,9 +74,18 @@ export function ExposureTable({
                             ))}
                           </ul>
                           {!readOnly && !team.effectivePrivate ? (
-                            <Button size="sm" onClick={() => onMakePrivate(team.externalId)}>
-                              {t('import.exposure.private')}
-                            </Button>
+                            pending.privateTeams.includes(team.externalId) ? (
+                              <p className="import-exposure__queued">
+                                {t('import.exposure.private.pending')}{' '}
+                                <Button size="sm" onClick={() => onPrivate(team.externalId, false)}>
+                                  {t('import.exposure.private.undo')}
+                                </Button>
+                              </p>
+                            ) : (
+                              <Button size="sm" onClick={() => onPrivate(team.externalId, true)}>
+                                {t('import.exposure.private')}
+                              </Button>
+                            )
                           ) : null}
                         </div>
                       ) : null}

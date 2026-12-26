@@ -16,7 +16,8 @@ import { FailureNote } from './FailureNote.tsx';
 import { HeldTeams } from './HeldTeams.tsx';
 import { ImportedPeople } from './ImportedPeople.tsx';
 import { type Failure, failureOf, importErrorMessage } from './messages.ts';
-import { type Recheck, ReportView } from './ReportView.tsx';
+import { NO_PENDING, type Pending } from './pending.ts';
+import { ReportView } from './ReportView.tsx';
 import { RunView } from './RunView.tsx';
 import { type Step, StepsBar } from './StepsBar.tsx';
 import { TeamsStep } from './TeamsStep.tsx';
@@ -90,6 +91,8 @@ function ImportFlow({
   const [teamsOfKey, setTeamsOfKey] = useState<ImportConnectAnswer | null>(null);
   const [choice, setChoice] = useState<Choice>(EMPTY_CHOICE);
   const [confirmed, setConfirmed] = useState(false);
+  // Addresses and private teams chosen on the report: sent together by one new check.
+  const [pending, setPending] = useState<Pending>(NO_PENDING);
   const [conflicts, setConflicts] = useState<'keep_local' | 'take_source'>('keep_local');
   const [error, setError] = useState<Failure | null>(null);
   const [starting, setStarting] = useState(false);
@@ -100,6 +103,7 @@ function ImportFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new check resets the tick, nothing else does
   useEffect(() => {
     setConfirmed(false);
+    setPending(NO_PENDING);
   }, [dryId]);
 
   const ended = run && !active ? run : null;
@@ -143,13 +147,14 @@ function ImportFlow({
     }
   }
 
-  function recheck(change: Recheck) {
+  /** One new check with everything that was chosen on the report. */
+  function recheck() {
     const base = choiceOf((dryRun ?? run)?.options ?? optionsOf(choice));
-    void startCheck(
-      change.type === 'address'
-        ? { ...base, emailOverrides: { ...base.emailOverrides, [change.externalId]: change.email } }
-        : { ...base, privateTeamIds: [...new Set([...base.privateTeamIds, change.externalId])] },
-    );
+    void startCheck({
+      ...base,
+      emailOverrides: { ...base.emailOverrides, ...pending.addresses },
+      privateTeamIds: [...new Set([...base.privateTeamIds, ...pending.privateTeams])],
+    });
   }
 
   /** Back to the key, with what was chosen last time still ticked. */
@@ -206,6 +211,8 @@ function ImportFlow({
         conflicts={conflicts}
         onConflictsChange={setConflicts}
         onImport={startImport}
+        pending={pending}
+        onPendingChange={setPending}
         onRecheck={recheck}
         onChangeTeams={again}
         error={error}
@@ -310,6 +317,8 @@ function CheckReport({
   conflicts,
   onConflictsChange,
   onImport,
+  pending,
+  onPendingChange,
   onRecheck,
   onChangeTeams,
   error,
@@ -322,7 +331,9 @@ function CheckReport({
   conflicts: 'keep_local' | 'take_source';
   onConflictsChange: (value: 'keep_local' | 'take_source') => void;
   onImport: () => Promise<void>;
-  onRecheck: (change: Recheck) => void;
+  pending: Pending;
+  onPendingChange: (pending: Pending) => void;
+  onRecheck: () => void;
   onChangeTeams: () => void;
   error: Failure | null;
 }) {
@@ -351,6 +362,8 @@ function CheckReport({
           conflicts={conflicts}
           onConflictsChange={onConflictsChange}
           onImport={onImport}
+          pending={pending}
+          onPendingChange={onPendingChange}
           onRecheck={onRecheck}
           importError={error}
         />
@@ -441,6 +454,8 @@ function EndedRun({
           conflicts={conflicts}
           onConflictsChange={onConflictsChange}
           onImport={async () => {}}
+          pending={NO_PENDING}
+          onPendingChange={() => {}}
           onRecheck={() => {}}
           importError={null}
         />

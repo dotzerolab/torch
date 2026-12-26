@@ -1534,7 +1534,7 @@
   "import.exposure.why.no_linear_account": "non ha un account Linear",
   "import.exposure.why.cannot_see_it_there": "non lo vede in Linear",
   "import.exposure.pending": "In attesa di entrare: {count}",
-  "import.exposure.private": "Rendilo privato qui e verifica di nuovo",
+  "import.exposure.private": "Rendilo privato qui",
   "import.exposure.privateHere": "Privato qui",
   "import.exposure.none": "Nessuno vedrà qui un team che in Linear non vede.",
   "import.exposure.team": "Team",
@@ -1550,7 +1550,7 @@
   "import.people.how.service": "Applicazione di Linear",
   "import.people.toInvite": "Le persone che non si trovano vengono create senza poter accedere. Possono entrare con un invito inviato al loro indirizzo.",
   "import.people.address.for": "Indirizzo qui per {name}",
-  "import.people.address.apply": "Verifica di nuovo con questo indirizzo",
+  "import.people.address.apply": "Usa questo indirizzo",
   "import.people.address.invalid": "Questo non è un indirizzo email.",
   "import.people.shown": "Sono mostrate {shown} persone su {total}.",
   "import.conflicts.hint": "Questi campi sono stati modificati qui e in Linear dopo l'ultima importazione. Ogni esecuzione li elenca di nuovo finché non coincidono.",
@@ -1737,5 +1737,12 @@
   "import.conflicts.field.description": "Descrizione",
   "import.conflicts.field.parent": "Issue padre",
   "import.note.value_shortened.file": "Il testo intero è conservato come file, collegato in fondo al testo.",
-  "import.note.value_shortened.cutTitle": "Il titolo intero è conservato come prima riga del testo."
+  "import.note.value_shortened.cutTitle": "Il titolo intero è conservato come prima riga del testo.",
+  "import.people.address.kept": "Verrà usato {email}",
+  "import.people.address.remove": "Togli",
+  "import.exposure.private.pending": "Sarà privato qui dopo la prossima verifica",
+  "import.exposure.private.undo": "Annulla",
+  "import.report.recheck.one": "Verifica di nuovo con {count} modifica",
+  "import.report.recheck.other": "Verifica di nuovo con {count} modifiche",
+  "import.report.import.pending": "Hai modifiche non ancora verificate. Prima verifica di nuovo."
 }

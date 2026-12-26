@@ -1534,7 +1534,7 @@
   "import.exposure.why.no_linear_account": "has no Linear account",
   "import.exposure.why.cannot_see_it_there": "cannot see it in Linear",
   "import.exposure.pending": "Waiting to join: {count}",
-  "import.exposure.private": "Make private here and check again",
+  "import.exposure.private": "Make private here",
   "import.exposure.privateHere": "Private here",
   "import.exposure.none": "Nobody will see a team here who does not see it in Linear.",
   "import.exposure.team": "Team",
@@ -1550,7 +1550,7 @@
   "import.people.how.service": "Application of Linear",
   "import.people.toInvite": "People who are not matched are created without the right to sign in. They can join through an invite sent to their address.",
   "import.people.address.for": "Address here for {name}",
-  "import.people.address.apply": "Check again with this address",
+  "import.people.address.apply": "Use this address",
   "import.people.address.invalid": "This is not an email address.",
   "import.people.shown": "Showing {shown} of {total} people.",
   "import.conflicts.hint": "These fields were changed here and in Linear since the last import. Each run lists them again until they match.",
@@ -1737,5 +1737,12 @@
   "import.conflicts.field.description": "Description",
   "import.conflicts.field.parent": "Parent issue",
   "import.note.value_shortened.file": "The whole text is kept as a file, linked at the end of the text.",
-  "import.note.value_shortened.cutTitle": "The whole title is kept as the first line of the text."
+  "import.note.value_shortened.cutTitle": "The whole title is kept as the first line of the text.",
+  "import.people.address.kept": "Will use {email}",
+  "import.people.address.remove": "Remove",
+  "import.exposure.private.pending": "Will be private here after the next check",
+  "import.exposure.private.undo": "Undo",
+  "import.report.recheck.one": "Check again with {count} change",
+  "import.report.recheck.other": "Check again with {count} changes",
+  "import.report.import.pending": "You have changes that are not checked yet. Check again first."
 }

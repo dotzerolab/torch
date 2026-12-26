@@ -19,12 +19,14 @@ import {
   UNPLACED_CODES,
 } from './note-codes.ts';
 import { PeopleTable } from './PeopleTable.tsx';
+import {
+  type Pending,
+  pendingCount,
+  withAddress,
+  withoutAddress,
+  withPrivateTeam,
+} from './pending.ts';
 import { useNoteGroups } from './useNoteGroups.ts';
-
-/** What a person asks for from the report that needs a new check: an address for one person, or a team made private here. */
-export type Recheck =
-  | { type: 'address'; externalId: string; email: string }
-  | { type: 'private'; externalId: string };
 
 /**
  * The report of a check, or of an import that ran: blockers first, then what is in Linear, who will see what, the people, the
@@ -41,6 +43,8 @@ export function ReportView({
   conflicts,
   onConflictsChange,
   onImport,
+  pending,
+  onPendingChange,
   onRecheck,
   importError,
 }: {
@@ -54,7 +58,10 @@ export function ReportView({
   conflicts: 'keep_local' | 'take_source';
   onConflictsChange: (value: 'keep_local' | 'take_source') => void;
   onImport: () => Promise<void>;
-  onRecheck: (change: Recheck) => void;
+  /** Addresses and private teams chosen here, kept until one new check takes them all in. */
+  pending: Pending;
+  onPendingChange: (pending: Pending) => void;
+  onRecheck: () => void;
   importError: Failure | null;
 }) {
   const t = useT();
@@ -75,7 +82,9 @@ export function ReportView({
   const otherBlocked = listedBlockers > 0 || report.blockers > exposed.length;
   const unseenBlocker = ready && report.blockers > exposed.length + listedBlockers;
   const needsTick = exposed.length > 0;
-  const canImport = mode === 'check' && !otherBlocked && (!needsTick || confirmed) && !importing;
+  const waiting = pendingCount(pending);
+  const canImport =
+    mode === 'check' && !otherBlocked && waiting === 0 && (!needsTick || confirmed) && !importing;
   const teams = report.teams.filter((team) => !team.blocked);
 
   async function download() {
@@ -164,7 +173,8 @@ export function ReportView({
           report={report}
           confirmed={confirmed}
           onConfirmedChange={onConfirmedChange}
-          onMakePrivate={(externalId) => onRecheck({ type: 'private', externalId })}
+          pending={pending}
+          onPrivate={(externalId, on) => onPendingChange(withPrivateTeam(pending, externalId, on))}
           readOnly={imported}
         />
       </section>
@@ -176,7 +186,11 @@ export function ReportView({
           </h3>
           <PeopleTable
             report={report}
-            onAddress={(externalId, email) => onRecheck({ type: 'address', externalId, email })}
+            pending={pending}
+            onAddress={(externalId, email) =>
+              onPendingChange(withAddress(pending, externalId, email))
+            }
+            onRemoveAddress={(externalId) => onPendingChange(withoutAddress(pending, externalId))}
             readOnly={imported}
           />
         </section>
@@ -237,13 +251,24 @@ export function ReportView({
           </Button>
         ) : null}
       </div>
-      {mode === 'check' && otherBlocked ? (
+      {mode === 'check' && waiting > 0 ? (
+        <p className="settings-note">{t('import.report.import.pending')}</p>
+      ) : null}
+      {mode === 'check' && waiting === 0 && otherBlocked ? (
         <p className="settings-note">{t('import.report.import.blocked')}</p>
       ) : null}
-      {mode === 'check' && !otherBlocked && needsTick && !confirmed ? (
+      {mode === 'check' && waiting === 0 && !otherBlocked && needsTick && !confirmed ? (
         <p className="settings-note">{t('import.report.import.needTick')}</p>
       ) : null}
       <FailureNote failure={importError} />
+
+      {mode === 'check' && waiting > 0 ? (
+        <div className="import-pending" data-testid="import-pending">
+          <Button variant="primary" onClick={onRecheck}>
+            {tn(locale, 'import.report.recheck', waiting)}
+          </Button>
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={asking}

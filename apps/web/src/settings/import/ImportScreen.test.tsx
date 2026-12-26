@@ -382,7 +382,7 @@ describe('ImportScreen: the report and the import', () => {
     expect(screen.getByTestId('import-report')).toBeInTheDocument();
   });
 
-  it('a new address for a person starts a new check with it, from the same teams', async () => {
+  it('collects addresses and a team made private, and starts one check for all of them', async () => {
     api.fetchImportState.mockResolvedValue(
       enabled({ connection: connection(), run: finishedDry(), dryRun: finishedDry() }),
     );
@@ -390,10 +390,20 @@ describe('ImportScreen: the report and the import', () => {
       run: finishedDry(),
       report: reportOf({
         teams: [reportTeam],
+        blockers: 1,
+        exposure: [
+          {
+            teamExternalId: ENG.id,
+            sees: ['m1'],
+            extra: [{ memberId: 'm9', name: 'Guido Verdi', why: 'no_linear_account' }],
+            pending: [],
+          },
+        ],
         people: [
           { externalId: 'u2', name: 'Nora New', how: 'new', active: false, mayJoinPrivate: false },
+          { externalId: 'u3', name: 'Gus Guest', how: 'new', active: false, mayJoinPrivate: false },
         ],
-        peopleTotal: 1,
+        peopleTotal: 2,
       }),
     });
     api.startImportRun.mockResolvedValue({
@@ -402,21 +412,27 @@ describe('ImportScreen: the report and the import', () => {
     show();
 
     await screen.findByTestId('import-report');
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Address here for Nora New' }),
-      'nora@example.test',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Check again with this address' }));
+    for (const [name, address] of [
+      ['Nora New', 'nora@example.test'],
+      ['Gus Guest', 'gus@example.test'],
+    ] as const) {
+      const row = screen.getByRole('row', { name: new RegExp(name) });
+      await userEvent.type(within(row).getByRole('textbox'), address);
+      await userEvent.click(within(row).getByRole('button', { name: 'Use this address' }));
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Make private here' }));
+    expect(api.startImportRun).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again with 3 changes' }));
 
-    await waitFor(() =>
-      expect(api.startImportRun).toHaveBeenCalledWith('w1', {
-        kind: 'dry_run',
-        options: expect.objectContaining({
-          teamIds: [ENG.id],
-          emailOverrides: { u2: 'nora@example.test' },
-        }),
+    await waitFor(() => expect(api.startImportRun).toHaveBeenCalledTimes(1));
+    expect(api.startImportRun).toHaveBeenCalledWith('w1', {
+      kind: 'dry_run',
+      options: expect.objectContaining({
+        teamIds: [ENG.id],
+        privateTeamIds: [ENG.id],
+        emailOverrides: { u2: 'nora@example.test', u3: 'gus@example.test' },
       }),
-    );
+    });
   });
 });
 

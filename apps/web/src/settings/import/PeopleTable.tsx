@@ -4,6 +4,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { Button } from '../../design/components/Button.tsx';
 import { Input } from '../../design/components/Input.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
+import type { Pending } from './pending.ts';
 
 const emailInput = inviteCreateInput.shape.email;
 
@@ -18,15 +19,20 @@ const howKey = (person: Person): string =>
 
 /**
  * The people of the other tool: who is matched, who will be created and invited, who cannot sign in. A person who is not matched
- * can be given the address they have here; that changes the matching, so it asks for a new check. Names are text.
+ * can be given the address they have here; that changes the matching, so it is kept for the next check, not sent at once. Names are text.
  */
 export function PeopleTable({
   report,
+  pending,
   onAddress,
+  onRemoveAddress,
   readOnly,
 }: {
   report: ImportReport;
+  /** The addresses already typed and waiting for the next check. */
+  pending: Pending;
   onAddress: (externalId: string, email: string) => void;
+  onRemoveAddress: (externalId: string) => void;
   readOnly?: boolean;
 }) {
   const t = useT();
@@ -52,7 +58,18 @@ export function PeopleTable({
                 <td>
                   <span>{t(howKey(person))}</span>
                   {person.how === 'new' && !readOnly ? (
-                    <AddressForm person={person} onAddress={onAddress} />
+                    pending.addresses[person.externalId] ? (
+                      <p className="import-people__kept">
+                        {t('import.people.address.kept', {
+                          email: pending.addresses[person.externalId] ?? '',
+                        })}{' '}
+                        <Button size="sm" onClick={() => onRemoveAddress(person.externalId)}>
+                          {t('import.people.address.remove')}
+                        </Button>
+                      </p>
+                    ) : (
+                      <AddressForm person={person} onAddress={onAddress} />
+                    )
                   ) : null}
                 </td>
               </tr>

@@ -11,6 +11,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../design/locale.tsx';
 import { emptyCounts, report as reportOf, run, slowMocks } from './fixtures.ts';
+import { NO_PENDING, type Pending } from './pending.ts';
 
 const api = vi.hoisted(() => ({ fetchImportNotes: vi.fn() }));
 vi.mock('./api.ts', () => api);
@@ -101,6 +102,8 @@ function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
     conflicts: 'keep_local',
     onConflictsChange: vi.fn(),
     onImport: vi.fn(async () => {}),
+    pending: NO_PENDING,
+    onPendingChange: vi.fn(),
     onRecheck: vi.fn(),
     importError: null,
     ...over,
@@ -552,33 +555,46 @@ describe('ReportView: people', () => {
     expect(rowOf('Ada Typed')).toHaveTextContent('Matched by an address you typed');
   });
 
-  it('lets the address of an unmatched person be typed, and asks for a new check', async () => {
+  it('lets the address of an unmatched person be typed, and keeps it for the next check without starting one', async () => {
     const props = show({ report: reportOf({ teams: [ENG], people, peopleTotal: 4 }) });
 
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Address here for Nora New' }),
       'nora@example.test',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Check again with this address' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use this address' }));
 
-    expect(props.onRecheck).toHaveBeenCalledWith({
-      type: 'address',
-      externalId: 'u2',
-      email: 'nora@example.test',
+    expect(props.onPendingChange).toHaveBeenCalledWith({
+      addresses: { u2: 'nora@example.test' },
+      privateTeams: [],
     });
+    expect(props.onRecheck).not.toHaveBeenCalled();
   });
 
-  it('refuses an address that is not one, without asking for a check', async () => {
+  it('refuses an address that is not one, and keeps nothing', async () => {
     const props = show({ report: reportOf({ teams: [ENG], people, peopleTotal: 4 }) });
 
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Address here for Nora New' }),
       'nora',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Check again with this address' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use this address' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This is not an email address.');
-    expect(props.onRecheck).not.toHaveBeenCalled();
+    expect(props.onPendingChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the address that is waiting for the next check, and takes it back', async () => {
+    const props = show({
+      report: reportOf({ teams: [ENG], people, peopleTotal: 4 }),
+      pending: { addresses: { u2: 'nora@example.test' }, privateTeams: [] },
+    });
+
+    const row = screen.getByRole('row', { name: /Nora New/ });
+    expect(row).toHaveTextContent('Will use nora@example.test');
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument();
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(props.onPendingChange).toHaveBeenCalledWith(NO_PENDING);
   });
 
   it('says when the list is shorter than the people there are', () => {
@@ -588,8 +604,49 @@ describe('ReportView: people', () => {
   });
 });
 
+describe('ReportView: changes wait for one new check', () => {
+  const two: Pending = { addresses: { u2: 'nora@example.test' }, privateTeams: ['tx1'] };
+
+  it('shows no bar and leaves Import alone while there is nothing to check again', () => {
+    show();
+
+    expect(screen.queryByRole('button', { name: /Check again with/ })).not.toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
+  });
+
+  it('offers one button with the number of changes, and it starts one check', async () => {
+    const props = show({ pending: two });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check again with 2 changes' }));
+
+    expect(props.onRecheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('says "1 change" for one', () => {
+    show({ pending: { addresses: {}, privateTeams: ['tx1'] } });
+
+    expect(screen.getByRole('button', { name: 'Check again with 1 change' })).toBeInTheDocument();
+  });
+
+  it('keeps Import off while changes wait, and says why', async () => {
+    show({ pending: two, confirmed: true });
+
+    expect(importButton()).toBeDisabled();
+    expect(
+      screen.getByText('You have changes that are not checked yet. Check again first.'),
+    ).toBeInTheDocument();
+  });
+
+  it('the button is in a bar that stays in view, and says what it does in Italian', () => {
+    show({ pending: two }, 'it');
+
+    const button = screen.getByRole('button', { name: 'Verifica di nuovo con 2 modifiche' });
+    expect(button.closest('.import-pending')).not.toBeNull();
+  });
+});
+
 describe('ReportView: who will see what', () => {
-  it('names the extra people with the reason, in a warning, and offers private-here with a new check', async () => {
+  it('names the extra people with the reason, in a warning, and offers private-here for the next check', async () => {
     const props = show({
       report: reportOf({ teams: [ENG, OPS], blockers: 1, exposure: [exposure('tx1')] }),
     });
@@ -601,10 +658,26 @@ describe('ReportView: who will see what', () => {
     expect(row).toHaveTextContent('has no Linear account');
     expect(row).toHaveTextContent('Guido Verdi');
     expect(row).toHaveTextContent('cannot see it in Linear');
-    await userEvent.click(
-      within(row).getByRole('button', { name: 'Make private here and check again' }),
-    );
-    expect(props.onRecheck).toHaveBeenCalledWith({ type: 'private', externalId: 'tx1' });
+    await userEvent.click(within(row).getByRole('button', { name: 'Make private here' }));
+    expect(props.onPendingChange).toHaveBeenCalledWith({
+      addresses: {},
+      privateTeams: ['tx1'],
+    });
+    expect(props.onRecheck).not.toHaveBeenCalled();
+  });
+
+  it('a team waiting to be made private says so and can be taken back', async () => {
+    const props = show({
+      report: reportOf({ teams: [ENG, OPS], blockers: 1, exposure: [exposure('tx1')] }),
+      pending: { addresses: {}, privateTeams: ['tx1'] },
+    });
+
+    const row = within(screen.getByRole('table', { name: 'Who will see what' })).getByRole('row', {
+      name: /Engineering/,
+    });
+    expect(row).toHaveTextContent('Will be private here after the next check');
+    await userEvent.click(within(row).getByRole('button', { name: 'Undo' }));
+    expect(props.onPendingChange).toHaveBeenCalledWith(NO_PENDING);
   });
 
   it('a team with nobody extra needs no tick', () => {
