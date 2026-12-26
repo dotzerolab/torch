@@ -47,7 +47,7 @@ export async function contextFor(
     orm,
     run: row,
     options,
-    http: { apiUrl: 'https://unused.invalid', fileHosts, localTest: {} },
+    http: { apiUrl: 'https://unused.invalid', fileHosts },
     storage: undefined,
     accessBus: undefined,
     key: async () => {
