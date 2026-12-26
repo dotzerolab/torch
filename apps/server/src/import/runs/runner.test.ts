@@ -22,8 +22,8 @@ import { useSharedDatabase } from '../../test/shared-database.ts';
 import { LinearError } from '../linear/client.ts';
 import { FetchStop } from '../linear/fetch.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
-import { PhaseNotReady } from '../phases.ts';
 import { PlanStop } from '../plan.ts';
+import { WriteStop } from '../write/stop.ts';
 import { createImportRunner, type RunnerEvent, type RunnerOptions, RunStopped } from './runner.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -505,7 +505,7 @@ describe.skipIf(!databaseUrl)('the import runner', () => {
       });
     });
 
-    it('too many issues and a step that is not in this build end the run with their own codes', async () => {
+    it('too many issues ends the run with its own code', async () => {
       const a = await world();
       await runner({
         phases: idlePhases({
@@ -518,19 +518,30 @@ describe.skipIf(!databaseUrl)('the import runner', () => {
         status: 'failed',
         errorCode: 'too_many_issues',
       });
-      const b = await world('import');
-      await runner({
-        phases: idlePhases({
-          write: async () => {
-            throw new PhaseNotReady();
-          },
-        }),
-      }).runner.pass();
-      expect(await runOf(b.db.orm, b.runId)).toMatchObject({
-        status: 'failed',
-        errorCode: 'not_ready',
-      });
     });
+
+    for (const code of ['people_changed', 'team_changed'] as const) {
+      it(`a write step that finds ${code} ends the run as failed with that code and is not tried again`, async () => {
+        const b = await world('import');
+        let writes = 0;
+        const { runner: r } = runner({
+          phases: idlePhases({
+            write: async () => {
+              writes++;
+              throw new WriteStop(code);
+            },
+          }),
+        });
+        await r.pass();
+        await r.pass();
+        expect(writes).toBe(1);
+        expect(await runOf(b.db.orm, b.runId)).toMatchObject({
+          status: 'failed',
+          errorCode: code,
+          phase: 'write',
+        });
+      });
+    }
   });
 
   describe('who started it', () => {

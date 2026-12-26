@@ -1,9 +1,9 @@
 // The end of an import: the staged copy goes, the summary says what was done in numbers (not what the plan expected),
-// each team that changed gets one `import.completed` event, the audit log gets its row, and the key is cleared and the
-// connection ended. The one place of the import that inserts into `event`: nothing else the import writes is an event,
+// each team that changed gets one `import.completed` event, the audit log gets its row, and the key is cleared (the
+// connection stays open, as the runner leaves it, so the owner can connect again to repeat). The one place of the import that inserts into `event`: nothing else the import writes is an event,
 // so nothing else it does can reach a notification, a mail or the feed of an integrator.
 //
-// The last transaction holds the events, the audit row, the key, the connection, the summary and the place of the run
+// The last transaction holds the events, the audit row, the key, the summary and the place of the run
 // together, so a run that is stopped at any moment finds either all of it or none, and an event is never written twice.
 import { event, importConnection, importRun } from '@torch/shared/db/schema';
 import type { ImportCounts } from '@torch/shared/import-access';
@@ -136,10 +136,10 @@ export function createClosePhase(options: CloseOptions = {}): Phase {
         },
       });
 
-      // The key is not needed again, and the connection is over.
+      // The key is not needed again. The connection stays open, as the runner leaves it: the owner connects again to repeat.
       await tx
         .update(importConnection)
-        .set({ keyCiphertext: null, endedAt: pc.now() })
+        .set({ keyCiphertext: null })
         .where(
           and(
             eq(importConnection.workspaceId, run.workspaceId),

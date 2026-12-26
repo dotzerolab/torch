@@ -204,8 +204,9 @@ export const IMPORT_RUN_ERROR_CODES = [
   'too_many_issues',
   'gave_up',
   'idle_expired',
-  /** A step of the run is not part of this build. */
-  'not_ready',
+  /** The write step found people or a team different from what the plan was made on. */
+  'people_changed',
+  'team_changed',
   /** Whoever started the run is no longer an owner or an administrator. */
   'starter_changed',
 ] as const;

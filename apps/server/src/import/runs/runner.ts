@@ -43,8 +43,8 @@ import type { AccessNotifier } from '../../sync/access-bus.ts';
 import { LinearError } from '../linear/client.ts';
 import { FetchStop } from '../linear/fetch.ts';
 import { type ImportHttp, LINEAR_HTTP, type Phase, type PhaseContext } from '../phase.ts';
-import { PhaseNotReady } from '../phases.ts';
 import { PlanStop } from '../plan.ts';
+import { WriteStop } from '../write/stop.ts';
 import { isActiveAdmin } from './who.ts';
 
 type RunRow = typeof importRun.$inferSelect;
@@ -561,9 +561,11 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
         await finish(run, token, 'failed', 'too_many_issues');
         return log({ event: 'failed', runId: run.id, phase: run.phase, code: 'too_many_issues' });
       }
-      if (error instanceof PhaseNotReady) {
-        await finish(run, token, 'failed', 'not_ready');
-        return log({ event: 'failed', runId: run.id, phase: run.phase, code: 'not_ready' });
+      if (error instanceof WriteStop) {
+        // What the write step found is not what the plan was made on: the run ends with its own code and is not tried
+        // again; a new plan (a new dry run) starts from what is stored now.
+        await finish(run, token, 'failed', error.code);
+        return log({ event: 'failed', runId: run.id, phase: run.phase, code: error.code });
       }
       const code = pauseCodeOf(error);
       if (code) {
