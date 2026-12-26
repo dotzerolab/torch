@@ -380,6 +380,52 @@ describe('ReportView: conflicts and the choice for them', () => {
   });
 });
 
+describe('ReportView: a cut text says what happened to the rest', () => {
+  it('a long text kept as a file says so, a title kept as the first line says so, a name says it was cut', async () => {
+    serveNotes({
+      value_shortened: page([
+        note('value_shortened', {
+          identifier: 'ENG-1',
+          data: { field: 'description', from: 90000, to: 60000, file: true },
+        }),
+        note('value_shortened', {
+          identifier: 'ENG-2',
+          data: { field: 'title', from: 400, to: 255 },
+        }),
+        note('value_shortened', {
+          identifier: 'Big project',
+          kind: 'project',
+          data: { field: 'name', to: 80 },
+        }),
+      ]),
+    });
+    show();
+
+    const rows = await screen.findAllByRole('listitem');
+    const text = (id: string) => rows.find((row) => row.textContent?.includes(id))?.textContent;
+    expect(text('ENG-1')).toContain(
+      'The whole text is kept as a file, linked at the end of the text.',
+    );
+    expect(text('ENG-2')).toContain('The whole title is kept as the first line of the text.');
+    expect(text('Big project')).toContain(
+      'A name was longer than what is allowed here, so it was cut.',
+    );
+  });
+
+  it('a team key already used says only to leave the team out: a key never changes here', async () => {
+    serveNotes({
+      team_key_taken: page([
+        note('team_key_taken', { severity: 'blocker', kind: 'team', identifier: 'ENG' }),
+      ]),
+    });
+    show({ report: reportOf({ teams: [ENG], blockers: 1 }) });
+
+    const line = await screen.findByText(/Another team here already uses this key/);
+    expect(line).toHaveTextContent('Leave this team out.');
+    expect(line.textContent).not.toMatch(/rename/i);
+  });
+});
+
 describe('ReportView: the notes', () => {
   it('shows the lines of a code 50 at a time', async () => {
     const first = Array.from({ length: 50 }, (_, i) =>

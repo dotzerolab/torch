@@ -1565,7 +1565,7 @@
   "import.note.openProject": "Apri il progetto",
   "import.note.openInitiative": "Apri l'iniziativa",
   "import.note.team_key_taken.title": "Chiave del team già in uso",
-  "import.note.team_key_taken": "Un altro team qui usa già questa chiave. Lascia fuori questo team, oppure rinomina l'altro e verifica di nuovo.",
+  "import.note.team_key_taken": "Un altro team qui usa già questa chiave. Lascia fuori questo team.",
   "import.note.team_key_invalid.title": "Chiave del team non valida",
   "import.note.team_key_invalid": "La chiave di questo team non si può usare qui: deve iniziare con una lettera e avere al massimo 7 lettere o cifre. Lascia fuori il team.",
   "import.note.team_finished.title": "Spostamento già concluso",
@@ -1598,8 +1598,8 @@
   "import.note.file_failed": "Un file non è stato copiato. Il suo link apre la copia in Linear, quindi non chiudere ancora Linear.",
   "import.note.file_too_large.title": "File troppo grandi",
   "import.note.file_too_large": "Un file supera il limite. Il suo link apre la copia in Linear.",
-  "import.note.value_shortened.title": "Testi accorciati",
-  "import.note.value_shortened": "Un testo era più lungo di quanto consentito qui, quindi è stato accorciato.",
+  "import.note.value_shortened.title": "Testi e nomi accorciati",
+  "import.note.value_shortened": "Un nome era più lungo di quanto consentito qui, quindi è stato accorciato.",
   "import.note.view_skipped.title": "Viste non importate",
   "import.note.view_skipped": "Una vista salvata non si può portare qui.",
   "import.note.template_skipped.title": "Modelli non importati",
@@ -1735,5 +1735,7 @@
   "import.resume.submit": "Riprendi",
   "import.conflicts.field.title": "Titolo",
   "import.conflicts.field.description": "Descrizione",
-  "import.conflicts.field.parent": "Issue padre"
+  "import.conflicts.field.parent": "Issue padre",
+  "import.note.value_shortened.file": "Il testo intero è conservato come file, collegato in fondo al testo.",
+  "import.note.value_shortened.cutTitle": "Il titolo intero è conservato come prima riga del testo."
 }

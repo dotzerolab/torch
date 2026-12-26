@@ -55,8 +55,17 @@ export function NoteLine({
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** The key of the sentence of a line: a few codes say more when their data does (a cut text kept whole as a file). */
+function sentenceKey(note: ImportNoteView): string {
+  if (note.code === 'value_shortened') {
+    if (note.data.file === true) return 'import.note.value_shortened.file';
+    if (note.data.field === 'title') return 'import.note.value_shortened.cutTitle';
+  }
+  return `import.note.${note.code}`;
+}
+
 function sentenceOf(t: (key: string) => string, note: ImportNoteView): string {
-  const key = `import.note.${note.code}`;
+  const key = sentenceKey(note);
   const text = t(key);
   return text === key ? t('import.note.unknown') : text;
 }

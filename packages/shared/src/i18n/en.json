@@ -1565,7 +1565,7 @@
   "import.note.openProject": "Open the project",
   "import.note.openInitiative": "Open the initiative",
   "import.note.team_key_taken.title": "Team key already used",
-  "import.note.team_key_taken": "Another team here already uses this key. Leave this team out, or rename the other team and check again.",
+  "import.note.team_key_taken": "Another team here already uses this key. Leave this team out.",
   "import.note.team_key_invalid.title": "Team key not allowed",
   "import.note.team_key_invalid": "The key of this team cannot be used here: it must start with a letter and have at most 7 letters or digits. Leave the team out.",
   "import.note.team_finished.title": "Move already finished",
@@ -1598,8 +1598,8 @@
   "import.note.file_failed": "A file could not be copied. Its link opens Linear's copy, so do not close Linear yet.",
   "import.note.file_too_large.title": "Files that are too large",
   "import.note.file_too_large": "A file is larger than the limit. Its link opens Linear's copy.",
-  "import.note.value_shortened.title": "Texts that were cut",
-  "import.note.value_shortened": "A text was longer than what is allowed here, so it was shortened.",
+  "import.note.value_shortened.title": "Texts and names that were cut",
+  "import.note.value_shortened": "A name was longer than what is allowed here, so it was cut.",
   "import.note.view_skipped.title": "Views not imported",
   "import.note.view_skipped": "A saved view cannot be brought over.",
   "import.note.template_skipped.title": "Templates not imported",
@@ -1735,5 +1735,7 @@
   "import.resume.submit": "Resume",
   "import.conflicts.field.title": "Title",
   "import.conflicts.field.description": "Description",
-  "import.conflicts.field.parent": "Parent issue"
+  "import.conflicts.field.parent": "Parent issue",
+  "import.note.value_shortened.file": "The whole text is kept as a file, linked at the end of the text.",
+  "import.note.value_shortened.cutTitle": "The whole title is kept as the first line of the text."
 }
