@@ -88,19 +88,6 @@ describe.skipIf(!databaseUrl)('the import service', () => {
     return actor;
   }
 
-  const openId = async (w: { db: Db; f: WorkspaceFixture }) =>
-    (
-      await w.db.orm
-        .select({ id: importConnection.id })
-        .from(importConnection)
-        .where(
-          and(
-            eq(importConnection.workspaceId, w.f.workspaceId),
-            sql`${importConnection.endedAt} is null`,
-          ),
-        )
-    )[0]?.id as string;
-
   const ok = <T>(result: { ok: boolean; value?: T; code?: string; status?: number }): T => {
     if (!result.ok) throw new Error(`expected success, got ${result.code} (${result.status})`);
     return result.value as T;

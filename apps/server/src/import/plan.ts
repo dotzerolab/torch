@@ -4,13 +4,13 @@
 // It reads the staging table in blocks of 500 and keeps no list of the objects: only the small lookups the mapping needs
 // (people, teams, states, labels, one identifier per issue) and a count per kind. It writes only the report
 // (`import_note`) and `import_run.summary`; the place it has reached is saved with each block, so a stopped run goes on.
-import { importConnection, importItem, importRun } from '@torch/shared/db/schema';
-import type { ImportCounts, ImportKind, ImportNote, StagedKind } from '@torch/shared/import-access';
+import { importItem, importRun } from '@torch/shared/db/schema';
+import type { ImportCounts, ImportKind, ImportNote } from '@torch/shared/import-access';
 import { IMPORT_KINDS } from '@torch/shared/import-access';
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { loadHere, loadHereMembers, loadHereTeams, loadPeopleRefs } from './here.ts';
+import { loadMapContext } from './context-load.ts';
+import { loadHere } from './here.ts';
 import { importedId } from './ids.ts';
-import { ContextBuilder } from './map/context.ts';
 import { computeExposure, type Exposure } from './map/exposure.ts';
 import { mapItem } from './map/index.ts';
 import type { MapContext, SourceItem } from './map/types.ts';
@@ -79,7 +79,7 @@ export type PlanOptions = {
   onBlock?: (block: { kind: string; rows: number }) => void;
 };
 
-const short = (value: unknown): string | number | boolean | null => {
+export const short = (value: unknown): string | number | boolean | null => {
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
   const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
   return text.length > NOTE_TEXT ? `${text.slice(0, NOTE_TEXT)}…` : text;
@@ -94,7 +94,7 @@ export function cutNote(note: ImportNote): ImportNote {
   return { ...note, identifier: cut(note.identifier), url: cut(note.url), data };
 }
 
-function labelOf(
+export function labelOf(
   kind: ImportKind,
   externalId: string,
   fields: Record<string, unknown>,
@@ -129,143 +129,7 @@ export function createPlanPhase(options: PlanOptions = {}): Phase {
       pc.save({ ...pc.run.position, plan: position }, { done: position.done, total }, tx);
 
     // ---- the lookups: small kinds whole, issues by identifier only, comments only the ones that hang on no issue
-    const [connection] = await orm
-      .select({ keys: importConnection.orgUrlKeys })
-      .from(importConnection)
-      .where(eq(importConnection.id, pc.run.connectionId));
-    const hereMembers = await loadHereMembers(orm, workspaceId);
-    const known = new Set<string>();
-    const builder = new ContextBuilder({
-      workspaceId,
-      now: pc.now(),
-      options: pc.options,
-      orgUrlKeys: connection?.keys ?? [],
-      fileHosts: pc.http.fileHosts,
-      hereMembers,
-      refs: await loadPeopleRefs(orm, workspaceId),
-      hereTeams: await loadHereTeams(orm, workspaceId),
-      commentExists: (id) => known.has(id),
-    });
-
-    const readBlocks = async (
-      kind: StagedKind,
-      narrow: 'whole' | 'issue' | 'relation' | 'otherComment',
-    ): Promise<void> => {
-      let after = 0;
-      for (;;) {
-        const base = and(
-          eq(importItem.runId, runId),
-          eq(importItem.kind, kind),
-          gt(importItem.seq, after),
-        );
-        if (narrow === 'issue') {
-          const rows = await orm
-            .select({
-              seq: importItem.seq,
-              externalId: importItem.externalId,
-              team: importItem.teamExternalId,
-              identifier: sql<string | null>`${importItem.payload} ->> 'identifier'`,
-              previous: sql<string[] | null>`${importItem.payload} -> 'previousIdentifiers'`,
-            })
-            .from(importItem)
-            .where(base)
-            .orderBy(asc(importItem.seq))
-            .limit(blockSize);
-          if (rows.length === 0) return;
-          for (const r of rows) {
-            builder.addIssue({
-              externalId: r.externalId,
-              teamExternalId: r.team,
-              parentExternalId: null,
-              payload: {
-                identifier: r.identifier,
-                previousIdentifiers: r.previous ?? [],
-                team: { id: r.team },
-              },
-            });
-          }
-          after = rows[rows.length - 1]?.seq ?? after;
-          continue;
-        }
-        if (narrow === 'relation') {
-          const rows = await orm
-            .select({
-              seq: importItem.seq,
-              externalId: importItem.externalId,
-              type: sql<string | null>`${importItem.payload} ->> 'type'`,
-              a: sql<string | null>`${importItem.payload} -> 'issue' ->> 'id'`,
-              b: sql<string | null>`${importItem.payload} -> 'relatedIssue' ->> 'id'`,
-            })
-            .from(importItem)
-            .where(base)
-            .orderBy(asc(importItem.seq))
-            .limit(blockSize);
-          if (rows.length === 0) return;
-          for (const r of rows) {
-            builder.add('relation', {
-              externalId: r.externalId,
-              teamExternalId: null,
-              parentExternalId: null,
-              payload: { type: r.type, issue: { id: r.a }, relatedIssue: { id: r.b } },
-            });
-          }
-          after = rows[rows.length - 1]?.seq ?? after;
-          continue;
-        }
-        const where =
-          narrow === 'otherComment'
-            ? and(
-                base,
-                sql`coalesce(jsonb_typeof(${importItem.payload} -> 'issue'), 'null') <> 'object'`,
-                sql`coalesce(jsonb_typeof(${importItem.payload} #> '{documentContent,issue}'), 'null') <> 'object'`,
-              )
-            : base;
-        const rows = await orm
-          .select({
-            seq: importItem.seq,
-            externalId: importItem.externalId,
-            team: importItem.teamExternalId,
-            parent: importItem.parentExternalId,
-            payload: importItem.payload,
-          })
-          .from(importItem)
-          .where(where)
-          .orderBy(asc(importItem.seq))
-          .limit(blockSize);
-        if (rows.length === 0) return;
-        for (const r of rows) {
-          builder.add(kind, {
-            externalId: r.externalId,
-            teamExternalId: r.team,
-            parentExternalId: r.parent,
-            payload: r.payload,
-          });
-        }
-        after = rows[rows.length - 1]?.seq ?? after;
-      }
-    };
-
-    for (const kind of [
-      'user',
-      'team',
-      'membership',
-      'state',
-      'label',
-      'cycle',
-      'project',
-      'milestone',
-      'project_update',
-      'initiative',
-      'initiative_update',
-      'initiative_project',
-      'document',
-    ] as const) {
-      await readBlocks(kind, 'whole');
-    }
-    await readBlocks('issue', 'issue');
-    await readBlocks('relation', 'relation');
-    await readBlocks('comment', 'otherComment');
-    const map = builder.finish();
+    const { map, hereMembers, known } = await loadMapContext(pc, blockSize);
 
     // ---- the report lines that need the whole picture: people, teams, who will see what
     const exposure: Exposure[] = computeExposure(

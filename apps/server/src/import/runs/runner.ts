@@ -33,7 +33,7 @@ import {
   type ImportProgress,
   type ImportRunErrorCode,
 } from '@torch/shared/import-access';
-import { and, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Orm, Tx } from '../../db.ts';
 import type { FileStorage } from '../../files/storage.ts';

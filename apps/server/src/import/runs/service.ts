@@ -24,19 +24,7 @@ import type {
 } from '@torch/shared/import-access';
 import { IMPORT_NOTES_PAGE } from '@torch/shared/import-access';
 import { type Actor, canRunImport, canSeeTeam } from '@torch/shared/permissions';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  not,
-  notInArray,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { recordAudit } from '../../audit/log.ts';
 import type { Orm, Tx } from '../../db.ts';
 import { currentActor } from '../../permissions/current-actor.ts';

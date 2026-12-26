@@ -289,6 +289,56 @@ export function textOf(
   return composeText(kind, item, ctx, owner, author).text;
 }
 
+/** The kinds whose text can be kept whole as a file, and so asked for again by the file phase. */
+export const TEXT_KINDS = [
+  'issue',
+  'comment',
+  'project',
+  'project_update',
+  'initiative',
+  'document',
+] as const;
+export type TextKind = (typeof TEXT_KINDS)[number];
+
+/**
+ * The text of one staged object as the mapping composed it before cutting, or null when the mapping would not have made one
+ * (a comment of nothing that holds files). The file made of a text that was too long is this, under the name
+ * `text:<sha256>`, so the caller compares that name to find the object it came from.
+ */
+export function fullTextOf(kind: TextKind, item: SourceItem, ctx: MapContext): string | null {
+  const p = item.payload;
+  switch (kind) {
+    case 'issue': {
+      const identifier = str(p.identifier);
+      const rawTitle = cleanName(p.title) || identifier || 'Untitled';
+      const titleCut = cutChars(rawTitle, LIMITS.issueTitle).cut;
+      const owner = ownerOf('issue', item, ctx);
+      return issueComposed(item, ctx, owner, authorOf(ctx, p.creator, p), rawTitle, titleCut).text;
+    }
+    case 'comment': {
+      const issueExt = idOf(p.issue) ?? idOf(p.documentContent?.issue);
+      if (!issueExt) return null;
+      return textOf(
+        'comment',
+        item,
+        ctx,
+        ownerOf('comment', item, ctx, issueExt),
+        authorOf(ctx, p.user, p),
+      );
+    }
+    case 'project_update':
+      return textOf(
+        'project_update',
+        item,
+        ctx,
+        ownerOf(kind, item, ctx),
+        authorOf(ctx, p.user, p),
+      );
+    default:
+      return textOf(kind, item, ctx, ownerOf(kind, item, ctx));
+  }
+}
+
 function ownerOf(
   kind: ImportKind,
   item: SourceItem,
@@ -662,6 +712,19 @@ function issueRef(ctx: MapContext, externalId: string | null) {
   return issue && team ? { ...issue, team } : null;
 }
 
+/** The text of an issue before it is cut to fit: a title that was cut is kept whole as its first line. */
+function issueComposed(
+  item: SourceItem,
+  ctx: MapContext,
+  owner: FileOwner,
+  author: Author,
+  rawTitle: string,
+  titleCut: boolean,
+): Composed {
+  const composed = composeText('issue', item, ctx, owner, author);
+  return titleCut ? { ...composed, text: `${rawTitle}\n\n${composed.text}`.trimEnd() } : composed;
+}
+
 export function mapIssue(
   item: SourceItem,
   ctx: MapContext,
@@ -692,10 +755,7 @@ export function mapIssue(
       to: LIMITS.issueTitle,
     });
   const owner = ownerOf('issue', item, ctx);
-  const composed = composeText('issue', item, ctx, owner, author);
-  const withTitle = cutTitle.cut
-    ? { ...composed, text: `${rawTitle}\n\n${composed.text}`.trimEnd() }
-    : composed;
+  const withTitle = issueComposed(item, ctx, owner, author, rawTitle, cutTitle.cut);
   const description = fit(withTitle, LIMITS.issueDescription, 'description', owner, ctx, 'issue');
   for (const n of description.notes) notes.push({ ...n, identifier });
 
