@@ -157,5 +157,6 @@ export function reportFor(
     exposure,
     files: { count: count(obj(summary.files).count) },
     blockers: count(summary.blockers),
+    noteCounts: [],
   };
 }

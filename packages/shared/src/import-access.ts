@@ -180,8 +180,12 @@ export const IMPORT_ERROR_CODES = [
   'wrong_workspace',
   /** No key is held: type it again. */
   'key_needed',
-  /** A team named to finish is not held, or does not exist for this person. */
+  /** A team named to finish is not held. */
   'not_held',
+  /** The key typed to resume a run does not see every team the run was started for. */
+  'key_sees_less',
+  /** The report holds an exposure about a team this person cannot see, so they cannot confirm it. */
+  'exposure_hidden',
 ] as const;
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
 
@@ -366,7 +370,11 @@ export type ImportReport = {
   files: { count: number };
   /** Blockers of the whole run, hidden ones included: a run with one cannot start, whoever reads. */
   blockers: number;
+  /** Per code of the report: how many lines this reader sees and how many are about something they cannot see. */
+  noteCounts: ImportNoteCount[];
 };
+
+export type ImportNoteCount = { code: ImportNoteCode; visible: number; hidden: number };
 
 /** `GET /import/runs/:id` -> 200. `report` is null until the plan has finished. */
 export type ImportRunDetail = { run: ImportRunView; report: ImportReport | null };

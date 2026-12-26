@@ -165,3 +165,11 @@ describe('the bodies of the import routes', () => {
     expect(IMPORT_RUN_PHASES.import).toEqual(IMPORT_PHASES);
   });
 });
+
+describe('the codes of a refusal', () => {
+  it('names the two ways a resume or a confirmation can be refused', async () => {
+    const { IMPORT_ERROR_CODES } = await import('./import-access.ts');
+    expect(IMPORT_ERROR_CODES).toContain('key_sees_less');
+    expect(IMPORT_ERROR_CODES).toContain('exposure_hidden');
+  });
+});
