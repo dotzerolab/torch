@@ -48,7 +48,7 @@ export function ImportedPeople({
                 <Button
                   size="sm"
                   aria-label={t('import.invite.for', { name: person.name })}
-                  onClick={() => navigate(inviteAddress(person.email, publicTeamKeys))}
+                  onClick={() => navigate(inviteAddress(person.id, publicTeamKeys))}
                 >
                   {t('import.invite.button')}
                 </Button>

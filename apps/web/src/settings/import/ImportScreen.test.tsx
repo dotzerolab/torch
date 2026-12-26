@@ -566,7 +566,9 @@ describe('ImportScreen: after an import', () => {
 
     const address = new URL(window.location.href);
     expect(address.pathname).toBe('/settings/members');
-    expect(address.searchParams.get('invite')).toBe('nora@example.test');
+    // The member's id, not the address: an address stays in the history of the browser.
+    expect(address.searchParams.get('invite')).toBe('m5');
+    expect(address.href).not.toContain('nora@example.test');
     expect(address.searchParams.get('teams')).toBe('ENG');
   });
 

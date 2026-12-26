@@ -37,7 +37,6 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
   const wsId = workspace.id;
   const collection = useShape({ kind: 'members', workspaceId: wsId });
   const { teams, ready: teamsReady } = useTeams(wsId);
-  const inviteRequest = useInviteRequest(teams, teamsReady);
 
   // The rows come from the synced `member` shape (live: a deactivation by another admin shows up at once); the
   // emails, which never travel in a shape, come from the admin list and are matched by id.
@@ -56,6 +55,11 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
         list.state.status === 'ready' ? list.state.data.members.map((m) => [m.id, m.email]) : [],
       ),
     [list.state],
+  );
+  const inviteRequest = useInviteRequest(
+    teams,
+    teamsReady,
+    list.state.status === 'ready' ? emails : null,
   );
   const imported = useMemo(
     () =>
