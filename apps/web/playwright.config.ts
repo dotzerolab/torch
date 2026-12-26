@@ -43,6 +43,9 @@ function stackServers(
         APP_URL: `http://localhost:${stack.web}`,
         S3_BUCKET: E2E_BUCKET,
         OAUTH_SIGNING_KEY: E2E_SIGNING_KEY,
+        // The stacks never import: the import spec runs its own server, with a stand-in for the source. A key here would give
+        // the stack's server a runner that could reach the real one.
+        SECRETS_KEY: '',
         ...env,
       },
       url: `http://localhost:${stack.server}/health`,
