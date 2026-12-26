@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import {
+  attachment,
   comment,
   embeddedFile,
   externalRef,
+  handoff,
   importItem,
   importNote,
   issue,
@@ -501,6 +504,100 @@ describe.skipIf(!databaseUrl)('the second run (Postgres)', () => {
       true,
     );
   }, 180_000);
+
+  describe('something hangs on the issue that no import brought (I3)', () => {
+    const HANGING = ['comment', 'attachment', 'link', 'relation', 'sub-issue', 'handoff'] as const;
+    // One issue for each kind of thing, and one nobody touched.
+    const TARGETS = ['iss-eng-2', 'iss-eng-3', 'iss-eng-4', 'iss-eng-5', 'iss-eng-6', 'iss-eng-7'];
+    const UNTOUCHED = 'iss-eng-9';
+
+    async function hang(world: World, kind: (typeof HANGING)[number], ext: string) {
+      const { orm } = world.db;
+      const w = world.workspaceId;
+      const owner = world.staged.run.fixture.members.owner.id;
+      const teamId = world.id('team', 'team-eng');
+      const issueId = world.id('issue', ext);
+      const other = world.id('issue', 'iss-eng-12');
+      if (kind === 'comment')
+        await orm
+          .insert(comment)
+          .values({ workspaceId: w, teamId, issueId, authorId: owner, body: 'Typed here' });
+      if (kind === 'attachment')
+        await orm.insert(attachment).values({
+          workspaceId: w,
+          teamId,
+          issueId,
+          uploaderId: owner,
+          fileName: 'x.png',
+          contentType: 'image/png',
+          sizeBytes: 3,
+          storageKey: `test/${randomUUID()}`,
+          status: 'ready',
+          readyAt: new Date(),
+        });
+      if (kind === 'link')
+        await orm.insert(issueLink).values({
+          workspaceId: w,
+          teamId,
+          issueId,
+          url: 'https://example.test/a',
+          createdBy: owner,
+        });
+      if (kind === 'relation')
+        await orm.insert(issueRelation).values({
+          workspaceId: w,
+          teamId,
+          issueId,
+          relatedTeamId: teamId,
+          relatedIssueId: other,
+          type: 'blocks',
+          createdBy: owner,
+        });
+      if (kind === 'sub-issue') {
+        const [parent] = await orm.select().from(issue).where(eq(issue.id, issueId));
+        await orm.insert(issue).values({
+          workspaceId: w,
+          teamId,
+          number: 900,
+          title: 'A child made here',
+          stateId: (parent as { stateId: string }).stateId,
+          creatorId: owner,
+          parentId: issueId,
+        });
+      }
+      if (kind === 'handoff')
+        await orm.insert(handoff).values({
+          workspaceId: w,
+          number: 1,
+          senderId: owner,
+          title: 'Look at this',
+          body: 'b',
+          issueId,
+          releaseAt: new Date(),
+        });
+    }
+
+    for (const how of ['missing', 'trashed'] as const) {
+      it(`gone from the source (${how}): not archived, listed`, async () => {
+        const world = await firstRun();
+        for (const [i, kind] of HANGING.entries()) await hang(world, kind, TARGETS[i] as string);
+        const all = [...TARGETS, UNTOUCHED];
+        const runId = await secondRun(world, 'keep_local', async (run) => {
+          if (how === 'missing') await dropStaged(world.db.orm, run, 'issue', all);
+          else
+            for (const ext of all)
+              await patchStaged(world.db.orm, run, 'issue', ext, {
+                trashed: true,
+                archivedAt: '2025-05-01T00:00:00.000Z',
+              });
+        });
+        for (const ext of TARGETS) expect((await row(world, ext)).archivedAt, ext).toBeNull();
+        expect((await row(world, UNTOUCHED)).archivedAt).not.toBeNull();
+        const listed = await notes(world, runId, 'changed_here_gone_there');
+        expect(listed.filter((n) => n.kind === 'issue')).toHaveLength(TARGETS.length);
+      }, 180_000);
+    }
+  });
 
   it('a key that lost a team archives nothing of it; most of a team missing archives nothing and says so', async () => {
     const world = await firstRun();

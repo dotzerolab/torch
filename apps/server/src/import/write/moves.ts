@@ -7,7 +7,7 @@ import { type HereEntry, loadHere, lockRows, SOURCE } from '../here.ts';
 import { noteOf } from '../map/types.ts';
 import { fingerprint } from '../merge.ts';
 import { toColumns } from './columns.ts';
-import { type Env, lockTeams, type Planned, writeNotes, writeRefs } from './engine.ts';
+import { chunk, type Env, lockTeams, type Planned, writeNotes, writeRefs } from './engine.ts';
 import { embedIds, releaseFiles } from './files.ts';
 
 /** A team with more than this many issues missing, and more than this share of them, is not archived from. */
@@ -30,6 +30,42 @@ export function changedHere(here: HereEntry): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Of these issues, the ones something hangs on that no import brought: a comment, a link or a relation without a
+ * reference of the source, an attachment, a sub-issue made here, a handoff that names it. A person worked on such an
+ * issue even if they never edited its own fields, so "nobody touched it here" is false for it.
+ */
+export async function touchedHere(
+  tx: Tx,
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (ids.length === 0) return out;
+  const noRef = (table: string, subject: string) =>
+    sql.raw(
+      `not exists (select 1 from external_ref r where r.workspace_id = ${table}.workspace_id and r.source = '${SOURCE}' and r.subject_type = '${subject}' and r.subject_id = ${table}.id)`,
+    );
+  for (const part of chunk([...ids], 1000)) {
+    const list = sql.join(
+      part.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const found = await tx.execute<{ id: string }>(sql`
+      select i.id from issue i
+       where i.workspace_id = ${workspaceId} and i.id in (${list}) and (
+         exists (select 1 from comment where comment.workspace_id = i.workspace_id and comment.issue_id = i.id and ${noRef('comment', 'comment')})
+         or exists (select 1 from attachment a where a.workspace_id = i.workspace_id and a.issue_id = i.id)
+         or exists (select 1 from issue_link where issue_link.workspace_id = i.workspace_id and issue_link.issue_id = i.id and ${noRef('issue_link', 'link')})
+         or exists (select 1 from issue_relation where issue_relation.workspace_id = i.workspace_id
+              and (issue_relation.issue_id = i.id or issue_relation.related_issue_id = i.id) and ${noRef('issue_relation', 'relation')})
+         or exists (select 1 from issue c where c.workspace_id = i.workspace_id and c.parent_id = i.id and ${noRef('c', 'issue')})
+         or exists (select 1 from handoff h where h.workspace_id = i.workspace_id and h.issue_id = i.id))`);
+    for (const r of found.rows) out.add(r.id);
+  }
+  return out;
 }
 
 const columnName = (name: string): string => {
@@ -219,10 +255,11 @@ export async function writeMissing(tx: Tx, env: Env): Promise<void> {
       await lockRows(tx, w, 'issue', ids);
       const here = await loadHere(tx, w, 'issue', ids);
       const archive: Missing[] = [];
+      const touched = await touchedHere(tx, w, ids);
       for (const m of missing) {
         const row = here.get(m.id);
         if (!row || row.fields.archivedAt !== null) continue;
-        if (changedHere(row)) {
+        if (changedHere(row) || touched.has(m.id)) {
           const place = row.fields.place as { number: number };
           env.notes.push(
             noteOf('changed_here_gone_there', 'warning', 'issue', {

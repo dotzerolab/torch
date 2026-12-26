@@ -32,7 +32,7 @@ import {
   writeRefs,
 } from './engine.ts';
 import { dropUnusedFiles } from './files.ts';
-import { changedHere, moveIssue } from './moves.ts';
+import { changedHere, moveIssue, touchedHere } from './moves.ts';
 
 export const BLOCK_ISSUES = 200;
 
@@ -88,8 +88,12 @@ export async function writeIssueBatch(
   const history: Record<string, unknown>[] = [];
   const itemOf = new Map(items.map((i) => [i.externalId, i]));
 
+  const trashing = planned
+    .filter((p) => p.decision.op === 'update' && typeof p.decision.set.archivedAt === 'string')
+    .map((p) => p.full.id);
+  const touched = await touchedHere(tx, w, trashing);
   for (const p of planned) {
-    keepOpenWhenEdited(env, p);
+    keepOpenWhenEdited(env, p, touched);
     const { op } = p.decision;
     if (op === 'update') await updateIssue(tx, env, p);
     if (op !== 'create' && op !== 'update') continue;
@@ -179,11 +183,11 @@ export async function writeIssueBatch(
  * A trashed issue is archived here only when nobody changed it here: the source putting it in the trash is not a reason
  * to hide what a person worked on. It is listed instead, at every run, and its base does not move.
  */
-function keepOpenWhenEdited(env: Env, p: Planned): void {
+function keepOpenWhenEdited(env: Env, p: Planned, touched: ReadonlySet<string>): void {
   const { decision, here } = p;
   if (decision.op !== 'update' || !here) return;
   if (typeof decision.set.archivedAt !== 'string' || here.fields.archivedAt !== null) return;
-  if (!changedHere(here)) return;
+  if (!changedHere(here) && !touched.has(p.full.id)) return;
   delete decision.set.archivedAt;
   const was = here.base?.archivedAt;
   if (was === undefined) delete decision.nextBase.archivedAt;
