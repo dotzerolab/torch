@@ -1740,7 +1740,7 @@
   "import.people.address.kept": "Verrà usato {email}",
   "import.people.address.remove": "Togli",
   "import.exposure.private.pending": "Sarà privato qui dopo la prossima verifica",
-  "import.exposure.private.undo": "Annulla",
+  "import.exposure.private.undo": "Annulla modifica",
   "import.report.recheck.one": "Verifica di nuovo con {count} modifica",
   "import.report.recheck.other": "Verifica di nuovo con {count} modifiche",
   "import.report.import.pending": "Hai modifiche non ancora verificate. Prima verifica di nuovo.",
