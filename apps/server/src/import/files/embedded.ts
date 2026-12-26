@@ -12,13 +12,11 @@ import {
   embeddedFile,
   initiative,
   issue,
-  project,
-  projectTeam,
   projectUpdate,
   team,
 } from '@torch/shared/db/schema';
 import { ATTACHMENT_TYPES } from '@torch/shared/mutations/attachment';
-import { canSeeInitiative, canSeeProject, canSeeTeam } from '@torch/shared/permissions';
+import { canSeeInitiative, canSeeTeam } from '@torch/shared/permissions';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Orm, Tx } from '../../db.ts';
 import { DOWNLOAD_LIFETIME_SECONDS } from '../../files/attachments.ts';
@@ -26,7 +24,7 @@ import type { FileStorage } from '../../files/storage.ts';
 import { type Failure, refuse } from '../../issues/update-issue.ts';
 import { currentActor } from '../../permissions/current-actor.ts';
 import type { ClientActor } from '../../permissions/load-actor.ts';
-import { loadVisibleProject } from '../../projects/visible.ts';
+import { loadVisibleProject, visibleAmong } from '../../projects/visible.ts';
 import { isUuid } from '../../util/uuid.ts';
 import type { ImportHttp } from '../phase.ts';
 
@@ -125,43 +123,7 @@ export async function visibleOwnerIds(
         .map((r) => r.id),
     );
   };
-  const projectsSeen = async (projectIds: readonly string[]): Promise<Set<string>> => {
-    const rows = await tx
-      .select({ id: project.id })
-      .from(project)
-      .where(and(eq(project.workspaceId, actor.workspaceId), inArray(project.id, [...projectIds])));
-    const links = rows.length
-      ? await tx
-          .select({
-            projectId: projectTeam.projectId,
-            id: team.id,
-            workspaceId: team.workspaceId,
-            private: team.private,
-          })
-          .from(projectTeam)
-          .innerJoin(
-            team,
-            and(eq(team.workspaceId, projectTeam.workspaceId), eq(team.id, projectTeam.teamId)),
-          )
-          .where(
-            and(
-              eq(projectTeam.workspaceId, actor.workspaceId),
-              inArray(
-                projectTeam.projectId,
-                rows.map((r) => r.id),
-              ),
-            ),
-          )
-      : [];
-    const out = new Set<string>();
-    for (const row of rows) {
-      const teams = links
-        .filter((l) => l.projectId === row.id)
-        .map((l) => ({ id: l.id, workspaceId: l.workspaceId, private: l.private }));
-      if (canSeeProject(actor, teams)) out.add(row.id);
-    }
-    return out;
-  };
+  const projectsSeen = (projectIds: readonly string[]) => visibleAmong(tx, actor, projectIds);
   switch (ownerType) {
     case 'issue':
     case 'document': {

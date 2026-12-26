@@ -59,6 +59,27 @@ export function visibleProjectIds(actor: Actor): SQL<string> {
   return sql<string>`(select ${projectTeam.projectId} from ${projectTeam} where ${projectTeam.workspaceId} = ${actor.workspaceId} and ${projectTeam.teamId} in ${visibleTeamIds(actor)})`;
 }
 
+/** Which of these projects the actor sees, in one query (for a list of ids that came from somewhere else, such as a report). */
+export async function visibleAmong(
+  db: Db,
+  actor: Actor,
+  projectIds: readonly string[],
+): Promise<Set<string>> {
+  const wanted = [...new Set(projectIds.filter(isUuid))];
+  if (wanted.length === 0) return new Set();
+  const rows = await db
+    .select({ id: project.id })
+    .from(project)
+    .where(
+      and(
+        eq(project.workspaceId, actor.workspaceId),
+        inArray(project.id, wanted),
+        inArray(project.id, visibleProjectIds(actor)),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** What a write needs to know about a project it is about to change: the row and every one of its teams. Never leaves the server. */
 export type ProjectAccess = { row: ProjectRow; teams: TeamAccess[] };
 
