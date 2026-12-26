@@ -159,8 +159,8 @@ export function describeActivity(
       const identifier = isRecord(row.to_value) ? row.to_value.identifier : undefined;
       return {
         key: 'issue.activity.imported',
+        // The writer is the import itself: these rows have no actor, so the sentences name none.
         vars: {
-          actor,
           identifier: typeof identifier === 'string' && identifier ? identifier : lookup.none,
         },
       };
@@ -173,8 +173,8 @@ export function describeActivity(
         typeof field === 'string' && FIELD_KEYS[field] ? [fieldName(FIELD_KEYS[field])] : [],
       );
       return names.length > 0
-        ? { key: 'issue.activity.import_updated', vars: { actor, fields: names.join(', ') } }
-        : { key: 'issue.activity.import_updated_any', vars: { actor } };
+        ? { key: 'issue.activity.import_updated', vars: { fields: names.join(', ') } }
+        : { key: 'issue.activity.import_updated_any', vars: {} };
     }
     default:
       return { key: 'issue.activity.unknown', vars: { actor } };

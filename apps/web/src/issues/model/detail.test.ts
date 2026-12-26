@@ -161,7 +161,7 @@ describe('describeActivity', () => {
           to_value: { source: 'Linear', identifier: 'ENG-12', states: [], author: 'Eve' },
         }),
       ),
-    ).toEqual({ key: 'issue.activity.imported', vars: { actor: 'Ada', identifier: 'ENG-12' } });
+    ).toEqual({ key: 'issue.activity.imported', vars: { identifier: 'ENG-12' } });
     // No identifier (an older or odd row) still reads as a sentence.
     expect(describe1(entry('issue.imported', { to_value: null })).vars.identifier).toBe('none');
     expect(
@@ -176,7 +176,7 @@ describe('describeActivity', () => {
       ),
     ).toEqual({
       key: 'issue.activity.import_updated',
-      vars: { actor: 'Ada', fields: 'title, state' },
+      vars: { fields: 'title, state' },
     });
     expect(describe1(entry('issue.import_updated', { to_value: { fields: [] } })).key).toBe(
       'issue.activity.import_updated_any',
@@ -207,7 +207,8 @@ describe('describeActivity', () => {
       for (const locale of ['en', 'it'] as const) {
         const text = t(locale, `issue.activity.${key}`, vars);
         expect(text, `${locale} ${key}`).not.toBe(`issue.activity.${key}`);
-        expect(text).toContain('A');
+        // The three sentences of an import have no actor: the writer is the import itself.
+        if (!key.startsWith('import')) expect(text).toContain('A');
       }
     }
   });

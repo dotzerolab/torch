@@ -51,7 +51,7 @@ describe('IssueActivity for an imported issue', () => {
     show([row('a1', 'issue.imported', imported)]);
 
     const line = screen.getByTestId('activity-row');
-    expect(line).toHaveTextContent('Ada imported this issue from Linear as ENG-12');
+    expect(line).toHaveTextContent('Imported from Linear as ENG-12');
     const details = within(line).getByRole('group');
     expect(details.tagName).toBe('DETAILS');
     expect(details).not.toHaveAttribute('open');
@@ -94,7 +94,7 @@ describe('IssueActivity for an imported issue', () => {
     show([row('a2', 'issue.import_updated', { fields: ['title', 'stateId'] })]);
 
     expect(screen.getByTestId('activity-row')).toHaveTextContent(
-      'Ada updated this issue from a later import from Linear: the title, the state',
+      'Updated by a later import from Linear: the title, the state',
     );
   });
 
@@ -102,7 +102,7 @@ describe('IssueActivity for an imported issue', () => {
     show([row('a1', 'issue.imported', imported)], 'it');
 
     const line = screen.getByTestId('activity-row');
-    expect(line).toHaveTextContent('Ada ha importato questa issue da Linear come ENG-12');
+    expect(line).toHaveTextContent('Importata da Linear come ENG-12');
     expect(within(line).getByText("Cosa c'era in Linear")).toBeInTheDocument();
   });
 });
