@@ -183,7 +183,7 @@ export async function contentDump(world: World): Promise<Record<string, string>>
     for (const [type, row] of Object.entries(states))
       alias.set(row.id, `fx:state:${teamKey}:${type}`);
   for (const [teamKey, rows] of Object.entries(layout.issues))
-    rows.forEach((row, i) => alias.set(row.id, `fx:issue:${teamKey}:${i}`));
+    for (const [i, row] of rows.entries()) alias.set(row.id, `fx:issue:${teamKey}:${i}`);
   const items = await orm.execute<{ kind: string; external_id: string }>(
     sql`select kind, external_id from import_item where run_id = ${world.runId}::uuid`,
   );

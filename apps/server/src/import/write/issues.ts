@@ -1,15 +1,8 @@
 // Issues: the rows with their labels, subscribers, history and files, then (a second pass, once every issue is here) the
 // parents, then the numbers of the teams. The only place of the import that inserts into `issue` and that raises the
 // counter of a team: the numbers come from the source, and the team is held (`moving_from`) so that nobody can take one.
-import {
-  importItem,
-  issue,
-  issueActivity,
-  issueLabel,
-  issueSubscriber,
-  team,
-} from '@torch/shared/db/schema';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { issue, issueActivity, issueLabel, issueSubscriber, team } from '@torch/shared/db/schema';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import { loadHere, lockRows } from '../here.ts';
 import { mapItem } from '../map/index.ts';
@@ -134,6 +127,7 @@ export async function writeIssueBatch(
           issueId: row.issueId,
           actorId: null,
           client: row.client,
+          clientName: null,
           type: row.type,
           fromValue: null,
           toValue: row.toValue,
@@ -152,6 +146,7 @@ export async function writeIssueBatch(
         issueId: p.full.id,
         actorId: null,
         client: 'import',
+        clientName: null,
         type: 'issue.import_updated',
         fromValue: null,
         toValue: { fields },

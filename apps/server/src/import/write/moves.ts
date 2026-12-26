@@ -347,6 +347,7 @@ async function archiveIssues(
         issueId: m.id,
         actorId: null,
         client: 'import' as const,
+        clientName: null,
         type: 'issue.import_updated',
         fromValue: null,
         toValue: { fields: ['archivedAt'] },
