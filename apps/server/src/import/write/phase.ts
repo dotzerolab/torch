@@ -16,7 +16,7 @@ import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable, type PerTeam } from './engine.ts';
 import { BLOCK_ISSUES, writeCounters, writeIssueBatch, writeParentBatch } from './issues.ts';
-import { BRAKE, writeMissing } from './moves.ts';
+import { BRAKE, driveMissing } from './moves.ts';
 import { writePeople } from './people.ts';
 
 export type StageId =
@@ -69,6 +69,20 @@ type Stage = {
   block: number;
   /** Writes one batch of staged objects, or (a stage with no objects) the whole stage. */
   run(tx: Tx, env: Env, items: SourceItem[]): Promise<void>;
+  /** A stage that drives its own transactions; it keeps its place in `state.afterSeq`. */
+  drive?(drive: Drive): Promise<void>;
+};
+
+/** What a stage that drives its own transactions is given. */
+export type Drive = {
+  pc: PhaseContext;
+  orm: PhaseContext['orm'];
+  /** The state as the last committed batch left it. */
+  state: WriteState;
+  /** An environment for reads between batches. */
+  env(): Env;
+  /** One transaction with the place it reaches; `work` edits the draft. */
+  batch(work: (tx: Tx, env: Env, draft: WriteState) => Promise<void>): Promise<void>;
 };
 
 const container = (id: StageId, kind: ImportKind, where?: SQL): Stage => ({
@@ -129,7 +143,8 @@ export const STAGES: readonly Stage[] = [
   {
     id: 'missing',
     block: 0,
-    run: (tx, env) => writeMissing(tx, env),
+    run: async () => {},
+    drive: (drive) => driveMissing(drive),
   },
   {
     id: 'counters',
@@ -166,43 +181,26 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
     const keep = (draft: WriteState, tx?: Tx) =>
       pc.save({ ...pc.run.position, write: draft }, { done: draft.done, total }, tx);
 
-    /** One batch in its own transaction, with the place it reaches. A deadlock victim is run again from the start. */
-    const batch = async (
-      stage: Stage,
-      items: SourceItem[],
-      last: number | null,
-      advance = false,
+    /**
+     * One batch in its own transaction, with the place it reaches. A deadlock victim is run again from the start; what
+     * `work` changed in the draft and the counts becomes the state only when the transaction has committed.
+     */
+    const inBatch = async (
+      stageId: StageId,
+      work: (tx: Tx, env: Env, draft: WriteState) => Promise<void>,
     ): Promise<void> => {
       for (let attempt = 1; ; attempt++) {
         const draft: WriteState = structuredClone(state);
-        const env: Env = {
-          pc,
-          map,
-          workspaceId: pc.run.workspaceId,
-          policy: { conflicts: pc.options.conflicts },
-          now,
-          counts: draft.counts,
-          afterCommit: [],
-          notes: [],
-          brake: options.brake ?? BRAKE,
-          perTeam: draft.perTeam,
-        };
+        const env = envFor(draft);
         try {
           await orm.transaction(async (tx) => {
-            await stage.run(tx, env, items);
-            draft.done += items.length;
-            if (last !== null) draft.afterSeq = last;
-            // A stage with no objects of its own is done with its one batch: the place moves in the same transaction.
-            if (advance) {
-              draft.stage = state.stage + 1;
-              draft.afterSeq = 0;
-            }
+            await work(tx, env, draft);
             await keep(draft, tx);
           });
           Object.assign(state, draft);
           for (const after of env.afterCommit) await after();
           batches++;
-          await options.afterBatch?.({ stage: stage.id, batches });
+          await options.afterBatch?.({ stage: stageId, batches });
           return;
         } catch (error) {
           if (attempt < 4 && isRetryable(error)) continue;
@@ -211,11 +209,57 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
       }
     };
 
+    const envFor = (draft: WriteState): Env => ({
+      pc,
+      map,
+      workspaceId: pc.run.workspaceId,
+      policy: { conflicts: pc.options.conflicts },
+      now,
+      counts: draft.counts,
+      afterCommit: [],
+      notes: [],
+      brake: options.brake ?? BRAKE,
+      perTeam: draft.perTeam,
+    });
+
+    const batch = (
+      stage: Stage,
+      items: SourceItem[],
+      last: number | null,
+      advance = false,
+    ): Promise<void> =>
+      inBatch(stage.id, async (tx, env, draft) => {
+        await stage.run(tx, env, items);
+        draft.done += items.length;
+        if (last !== null) draft.afterSeq = last;
+        // A stage with no objects of its own is done with its one batch: the place moves in the same transaction.
+        if (advance) {
+          draft.stage = state.stage + 1;
+          draft.afterSeq = 0;
+        }
+      });
+
     while (state.stage < STAGES.length) {
       const stage = STAGES[state.stage] as Stage;
       if (options.only && !options.only.includes(stage.id)) {
         state.stage++;
         state.afterSeq = 0;
+        continue;
+      }
+      if (stage.drive) {
+        // A stage that is many transactions of its own (the scan of a large team is far over the bound of one).
+        await stage.drive({
+          pc,
+          orm,
+          state,
+          env: () => envFor(state),
+          batch: (work) => inBatch(stage.id, work),
+        });
+        if (pc.signal.aborted) return;
+        await inBatch(stage.id, async (_tx, _env, draft) => {
+          draft.stage = state.stage + 1;
+          draft.afterSeq = 0;
+        });
         continue;
       }
       if (!stage.kind) {

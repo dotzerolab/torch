@@ -82,7 +82,8 @@ describe.skipIf(!databaseUrl)('resuming an import from any point (Postgres)', ()
         if (got[table] === expected[table]) continue;
         const a = new Set((expected[table] as string).split('\n'));
         const b = new Set((got[table] as string).split('\n'));
-        const only = (x: Set<string>, y: Set<string>) => [...x].filter((l) => !y.has(l)).slice(0, 3);
+        const only = (x: Set<string>, y: Set<string>) =>
+          [...x].filter((l) => !y.has(l)).slice(0, 3);
         throw new Error(
           `${label}: ${table} differs.\nonly in the clean run: ${JSON.stringify(only(a, b))}\nonly after the stop: ${JSON.stringify(only(b, a))}`,
         );

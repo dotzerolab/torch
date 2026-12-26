@@ -323,12 +323,11 @@ export async function writeParentBatch(
   await writeNotes(tx, env, env.notes.splice(0));
 }
 
-const IDENTIFIER = /^([A-Z][A-Z0-9]*)-(\d+)$/;
-
 /**
  * The counter of every team that came over: at least the highest number any issue of its key ever had in the source,
  * trash and previous identifiers included, so that the first issue made here after the hold ends cannot take a number
- * that was used. It only goes up: whatever the counter is already is kept.
+ * that was used. It only goes up: whatever the counter is already is kept. Two statements over the staged issues, however
+ * many there are: a hundred thousand rows are read inside the database and only the largest numbers come out.
  */
 export async function writeCounters(tx: Tx, env: Env): Promise<void> {
   const keys = new Map<string, string>();
@@ -337,38 +336,31 @@ export async function writeCounters(tx: Tx, env: Env): Promise<void> {
   const raise = (key: string, n: number) => {
     if (Number.isFinite(n) && n > (highest.get(key) ?? 0)) highest.set(key, n);
   };
-  let after = 0;
-  for (;;) {
-    const rows = await tx
-      .select({
-        seq: importItem.seq,
-        team: importItem.teamExternalId,
-        number: sql<string | null>`${importItem.payload} ->> 'number'`,
-        identifier: sql<string | null>`${importItem.payload} ->> 'identifier'`,
-        previous: sql<string[] | null>`${importItem.payload} -> 'previousIdentifiers'`,
-      })
-      .from(importItem)
-      .where(
-        and(
-          eq(importItem.runId, env.pc.run.id),
-          eq(importItem.kind, 'issue'),
-          gt(importItem.seq, after),
-        ),
-      )
-      .orderBy(asc(importItem.seq))
-      .limit(1000);
-    if (rows.length === 0) break;
-    for (const r of rows) {
-      const key = r.team ? keys.get(r.team) : undefined;
-      const own = IDENTIFIER.exec(r.identifier ?? '');
-      if (key) raise(key, Number(r.number ?? own?.[2] ?? 0));
-      if (own && own[1] !== key) raise(own[1] as string, Number(own[2]));
-      for (const old of Array.isArray(r.previous) ? r.previous : []) {
-        const m = IDENTIFIER.exec(String(old));
-        if (m) raise(m[1] as string, Number(m[2]));
-      }
-    }
-    after = rows[rows.length - 1]?.seq ?? after;
+  const run = env.pc.run.id;
+  const ofIdentifiers = await tx.execute<{ key: string; n: number }>(sql`
+    select m[1] as key, max(m[2]::int) as n
+      from (
+        select regexp_match(x, '^([A-Z][A-Z0-9]*)-([0-9]{1,9})$') as m
+          from (
+            select payload ->> 'identifier' as x from import_item
+             where run_id = ${run}::uuid and kind = 'issue'
+            union all
+            select jsonb_array_elements_text(payload -> 'previousIdentifiers') from import_item
+             where run_id = ${run}::uuid and kind = 'issue'
+               and jsonb_typeof(payload -> 'previousIdentifiers') = 'array'
+          ) a
+      ) b
+     where m is not null
+     group by m[1]`);
+  for (const r of ofIdentifiers.rows) raise(r.key, Number(r.n));
+  const ofNumbers = await tx.execute<{ team: string; n: number }>(sql`
+    select team_external_id as team, max((payload ->> 'number')::int) as n
+      from import_item
+     where run_id = ${run}::uuid and kind = 'issue' and payload ->> 'number' ~ '^[0-9]{1,9}$'
+     group by team_external_id`);
+  for (const r of ofNumbers.rows) {
+    const key = keys.get(r.team);
+    if (key) raise(key, Number(r.n));
   }
   const mine = [...new Set(keys.values())];
   await lockTeams(

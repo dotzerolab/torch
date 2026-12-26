@@ -17,6 +17,7 @@ import {
   writeRefs,
 } from './engine.ts';
 import { embedIds, releaseFiles } from './files.ts';
+import type { Drive } from './phase.ts';
 
 /** A team with more than this many issues missing, and more than this share of them, is not archived from. */
 export type Brake = { minimum: number; fraction: number };
@@ -156,61 +157,137 @@ export async function moveIssue(tx: Tx, env: Env, p: Planned): Promise<void> {
 
 type Missing = { externalId: string; id: string };
 
-const missingIssues = async (tx: Tx, env: Env, teamId: string): Promise<Missing[]> => {
-  const rows = await tx.execute<{ external_id: string; subject_id: string }>(sql`
-    select r.external_id, r.subject_id
-      from external_ref r
-      join issue i on i.workspace_id = r.workspace_id and i.id = r.subject_id
-     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'issue'
-       and i.team_id = ${teamId}
-       and not exists (
-         select 1 from import_item it
-          where it.run_id = ${env.pc.run.id} and it.kind = 'issue' and it.external_id = r.external_id)`);
-  return rows.rows.map((r) => ({ externalId: r.external_id, id: r.subject_id }));
-};
+/** One page of the scan: far below the bound of a statement, and the plans stay small whatever the tables hold. */
+const PAGE = 2000;
+/** Rows archived or removed in one transaction. */
+const APPLY = 500;
 
-const importedIssues = async (tx: Tx, env: Env, teamId: string): Promise<number> => {
-  const rows = await tx.execute<{ n: number }>(sql`
-    select count(*)::int as n
-      from external_ref r
-      join issue i on i.workspace_id = r.workspace_id and i.id = r.subject_id
-     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'issue'
-       and i.team_id = ${teamId}`);
-  return rows.rows[0]?.n ?? 0;
-};
+type Reader = { execute: Tx['execute'] };
 
-/** The comments of staged issues that the source no longer returns and nobody has deleted here. */
-const missingComments = async (tx: Tx, env: Env, teamId: string): Promise<Missing[]> => {
-  const rows = await tx.execute<{ external_id: string; subject_id: string }>(sql`
-    select r.external_id, r.subject_id
-      from external_ref r
-      join comment c on c.workspace_id = r.workspace_id and c.id = r.subject_id
-      join external_ref ri on ri.workspace_id = c.workspace_id and ri.subject_type = 'issue' and ri.subject_id = c.issue_id
-     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'comment'
-       and c.team_id = ${teamId} and c.deleted_at is null
-       and exists (
-         select 1 from import_item iti
-          where iti.run_id = ${env.pc.run.id} and iti.kind = 'issue' and iti.external_id = ri.external_id
-            and iti.payload ->> 'archivedAt' is null
-            and iti.payload ->> 'trashed' is distinct from 'true')
-       and not exists (
-         select 1 from import_item it
-          where it.run_id = ${env.pc.run.id} and it.kind = 'comment' and it.external_id = r.external_id)`);
-  return rows.rows.map((r) => ({ externalId: r.external_id, id: r.subject_id }));
-};
+/** The ids of `kind` among `externals` that this run staged and that are live (neither archived nor trashed). */
+async function stagedLive(
+  db: Reader,
+  runId: string,
+  kind: 'issue' | 'comment',
+  externals: readonly string[],
+  liveOnly: boolean,
+): Promise<Set<string>> {
+  if (externals.length === 0) return new Set();
+  const rows = await db.execute<{ external_id: string }>(sql`
+    select it.external_id from import_item it
+     where it.run_id = ${runId}::uuid and it.kind = ${kind}
+       and it.external_id = any(array(select jsonb_array_elements_text(${JSON.stringify(externals)}::jsonb)))
+       ${
+         liveOnly
+           ? sql`and it.payload ->> 'archivedAt' is null and it.payload ->> 'trashed' is distinct from 'true'`
+           : sql``
+       }`);
+  return new Set(rows.rows.map((r) => r.external_id));
+}
 
-const importedComments = async (tx: Tx, env: Env, teamId: string): Promise<number> => {
-  const rows = await tx.execute<{ n: number }>(sql`
-    select count(*)::int as n
-      from external_ref r
-      join comment c on c.workspace_id = r.workspace_id and c.id = r.subject_id
-     where r.workspace_id = ${env.workspaceId} and r.source = ${SOURCE} and r.subject_type = 'comment'
-       and c.team_id = ${teamId} and c.deleted_at is null`);
-  return rows.rows[0]?.n ?? 0;
-};
+type Page = { externalId: string; id: string; issueId?: string; issueExternal?: string }[];
+
+/**
+ * The references of one kind of a team, a page at a time in the order of their ids in the source: the page is read, then
+ * what belongs to the team is looked up by id. Every statement is a short one over a page, so no plan depends on the
+ * statistics of tables that were just filled.
+ */
+async function* pages(
+  db: Reader,
+  env: Env,
+  teamId: string,
+  type: 'issue' | 'comment',
+): AsyncGenerator<Page> {
+  let after = '';
+  for (;;) {
+    const page = await db.execute<{ external_id: string; subject_id: string }>(sql`
+      select external_id, subject_id from external_ref
+       where workspace_id = ${env.workspaceId} and source = ${SOURCE} and subject_type = ${type}
+         and external_id > ${after}
+       order by external_id limit ${PAGE}`);
+    if (page.rows.length === 0) return;
+    after = (page.rows[page.rows.length - 1] as { external_id: string }).external_id;
+    const ids = JSON.stringify(page.rows.map((r) => r.subject_id));
+    const own =
+      type === 'issue'
+        ? await db.execute<{
+            id: string;
+            issue_id: string | null;
+            issue_external: string | null;
+          }>(sql`
+            select i.id, null::uuid as issue_id, null::text as issue_external from issue i
+             where i.workspace_id = ${env.workspaceId} and i.team_id = ${teamId}
+               and i.id = any(array(select (jsonb_array_elements_text(${ids}::jsonb))::uuid))`)
+        : await db.execute<{
+            id: string;
+            issue_id: string | null;
+            issue_external: string | null;
+          }>(sql`
+            select c.id, c.issue_id, ri.external_id as issue_external from comment c
+              join external_ref ri on ri.workspace_id = c.workspace_id and ri.subject_type = 'issue'
+               and ri.subject_id = c.issue_id and ri.source = ${SOURCE}
+             where c.workspace_id = ${env.workspaceId} and c.team_id = ${teamId} and c.deleted_at is null
+               and c.id = any(array(select (jsonb_array_elements_text(${ids}::jsonb))::uuid))`);
+    const byId = new Map(own.rows.map((r) => [r.id, r]));
+    yield page.rows.flatMap((r) => {
+      const o = byId.get(r.subject_id);
+      return o
+        ? [
+            {
+              externalId: r.external_id,
+              id: r.subject_id,
+              ...(o.issue_external ? { issueExternal: o.issue_external } : {}),
+            },
+          ]
+        : [];
+    });
+  }
+}
+
+/** What a team holds from the source, and what of it the source no longer returns. */
+async function scan(
+  db: Reader,
+  env: Env,
+  teamId: string,
+  type: 'issue' | 'comment',
+): Promise<{ total: number; missing: Missing[] }> {
+  let total = 0;
+  const missing: Missing[] = [];
+  for await (const page of pages(db, env, teamId, type)) {
+    total += page.length;
+    const staged = await stagedLive(
+      db,
+      env.pc.run.id,
+      type,
+      page.map((p) => p.externalId),
+      false,
+    );
+    // A comment goes only when its issue is still there and live in the source: the source archives closed issues on its
+    // own and may not return what they hold, so an archived or trashed issue says nothing about its comments.
+    const liveIssues =
+      type === 'comment'
+        ? await stagedLive(
+            db,
+            env.pc.run.id,
+            'issue',
+            [...new Set(page.flatMap((p) => (p.issueExternal ? [p.issueExternal] : [])))],
+            true,
+          )
+        : new Set<string>();
+    for (const p of page) {
+      if (staged.has(p.externalId)) continue;
+      if (type === 'comment' && !(p.issueExternal && liveIssues.has(p.issueExternal))) continue;
+      missing.push({ externalId: p.externalId, id: p.id });
+    }
+  }
+  return { total, missing };
+}
 
 /** Teams for which the reading says fewer issues came than the source holds: nothing of them is taken away. */
-const shortTeams = async (tx: Tx, env: Env): Promise<Set<string>> => {
+const shortTeams = async (
+  tx: Reader & { select: Tx['select'] },
+  env: Env,
+): Promise<Set<string>> => {
   const rows = await tx
     .select({ team: importNote.teamExternalId })
     .from(importNote)
@@ -221,151 +298,185 @@ const shortTeams = async (tx: Tx, env: Env): Promise<Set<string>> => {
 const overBrake = (brake: Brake, missing: number, total: number): boolean =>
   missing > brake.minimum && missing > total * brake.fraction;
 
+/** Archives what nobody touched here, lists what somebody did. Under the team lock, on rows read again. */
+async function archiveIssues(
+  tx: Tx,
+  env: Env,
+  t: { id: string; key: string; externalId: string },
+  chunkOf: readonly Missing[],
+): Promise<void> {
+  const w = env.workspaceId;
+  const ids = chunkOf.map((m) => m.id);
+  await lockTeams(tx, w, [t.id]);
+  await lockRows(tx, w, 'issue', ids);
+  const here = await loadHere(tx, w, 'issue', ids);
+  const touched = await touchedHere(tx, w, ids);
+  const archive: Missing[] = [];
+  for (const m of chunkOf) {
+    const row = here.get(m.id);
+    if (!row || row.fields.archivedAt !== null) continue;
+    if (changedHere(row) || touched.has(m.id)) {
+      const place = row.fields.place as { number: number };
+      env.notes.push(
+        noteOf('changed_here_gone_there', 'warning', 'issue', {
+          teamExternalId: t.externalId,
+          identifier: `${t.key}-${place.number}`,
+          data: { id: m.id },
+        }),
+      );
+    } else archive.push(m);
+  }
+  if (archive.length > 0) {
+    const at = env.now;
+    await tx
+      .update(issue)
+      .set({ archivedAt: at })
+      .where(
+        and(
+          eq(issue.workspaceId, w),
+          inArray(
+            issue.id,
+            archive.map((m) => m.id),
+          ),
+        ),
+      );
+    await tx.insert(issueActivity).values(
+      archive.map((m) => ({
+        workspaceId: w,
+        teamId: t.id,
+        issueId: m.id,
+        actorId: null,
+        client: 'import' as const,
+        type: 'issue.import_updated',
+        fromValue: null,
+        toValue: { fields: ['archivedAt'] },
+        createdAt: at,
+      })),
+    );
+    // What the source said when this issue went: it is archived there too, so a return from the trash is a change.
+    await writeRefs(
+      tx,
+      env,
+      'issue',
+      archive.map((m) => ({
+        id: m.id,
+        externalId: m.externalId,
+        url: null,
+        base: { ...(here.get(m.id)?.base ?? {}), archivedAt: fingerprint(at.toISOString()) },
+      })),
+    );
+    env.counts.issue.update += archive.length;
+    bumpTeam(env, t.externalId, 'updated', archive.length);
+  }
+}
+
+/** A deleted comment keeps its place in the thread and loses its text, its reactions and its history of edits. */
+async function tombstoneComments(
+  tx: Tx,
+  env: Env,
+  t: { id: string; externalId: string },
+  chunkOf: readonly Missing[],
+): Promise<void> {
+  const w = env.workspaceId;
+  const ids = chunkOf.map((m) => m.id);
+  await lockTeams(tx, w, [t.id]);
+  await lockRows(tx, w, 'comment', ids);
+  const here = await loadHere(tx, w, 'comment', ids);
+  const tombstones: string[] = [];
+  const files = new Set<string>();
+  for (const m of chunkOf) {
+    const row = here.get(m.id);
+    if (!row || row.fields.deletedAt !== null) continue;
+    if (changedHere(row)) {
+      env.notes.push(
+        noteOf('changed_here_gone_there', 'warning', 'comment', {
+          teamExternalId: t.externalId,
+          identifier: m.externalId,
+          data: { id: m.id },
+        }),
+      );
+      continue;
+    }
+    tombstones.push(m.id);
+    for (const f of embedIds(row.fields.body)) files.add(f);
+  }
+  if (tombstones.length === 0) return;
+  await tx
+    .delete(commentEdit)
+    .where(and(eq(commentEdit.workspaceId, w), inArray(commentEdit.commentId, tombstones)));
+  await tx
+    .update(comment)
+    .set({ body: '', reactions: {}, deletedAt: env.now })
+    .where(and(eq(comment.workspaceId, w), inArray(comment.id, tombstones)));
+  env.afterCommit.push(...(await releaseFiles(tx, env, [...files])));
+  env.counts.comment.update += tombstones.length;
+  bumpTeam(env, t.externalId, 'updated', tombstones.length);
+}
+
 /**
  * What the source does not return any more, team by team. An issue that was imported and is not staged is archived here
- * when nobody changed it here, and listed when somebody did; a comment becomes a deleted comment on the same condition.
- * The brake: a team with more than `BRAKE.minimum` issues missing and more than `BRAKE.fraction` of its imported issues
- * archives nothing (a key that lost access makes everything look gone) and the report says why. A team that this run did
- * not read at all is not looked at.
+ * when nobody touched it here, and listed when somebody did; a comment becomes a deleted comment on the same condition.
+ * Two brakes keep a key that lost access from emptying a team (everything looks gone then): more than `brake.minimum` and
+ * more than `brake.fraction` of what the team holds, for issues and for comments each; and a team the reading found
+ * short of what the source says it holds loses nothing at all. Both only list.
+ *
+ * It is many transactions, because the scan of a team that holds a hundred thousand comments is far over the bound of one:
+ * the scan reads a page at a time, and what it finds is applied in chunks, each under the lock of the team on rows read
+ * again. A run stopped in the middle of a team scans it again and finds the rest; what was done is not found twice.
  */
-export async function writeMissing(tx: Tx, env: Env): Promise<void> {
-  const w = env.workspaceId;
-  const teams = [...env.map.teams.values()].filter((t) => !t.blocked);
-  if (teams.length === 0) return;
-  await lockTeams(
-    tx,
-    w,
-    teams.map((t) => t.id),
-  );
-  const after: (() => Promise<void>)[] = [];
-  const short = await shortTeams(tx, env);
-  const brake = env.brake;
-  for (const t of teams) {
-    const missing = await missingIssues(tx, env, t.id);
-    const total = await importedIssues(tx, env, t.id);
-    const gone = await missingComments(tx, env, t.id);
-    const totalComments = await importedComments(tx, env, t.id);
-    // A team the reading found short of what Linear says it holds loses nothing, neither issues nor comments: what
-    // looks gone may only not have been returned. Listed, so the owner sees what would have been taken away.
-    const reason = short.has(t.externalId)
-      ? 'count_mismatch'
-      : overBrake(brake, missing.length, total)
-        ? 'brake'
-        : null;
-    const commentReason = short.has(t.externalId)
-      ? 'count_mismatch'
-      : overBrake(brake, gone.length, totalComments)
-        ? 'brake'
-        : null;
-    if (reason && missing.length > 0)
-      env.notes.push(
-        noteOf('missing_too_many', 'warning', 'issue', {
-          teamExternalId: t.externalId,
-          identifier: t.key,
-          data: { missing: missing.length, total, reason },
-        }),
-      );
-    if (commentReason && gone.length > 0)
-      env.notes.push(
-        noteOf('missing_too_many', 'warning', 'comment', {
-          teamExternalId: t.externalId,
-          identifier: t.key,
-          data: { missing: gone.length, total: totalComments, reason: commentReason },
-        }),
-      );
-    if (!reason && missing.length > 0) {
-      const ids = missing.map((m) => m.id);
-      await lockRows(tx, w, 'issue', ids);
-      const here = await loadHere(tx, w, 'issue', ids);
-      const archive: Missing[] = [];
-      const touched = await touchedHere(tx, w, ids);
-      for (const m of missing) {
-        const row = here.get(m.id);
-        if (!row || row.fields.archivedAt !== null) continue;
-        if (changedHere(row) || touched.has(m.id)) {
-          const place = row.fields.place as { number: number };
-          env.notes.push(
-            noteOf('changed_here_gone_there', 'warning', 'issue', {
-              teamExternalId: t.externalId,
-              identifier: `${t.key}-${place.number}`,
-              data: { id: m.id },
-            }),
-          );
-        } else archive.push(m);
-      }
-      if (archive.length > 0) {
-        const at = env.now;
-        const archiveIds = archive.map((m) => m.id);
-        await tx
-          .update(issue)
-          .set({ archivedAt: at })
-          .where(and(eq(issue.workspaceId, w), inArray(issue.id, archiveIds)));
-        await tx.insert(issueActivity).values(
-          archive.map((m) => ({
-            workspaceId: w,
-            teamId: t.id,
-            issueId: m.id,
-            actorId: null,
-            client: 'import' as const,
-            type: 'issue.import_updated',
-            fromValue: null,
-            toValue: { fields: ['archivedAt'] },
-            createdAt: at,
-          })),
-        );
-        // What the source said when this issue went: it is archived there too, so a return from the trash is a change.
-        await writeRefs(
-          tx,
-          env,
-          'issue',
-          archive.map((m) => ({
-            id: m.id,
-            externalId: m.externalId,
-            url: null,
-            base: { ...(here.get(m.id)?.base ?? {}), archivedAt: fingerprint(at.toISOString()) },
-          })),
-        );
-        env.counts.issue.update += archive.length;
-        bumpTeam(env, t.externalId, 'updated', archive.length);
-      }
-    }
+export async function driveMissing(drive: Drive): Promise<void> {
+  const { orm, state, pc } = drive;
+  const read = drive.env();
+  const teams = [...read.map.teams.values()]
+    .filter((t) => !t.blocked)
+    .sort((a, b) => (a.externalId < b.externalId ? -1 : a.externalId > b.externalId ? 1 : 0));
+  const short = await shortTeams(orm as never, read);
+  for (let at = state.afterSeq; at < teams.length; at = state.afterSeq) {
+    if (pc.signal.aborted) return;
+    const t = teams[at] as (typeof teams)[number];
+    const issues = await scan(orm as never, read, t.id, 'issue');
+    const comments = await scan(orm as never, read, t.id, 'comment');
+    const why = (missing: number, total: number) =>
+      short.has(t.externalId)
+        ? 'count_mismatch'
+        : overBrake(read.brake, missing, total)
+          ? 'brake'
+          : null;
+    const issuesWhy = why(issues.missing.length, issues.total);
+    const commentsWhy = why(comments.missing.length, comments.total);
 
-    if (!commentReason && gone.length > 0) {
-      const ids = gone.map((m) => m.id);
-      await lockRows(tx, w, 'comment', ids);
-      const here = await loadHere(tx, w, 'comment', ids);
-      const tombstones: string[] = [];
-      const files = new Set<string>();
-      for (const m of gone) {
-        const row = here.get(m.id);
-        if (!row || row.fields.deletedAt !== null) continue;
-        if (changedHere(row)) {
-          env.notes.push(
-            noteOf('changed_here_gone_there', 'warning', 'comment', {
-              teamExternalId: t.externalId,
-              identifier: m.externalId,
-              data: { id: m.id },
-            }),
-          );
-          continue;
-        }
-        tombstones.push(m.id);
-        for (const f of embedIds(row.fields.body)) files.add(f);
-      }
-      if (tombstones.length > 0) {
-        await tx
-          .delete(commentEdit)
-          .where(and(eq(commentEdit.workspaceId, w), inArray(commentEdit.commentId, tombstones)));
-        await tx
-          .update(comment)
-          .set({ body: '', reactions: {}, deletedAt: env.now })
-          .where(and(eq(comment.workspaceId, w), inArray(comment.id, tombstones)));
-        after.push(...(await releaseFiles(tx, env, [...files])));
-        env.counts.comment.update += tombstones.length;
-        bumpTeam(env, t.externalId, 'updated', tombstones.length);
+    for (const [kind, found, reason] of [
+      ['issue', issues, issuesWhy],
+      ['comment', comments, commentsWhy],
+    ] as const) {
+      if (!reason || found.missing.length === 0) continue;
+      await drive.batch(async (tx, env) => {
+        env.notes.push(
+          noteOf('missing_too_many', 'warning', kind, {
+            teamExternalId: t.externalId,
+            identifier: t.key,
+            data: { missing: found.missing.length, total: found.total, reason },
+          }),
+        );
+        await writeNotes(tx, env, env.notes.splice(0));
+      });
+    }
+    for (const [kind, found, reason] of [
+      ['issue', issues, issuesWhy],
+      ['comment', comments, commentsWhy],
+    ] as const) {
+      if (reason) continue;
+      for (const part of chunk(found.missing, APPLY)) {
+        if (pc.signal.aborted) return;
+        await drive.batch(async (tx, env) => {
+          if (kind === 'issue') await archiveIssues(tx, env, t, part);
+          else await tombstoneComments(tx, env, t, part);
+          await writeNotes(tx, env, env.notes.splice(0));
+        });
       }
     }
+    await drive.batch(async (_tx, _env, draft) => {
+      draft.afterSeq = at + 1;
+    });
   }
-  env.afterCommit.push(...after);
-  await writeNotes(tx, env, env.notes.splice(0));
 }
