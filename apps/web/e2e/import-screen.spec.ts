@@ -220,8 +220,8 @@ test('a whole import: confirm, import, read the history, change on both sides, i
   await openSessionAs(context, baseURL, 'owner');
   const second = await addSecondWorkspace(context);
   // Only one team of the source is imported here, so nothing in the source may hang on the others: the writer closes a run with
-  // an event for every team it counted, and an initiative or a view led by a team that was not chosen made that fail (reported
-  // to the owner of the writer). Taken out of the stand-in for this spec; put back at the end.
+  // an event for every team it counted, and an initiative or a view led by a team that was not chosen made that fail (a fault of
+  // the writer that is fixed on its own). Taken out of the stand-in for this spec; put back at the end.
   const { initiatives, views } = stack.fake.world;
   stack.fake.world.initiatives = initiatives.filter((initiative) => !initiative.leadTeamId);
   stack.fake.world.views = views.filter((view) => !view.teamId);
