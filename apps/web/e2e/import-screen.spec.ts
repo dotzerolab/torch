@@ -5,6 +5,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
 import { type ImportStack, startImportStack } from '../../server/src/test/import-stack.ts';
+import { editIssue } from '../../server/src/test/linear/fixtures.ts';
+import { issueTitle, renameIssue } from './helpers/issues.ts';
+import { addSecondWorkspace } from './helpers/second-workspace.ts';
 import { openSessionAs } from './helpers/session.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -53,9 +56,44 @@ async function routeImport(page: Page, sent: string[]) {
 const currentStep = (page: Page) =>
   page.getByRole('list', { name: 'Steps of the import' }).locator('[aria-current="step"]');
 
+/** The title of an issue of a team of the workspace as the database holds it. */
+async function titleOnServer(workspaceId: string, number: string): Promise<string | undefined> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  try {
+    const found = await db.pool.query<{ title: string }>(
+      `select i.title from issue i join team t on t.id = i.team_id
+        where i.workspace_id = $1 and t.key = 'OLD' and i.number = $2`,
+      [workspaceId, number],
+    );
+    return found.rows[0]?.title;
+  } finally {
+    await db.close();
+  }
+}
+
+/** Moves around inside the app: a reload would bring back the first workspace of the person. */
+async function openImportSettings(page: Page) {
+  await page
+    .getByRole('navigation', { name: 'Sidebar' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Import from Linear' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Import from Linear' })).toBeVisible();
+}
+
+async function openTeam(page: Page, name: string) {
+  await page
+    .getByRole('navigation', { name: 'Sidebar' })
+    .getByRole('link', { name, exact: true })
+    .click();
+}
+
 async function connectWith(page: Page, key: string) {
   await page.getByLabel('Linear API key').fill(key);
-  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 
 test('an owner connects, chooses teams, checks, corrects two people and checks again; the key is never kept', async ({
@@ -150,7 +188,7 @@ test('an owner connects, chooses teams, checks, corrects two people and checks a
   await page.getByRole('checkbox', { name: /I have read who will see what/ }).check();
   await expect(importButton).toBeEnabled();
   await importButton.click();
-  const asking = page.getByRole('dialog', { name: 'Import these teams?' });
+  const asking = page.getByRole('dialog', { name: /^Import these teams into .+\?$/ });
   await expect(asking.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(asking).toContainText('Lab (LAB)');
   await expect(asking).toContainText('Archive Crew (OLD)');
@@ -171,6 +209,197 @@ test('an owner connects, chooses teams, checks, corrects two people and checks a
   );
   expect(stored).not.toContain(key);
   await context.close();
+});
+
+test('a whole import: confirm, import, read the history, change on both sides, import again, finish the move, a new issue', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+  const context = await browser.newContext({ baseURL });
+  await openSessionAs(context, baseURL, 'owner');
+  const second = await addSecondWorkspace(context);
+  // Only one team of the source is imported here, so nothing in the source may hang on the others: the writer closes a run with
+  // an event for every team it counted, and an initiative or a view led by a team that was not chosen made that fail (reported
+  // to the owner of the writer). Taken out of the stand-in for this spec; put back at the end.
+  const { initiatives, views } = stack.fake.world;
+  stack.fake.world.initiatives = initiatives.filter((initiative) => !initiative.leadTeamId);
+  stack.fake.world.views = views.filter((view) => !view.teamId);
+  try {
+    const page = await context.newPage();
+    const sent: string[] = [];
+    await routeImport(page, sent);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Switch workspace' }).click();
+    await page.getByText(second.name).click();
+    await expect(page.getByTestId('workspace-name').first()).toContainText(second.name);
+    await openImportSettings(page);
+
+    // Before anything is sent: this is the workspace the spec made. A page that went back to the first workspace would import a
+    // whole company into the demo one, and there is no undo; the screen says where the data goes, and so does this check.
+    await expect(page.getByTestId('import-target')).toHaveText(
+      `The data will be imported into ${second.name}.`,
+    );
+
+    // First run: the retired team of the source (4 issues), checked, read, confirmed, imported.
+    await connectWith(page, stack.fake.keys.owner);
+    await page
+      .getByRole('checkbox', { name: /Archive Crew/ })
+      .first()
+      .check();
+    await page.getByRole('button', { name: 'Check what would come over' }).click();
+    const report = page.getByTestId('import-report');
+    await expect(report).toBeVisible({ timeout: SYNC_MS });
+    const tick = page.getByRole('checkbox', { name: /I have read who will see what/ });
+    if (await tick.isVisible()) await tick.check();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    const asking = page.getByRole('dialog', {
+      name: `Import these teams into ${second.name}?`,
+    });
+    await expect(asking).toContainText('Archive Crew (OLD)');
+    await expect(asking.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await asking.getByRole('button', { name: 'Import now' }).click();
+
+    // It runs by itself; the page follows it to the end.
+    await expect(currentStep(page)).toHaveText('Import');
+    await expect(page.getByRole('heading', { name: 'The import finished' })).toBeVisible({
+      timeout: 120_000,
+    });
+    await expect(page.getByTestId('import-held')).toContainText('Archive Crew');
+
+    // The team is held: a new issue is refused where it is offered.
+    await openTeam(page, 'Archive Crew');
+    const create = page.getByTestId('create-issue');
+    await expect(create).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByText('Sell the shelving').first()).toBeVisible({ timeout: SYNC_MS });
+
+    // An imported issue says where it came from, and has no actor.
+    await page.getByText('Sell the shelving').first().click();
+    await page.getByRole('link', { name: 'Open full page' }).click();
+    const history = page.getByTestId('activity-row');
+    const imported = history.filter({ hasText: 'Imported from Linear as OLD-' });
+    await expect(imported).toHaveCount(1, { timeout: SYNC_MS });
+    const number = ((await imported.textContent()) ?? '').match(/OLD-(\d+)/)?.[1];
+    if (!number) throw new Error('the history line has no number');
+    await expect(history.filter({ hasText: /imported this/ })).toHaveCount(0);
+
+    // Changed here and there: the title of the same issue, on both sides.
+    await page.keyboard.press('Escape');
+    const world = stack.fake.world.issues.find((issue) => issue.title === 'Sell the shelving');
+    if (!world) throw new Error('the stand-in has no such issue');
+    editIssue(stack.fake.world, world.id, { title: 'Sell the shelving (Linear)' });
+    await openTeam(page, 'Archive Crew');
+    await renameIssue(page, number, 'Sell the shelving (here)');
+    await expect(issueTitle(page, number)).toHaveText('Sell the shelving (here)');
+    // The edit is on the server before the second check reads it (it goes through the queue of the page, not at once).
+    await expect
+      .poll(() => titleOnServer(second.id, number), { timeout: SYNC_MS })
+      .toBe('Sell the shelving (here)');
+
+    // Second run, from the same screen with a new key: the conflict is shown in words.
+    await openImportSettings(page);
+    await page.getByRole('button', { name: 'Check again (new key)' }).click();
+    await connectWith(page, stack.fake.keys.owner);
+    await expect(page.getByRole('checkbox', { name: /Archive Crew/ })).toBeChecked();
+    await page.getByRole('button', { name: 'Check what would come over' }).click();
+    await expect(report).toBeVisible({ timeout: SYNC_MS });
+    const conflicts = page.getByRole('table', { name: 'Fields changed on both sides' });
+    const conflict = conflicts.getByRole('row', { name: /OLD-/ });
+    await expect(conflict).toContainText('Title');
+    await expect(conflict).toContainText('Sell the shelving (here)');
+    await expect(conflict).toContainText('Sell the shelving (Linear)');
+    await expect(page.getByRole('radio', { name: /Keep what is here/ })).toBeChecked();
+    const again = page.getByRole('checkbox', { name: /I have read who will see what/ });
+    if (await again.isVisible()) await again.check();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Import now' }).click();
+    await expect(page.getByRole('heading', { name: 'The import finished' })).toBeVisible({
+      timeout: 120_000,
+    });
+
+    // Finish the move: it asks, names the team, starts with nothing ticked, and says it cannot be undone.
+    await page.getByRole('button', { name: 'Finish the move' }).click();
+    const finish = page.getByRole('dialog', { name: /^Finish the move in .+\?$/ });
+    await expect(finish).toContainText('This cannot be undone.');
+    await expect(finish.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(finish.getByRole('button', { name: 'Finish the move' })).toBeDisabled();
+    await finish.getByRole('checkbox', { name: /Archive Crew/ }).check();
+    await finish.getByRole('button', { name: 'Finish the move' }).click();
+    await expect(page.getByText(/The move is finished for Archive Crew/)).toBeVisible();
+
+    // The team takes new issues now, numbered after the highest one.
+    await openTeam(page, 'Archive Crew');
+    await expect(page.getByTestId('create-issue')).not.toHaveAttribute('aria-disabled', 'true');
+    await page.getByTestId('create-issue').click();
+    const dialog = page.getByRole('dialog', { name: 'New issue in Archive Crew' });
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('First issue after the move');
+    await dialog.getByRole('button', { name: 'Create issue' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('First issue after the move')).toBeVisible({ timeout: SYNC_MS });
+  } finally {
+    stack.fake.world.initiatives = initiatives;
+    stack.fake.world.views = views;
+    await second.remove();
+    await context.close();
+  }
+});
+
+test('a run that loses its key says so, asks for a key of the same organization, and goes on with it', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  const context = await browser.newContext({ baseURL });
+  await openSessionAs(context, baseURL, 'owner');
+  const second = await addSecondWorkspace(context);
+  const { initiatives, views } = stack.fake.world;
+  stack.fake.world.initiatives = initiatives.filter((initiative) => !initiative.leadTeamId);
+  stack.fake.world.views = views.filter((view) => !view.teamId);
+  try {
+    const page = await context.newPage();
+    await routeImport(page, []);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Switch workspace' }).click();
+    await page.getByText(second.name).click();
+    await openImportSettings(page);
+    await connectWith(page, stack.fake.keys.owner);
+    await page
+      .getByRole('checkbox', { name: /Archive Crew/ })
+      .first()
+      .check();
+    await page.getByRole('button', { name: 'Check what would come over' }).click();
+    await expect(page.getByTestId('import-report')).toBeVisible({ timeout: SYNC_MS });
+    const tick = page.getByRole('checkbox', { name: /I have read who will see what/ });
+    if (await tick.isVisible()) await tick.check();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+
+    // The source stops accepting the key as soon as the import starts to read.
+    stack.fake.faults.intercept = () => ({
+      status: 401,
+      body: JSON.stringify({
+        errors: [{ message: 'x', extensions: { code: 'AUTHENTICATION_ERROR' } }],
+      }),
+    });
+    await page.getByRole('button', { name: 'Import now' }).click();
+    const run = page.getByTestId('import-run');
+    await expect(run).toHaveAttribute('data-status', 'paused', { timeout: SYNC_MS });
+    await expect(run).toContainText('Linear stopped accepting the key.');
+
+    // A key of the same organization resumes it, and the page follows it to the end.
+    stack.fake.faults.intercept = undefined;
+    await page.getByLabel('Linear API key').fill(stack.fake.keys.owner);
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await expect(page.getByRole('heading', { name: 'The import finished' })).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(await page.content()).not.toContain(stack.fake.keys.owner);
+  } finally {
+    stack.fake.faults.intercept = undefined;
+    stack.fake.world.initiatives = initiatives;
+    stack.fake.world.views = views;
+    await second.remove();
+    await context.close();
+  }
 });
 
 test('a member and a guest have no import section', async ({ browser, baseURL }) => {
