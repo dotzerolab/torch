@@ -513,7 +513,7 @@ describe('ImportScreen: cancel, ended and paused runs', () => {
     ],
     [
       'team_changed',
-      'A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import.',
+      'A team no longer matches what the check found: its key, or the number of one of its issues, is already used here. What was already written stays. Read the report, then check again.',
     ],
   ])('an import that ended with %s says why in plain words', async (code, words) => {
     api.fetchImportState.mockResolvedValue(

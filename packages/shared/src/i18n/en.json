@@ -1752,7 +1752,7 @@
   "import.error.exposure_hidden": "A team you cannot see has people who need to be confirmed. Somebody who is in that team has to start the import.",
   "import.ended.starter_changed": "The person who started this run is no longer an owner or an administrator, so it was stopped. What was already written stays. Start it again as an owner or an administrator.",
   "import.ended.people_changed": "The people in this workspace changed while the import was writing: somebody took an address the import counted on, or a person it matched is gone. Nothing visible was written. Check again, then import.",
-  "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import.",
+  "import.ended.team_changed": "A team no longer matches what the check found: its key, or the number of one of its issues, is already used here. What was already written stays. Read the report, then check again.",
   "import.people.cannotSignIn": "Cannot sign in yet",
   "import.note.team_changed.title": "Issue number already used",
   "import.note.team_changed": "A number this issue had in Linear is already used by another issue of the team here, so the team cannot be imported as it is. Leave the team out.",
