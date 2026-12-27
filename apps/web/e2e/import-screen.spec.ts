@@ -168,13 +168,12 @@ test('an owner connects, chooses teams, checks, corrects two people and checks a
   const started = sent.filter((line) => line.startsWith('POST') && line.includes('/runs ')).length;
   expect(started - runsBefore).toBe(1);
   // A person who is matched is named by the name they have here, not the one in the source: the two rows are the two members
-  // whose addresses were typed, matched by that address (they never signed in here, which is said next to it, not instead).
+  // whose addresses were typed, matched by that address (whether they have signed in decides if "Cannot sign in yet" is said next to it, which the unit tests of the table cover).
   for (const name of ['Member Example', 'Guest Example']) {
     const row = page
       .getByRole('table', { name: 'People' })
       .getByRole('row', { name: new RegExp(name) });
     await expect(row).toContainText('Matched by an address you typed');
-    await expect(row).toContainText('Cannot sign in yet');
   }
   await expect(
     page.getByRole('table', { name: 'People' }).getByRole('row', { name: /To invite/ }),
@@ -219,12 +218,8 @@ test('a whole import: confirm, import, read the history, change on both sides, i
   const context = await browser.newContext({ baseURL });
   await openSessionAs(context, baseURL, 'owner');
   const second = await addSecondWorkspace(context);
-  // Only one team of the source is imported here, so nothing in the source may hang on the others: the writer closes a run with
-  // an event for every team it counted, and an initiative or a view led by a team that was not chosen made that fail (a fault of
-  // the writer that is fixed on its own). Taken out of the stand-in for this spec; put back at the end.
-  const { initiatives, views } = stack.fake.world;
-  stack.fake.world.initiatives = initiatives.filter((initiative) => !initiative.leadTeamId);
-  stack.fake.world.views = views.filter((view) => !view.teamId);
+  // Only one team of the source is imported here, with the world of the stand-in as it is: what hangs on the other teams
+  // (initiatives, views, relations) is part of what a choice of some teams meets.
   try {
     const page = await context.newPage();
     const sent: string[] = [];
@@ -337,8 +332,6 @@ test('a whole import: confirm, import, read the history, change on both sides, i
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText('First issue after the move')).toBeVisible({ timeout: SYNC_MS });
   } finally {
-    stack.fake.world.initiatives = initiatives;
-    stack.fake.world.views = views;
     await second.remove();
     await context.close();
   }
@@ -352,9 +345,6 @@ test('a run that loses its key says so, asks for a key of the same organization,
   const context = await browser.newContext({ baseURL });
   await openSessionAs(context, baseURL, 'owner');
   const second = await addSecondWorkspace(context);
-  const { initiatives, views } = stack.fake.world;
-  stack.fake.world.initiatives = initiatives.filter((initiative) => !initiative.leadTeamId);
-  stack.fake.world.views = views.filter((view) => !view.teamId);
   try {
     const page = await context.newPage();
     await routeImport(page, []);
@@ -395,8 +385,6 @@ test('a run that loses its key says so, asks for a key of the same organization,
     expect(await page.content()).not.toContain(stack.fake.keys.owner);
   } finally {
     stack.fake.faults.intercept = undefined;
-    stack.fake.world.initiatives = initiatives;
-    stack.fake.world.views = views;
     await second.remove();
     await context.close();
   }
