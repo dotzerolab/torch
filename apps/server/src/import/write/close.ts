@@ -5,9 +5,9 @@
 //
 // The last transaction holds the events, the audit row, the key, the summary and the place of the run
 // together, so a run that is stopped at any moment finds either all of it or none, and an event is never written twice.
-import { event, importConnection, importRun } from '@torch/shared/db/schema';
+import { event, importConnection, importRun, team } from '@torch/shared/db/schema';
 import type { ImportCounts } from '@torch/shared/import-access';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { recordAudit } from '../../audit/log.ts';
 import { importedId } from '../ids.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
@@ -78,33 +78,51 @@ export function createClosePhase(options: CloseOptions = {}): Phase {
     const held = positions.publish?.held ?? [];
 
     await orm.transaction(async (tx) => {
-      const changed = Object.entries(perTeam)
+      const touched = Object.entries(perTeam)
         .filter(([, row]) => row.created + row.updated > 0)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        .map(([externalId, row]) => ({
+          teamId: importedId(run.workspaceId, 'team', externalId),
+          ...row,
+        }))
+        .sort((a, b) => (a.teamId < b.teamId ? -1 : a.teamId > b.teamId ? 1 : 0));
+      // An event belongs to a team that is here. What was written can be filed under one that is not: an initiative led by
+      // a team nobody chose to import, or a team somebody deleted here. The rows stay so until the events are in.
+      const here = new Set(
+        touched.length === 0
+          ? []
+          : (
+              await tx
+                .select({ id: team.id })
+                .from(team)
+                .where(
+                  and(
+                    eq(team.workspaceId, run.workspaceId),
+                    inArray(
+                      team.id,
+                      touched.map((t) => t.teamId),
+                    ),
+                  ),
+                )
+                .for('key share')
+            ).map((t) => t.id),
+      );
+      const changed = touched.filter((t) => here.has(t.teamId));
       if (changed.length > 0)
         await tx.insert(event).values(
-          changed.map(([externalId, row]) => {
-            const teamId = importedId(run.workspaceId, 'team', externalId);
-            return {
-              workspaceId: run.workspaceId,
-              teamId,
-              type: 'import.completed',
-              version: 1,
-              // Write time, as every other event.
-              occurredAt: sql`clock_timestamp()`,
-              actorId: run.startedBy,
-              client: 'import' as const,
-              clientName: null,
-              subjectType: 'team',
-              subjectId: teamId,
-              data: {
-                source: SOURCE,
-                runId: run.id,
-                created: row.created,
-                updated: row.updated,
-              },
-            };
-          }),
+          changed.map(({ teamId, created, updated }) => ({
+            workspaceId: run.workspaceId,
+            teamId,
+            type: 'import.completed',
+            version: 1,
+            // Write time, as every other event.
+            occurredAt: sql`clock_timestamp()`,
+            actorId: run.startedBy,
+            client: 'import' as const,
+            clientName: null,
+            subjectType: 'team',
+            subjectId: teamId,
+            data: { source: SOURCE, runId: run.id, created, updated },
+          })),
         );
 
       const previous = (run.summary ?? {}) as Record<string, unknown>;
@@ -131,8 +149,8 @@ export function createClosePhase(options: CloseOptions = {}): Phase {
         metadata: {
           teams: changed.length,
           held: held.length,
-          created: changed.reduce((n, [, row]) => n + row.created, 0),
-          updated: changed.reduce((n, [, row]) => n + row.updated, 0),
+          created: touched.reduce((n, t) => n + t.created, 0),
+          updated: touched.reduce((n, t) => n + t.updated, 0),
         },
       });
 
