@@ -44,6 +44,11 @@ export type SyncedTeam = {
   cycles_enabled: boolean;
   triage_enabled: boolean;
   estimate_scale: TeamSettings['estimateScale'];
+  /**
+   * The tool this team is being moved in from, while an admin has not finished the move: no new issue can be created in
+   * it meanwhile. Null for every other team.
+   */
+  moving_from: 'linear' | null;
 };
 
 /**

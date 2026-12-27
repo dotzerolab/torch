@@ -77,6 +77,7 @@ const team = (id: string, key: string, name: string): SyncedTeam => ({
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 });
 const TEAMS = [
   team('t1', 'ENG', 'Engineering'),

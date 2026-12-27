@@ -37,6 +37,7 @@ const ENG: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 const OPS: SyncedTeam = {
   id: 't2',
@@ -47,6 +48,7 @@ const OPS: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 
 const hit = (identifier: string, over: Partial<SearchHitDto> = {}): SearchHitDto => ({

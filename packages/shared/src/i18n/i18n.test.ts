@@ -7,6 +7,7 @@ import {
   t,
   tn,
 } from './index.ts';
+import italian from './it.json' with { type: 'json' };
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -146,5 +147,24 @@ describe('tn', () => {
         }
       }
     }
+  });
+});
+
+describe('the two roles in Italian', () => {
+  // The two roles are "owner" and "admin" in both languages. "Proprietario" stays only where it says who a thing belongs to.
+  const BELONGING = new Set(['import.teams.notListed']);
+
+  it('never calls them proprietario or amministratore', () => {
+    const offenders = Object.entries(italian as Record<string, string>).filter(
+      ([key, text]) => /amministrator|propriet(ario|ari)\b/i.test(text) && !BELONGING.has(key),
+    );
+
+    expect(offenders.map(([key]) => key)).toEqual([]);
+  });
+
+  it('keeps the capital where a role stands alone as a label', () => {
+    expect(t('it', 'role.owner')).toBe('Owner');
+    expect(t('it', 'role.admin')).toBe('Admin');
+    expect(t('it', 'connectApp.scope.name.admin')).toBe('Admin');
   });
 });

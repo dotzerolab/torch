@@ -24,8 +24,10 @@ import { TEAM_KINDS } from './registry.ts';
  *    team are a stored kind; a v5 store holds none of them.
  * 7: the history of an issue carries `client_name` (the connected app behind a change); a v6 store lacks the column, so
  *    its rows would read "via mcp" until they synced again.
+ * 8: the team row carries `moving_from` (a team held while it is moved in from another tool); a v7 store lacks the
+ *    column, so a held team would offer "new issue" until the row synced again.
  */
-export const LOCAL_SCHEMA_VERSION = 7;
+export const LOCAL_SCHEMA_VERSION = 8;
 
 /** Names carry no product name: the same origin may host other apps. */
 export const storeName = (workspaceId: string, version = LOCAL_SCHEMA_VERSION) =>

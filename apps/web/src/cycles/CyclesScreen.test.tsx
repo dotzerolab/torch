@@ -45,6 +45,7 @@ const TEAM: SyncedTeam = {
   cycles_enabled: true,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 
 const cycle = (n: number, extra: Partial<SyncedCycle> = {}): SyncedCycle => ({

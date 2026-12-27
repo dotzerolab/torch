@@ -25,6 +25,8 @@ export type AdminMember = {
   locale: 'en' | 'it';
   deactivatedAt: string | null;
   createdAt: string;
+  /** Brought in from another tool and not signed in yet. */
+  imported: boolean;
 };
 
 export type AdminInvite = {

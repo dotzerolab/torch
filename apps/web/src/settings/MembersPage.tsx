@@ -1,7 +1,7 @@
 import { useLiveQuery } from '@tanstack/react-db';
 import { canManageMembers } from '@torch/shared/permissions';
 import { Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SessionWorkspace } from '../auth/useSession.ts';
 import { Badge } from '../design/components/Badge.tsx';
 import { Button } from '../design/components/Button.tsx';
@@ -17,6 +17,7 @@ import { type AdminInvite, adminApi } from './admin-api.ts';
 import { InvitePanel } from './InvitePanel.tsx';
 import { type MemberRow, MembersTable } from './MembersTable.tsx';
 import { NoAccess } from './NoAccess.tsx';
+import { useInviteRequest } from './useInviteRequest.ts';
 import { useRest } from './useRest.ts';
 
 type Confirm = { row: MemberRow; reactivate: boolean };
@@ -35,7 +36,7 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
   const actor = actorOf(workspace);
   const wsId = workspace.id;
   const collection = useShape({ kind: 'members', workspaceId: wsId });
-  const { teams } = useTeams(wsId);
+  const { teams, ready: teamsReady } = useTeams(wsId);
 
   // The rows come from the synced `member` shape (live: a deactivation by another admin shows up at once); the
   // emails, which never travel in a shape, come from the admin list and are matched by id.
@@ -55,6 +56,20 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
       ),
     [list.state],
   );
+  const inviteRequest = useInviteRequest(
+    teams,
+    teamsReady,
+    list.state.status === 'ready' ? emails : null,
+  );
+  const imported = useMemo(
+    () =>
+      new Set(
+        list.state.status === 'ready'
+          ? list.state.data.members.filter((m) => m.imported).map((m) => m.id)
+          : [],
+      ),
+    [list.state],
+  );
   const rows: MemberRow[] = synced.data.map((member) => ({
     id: member.id,
     name: member.name,
@@ -62,9 +77,14 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
     email: emails.get(member.id) ?? '',
     role: member.role,
     deactivatedAt: member.deactivated_at,
+    imported: imported.has(member.id),
   }));
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  // An invite asked for from the import screen opens the form with the address and teams filled in.
+  useEffect(() => {
+    if (inviteRequest) setInviteOpen(true);
+  }, [inviteRequest]);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -198,6 +218,8 @@ function MembersAdmin({ workspace }: { workspace: SessionWorkspace }) {
 
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen} title={t('settings.invite.title')}>
         <InvitePanel
+          key={inviteRequest?.seq ?? 0}
+          initial={inviteRequest ?? undefined}
           teams={teams.map(({ id, key, name }) => ({ id, key, name }))}
           roles={assignableRoles(actor)}
           onSubmit={invite}

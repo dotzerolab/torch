@@ -41,5 +41,6 @@ export const makeTeam = (key: string, extra: Partial<SyncedTeam> = {}): SyncedTe
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
   ...extra,
 });

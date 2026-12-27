@@ -479,7 +479,7 @@ describe.skipIf(!databaseUrl)('import tables (Postgres)', () => {
 });
 
 describe('sync shapes', () => {
-  it('no sync shape names an import table, embedded_file, external_ref or moving_from', () => {
+  it('no sync shape names an import table, embedded_file or external_ref, and only the team shape names the hold', () => {
     const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'sync');
     const sources = readdirSync(dir).filter(
       (name) => name.endsWith('.ts') && !name.includes('.test.'),
@@ -492,12 +492,15 @@ describe('sync shapes', () => {
       'import_note',
       'embedded_file',
       'external_ref',
-      'moving_from',
       'movingFrom',
     ];
     for (const name of sources) {
       const text = readFileSync(join(dir, name), 'utf8');
       for (const word of forbidden) expect(text, `${name} mentions ${word}`).not.toContain(word);
+      // The screens refuse a new issue in a held team before the server has to, so the team row carries the hold, as a column of
+      // the team shape and nowhere else.
+      if (name === 'shapes.ts') expect(text.match(/moving_from/g)).toHaveLength(2);
+      else expect(text, `${name} mentions moving_from`).not.toContain('moving_from');
     }
   });
 });

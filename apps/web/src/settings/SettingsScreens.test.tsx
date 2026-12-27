@@ -81,6 +81,7 @@ describe('SettingsLayout tabs for workflow and labels', () => {
       'Labels',
       'Templates',
       'Members',
+      'Import from Linear',
       'Connect an app',
     ]);
   });

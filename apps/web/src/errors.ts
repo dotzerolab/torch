@@ -20,6 +20,7 @@ const MUTATION_CODES: ReadonlySet<string> = new Set<MutationErrorCode | string>(
   'cycle_closed',
   'project_not_available',
   'milestone_mismatch',
+  'team_moving',
 ]);
 
 /**

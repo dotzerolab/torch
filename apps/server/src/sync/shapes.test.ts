@@ -88,6 +88,7 @@ describe('teamsShape', () => {
       'cycles_enabled',
       'triage_enabled',
       'estimate_scale',
+      'moving_from',
     ]);
   });
 

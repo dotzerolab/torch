@@ -62,6 +62,7 @@ const TEAM: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: true,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 
 const row = (n: number, extra: Parameters<typeof makeRow>[1] = {}) => ({

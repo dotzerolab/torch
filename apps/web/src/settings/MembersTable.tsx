@@ -16,6 +16,8 @@ export type MemberRow = {
   email: string;
   role: Role;
   deactivatedAt: string | null;
+  /** Brought in from another tool and never signed in: the row waits for an invite. */
+  imported?: boolean;
 };
 
 /**
@@ -85,7 +87,13 @@ export function MembersTable({
                 </td>
                 <td>
                   {deactivated ? (
-                    <Badge tone="warning">{t('settings.members.deactivated')}</Badge>
+                    <Badge tone="warning">
+                      {t(
+                        row.imported
+                          ? 'settings.members.notJoined'
+                          : 'settings.members.deactivated',
+                      )}
+                    </Badge>
                   ) : (
                     <Badge tone="success">{t('settings.members.active')}</Badge>
                   )}

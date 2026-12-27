@@ -6,6 +6,7 @@ import {
   ACTIVITY_KEYS,
   type ActivityLookup,
   describeActivity,
+  importedDetails,
   relationCandidates,
   relationsOf,
   subIssueProgress,
@@ -153,6 +154,38 @@ describe('describeActivity', () => {
     expect(describe1(entry('issue.label_removed', { from_value: 'zz' })).vars.label).toBe('none');
   });
 
+  it('an imported issue says where it came from, by its identifier there and here', () => {
+    expect(
+      describe1(
+        entry('issue.imported', {
+          to_value: { source: 'Linear', identifier: 'ENG-12', states: [], author: 'Eve' },
+        }),
+      ),
+    ).toEqual({ key: 'issue.activity.imported', vars: { identifier: 'ENG-12' } });
+    // No identifier (an older or odd row) still reads as a sentence.
+    expect(describe1(entry('issue.imported', { to_value: null })).vars.identifier).toBe('none');
+    expect(
+      describe1(entry('issue.imported', { to_value: { identifier: 42 } })).vars.identifier,
+    ).toBe('none');
+  });
+
+  it('a later import names the fields it changed, and says nothing of a field it does not know', () => {
+    expect(
+      describe1(
+        entry('issue.import_updated', { to_value: { fields: ['title', 'stateId', 'nonsense'] } }),
+      ),
+    ).toEqual({
+      key: 'issue.activity.import_updated',
+      vars: { fields: 'title, state' },
+    });
+    expect(describe1(entry('issue.import_updated', { to_value: { fields: [] } })).key).toBe(
+      'issue.activity.import_updated_any',
+    );
+    expect(describe1(entry('issue.import_updated', { to_value: 'x' })).key).toBe(
+      'issue.activity.import_updated_any',
+    );
+  });
+
   it('an unknown type or field is a plain "updated"', () => {
     expect(describe1(entry('issue.mystery')).key).toBe('issue.activity.unknown');
     expect(describe1(entry('issue.field_changed', { field: 'sortOrder' })).key).toBe(
@@ -161,13 +194,70 @@ describe('describeActivity', () => {
   });
 
   it('every sentence exists in English and Italian', () => {
-    const vars = { actor: 'A', label: 'L', field: 'F', from: 'X', to: 'Y' };
+    const vars = {
+      actor: 'A',
+      label: 'L',
+      field: 'F',
+      from: 'X',
+      to: 'Y',
+      fields: 'F',
+      identifier: 'I',
+    };
     for (const key of ACTIVITY_KEYS) {
       for (const locale of ['en', 'it'] as const) {
         const text = t(locale, `issue.activity.${key}`, vars);
         expect(text, `${locale} ${key}`).not.toBe(`issue.activity.${key}`);
-        expect(text).toContain('A');
+        // The three sentences of an import have no actor: the writer is the import itself.
+        if (!key.startsWith('import')) expect(text).toContain('A');
       }
     }
+  });
+});
+
+describe('importedDetails', () => {
+  it('reads who created the issue, when, the earlier identifiers and the states it went through', () => {
+    expect(
+      importedDetails({
+        source: 'Linear',
+        identifier: 'ENG-12',
+        url: 'https://example.test/ENG-12',
+        createdAt: '2026-01-02T03:04:05.000Z',
+        author: 'Eve',
+        previousIdentifiers: ['OLD-3', 'OLD-4'],
+        states: [
+          { name: 'Todo', from: '2026-01-02T03:04:05.000Z', to: '2026-01-05T00:00:00.000Z' },
+          { name: 'Doing', from: '2026-01-05T00:00:00.000Z', to: null },
+        ],
+      }),
+    ).toEqual({
+      createdAt: '2026-01-02T03:04:05.000Z',
+      author: 'Eve',
+      previousIdentifiers: ['OLD-3', 'OLD-4'],
+      states: [
+        { name: 'Todo', from: '2026-01-02T03:04:05.000Z', to: '2026-01-05T00:00:00.000Z' },
+        { name: 'Doing', from: '2026-01-05T00:00:00.000Z', to: null },
+      ],
+    });
+  });
+
+  it('keeps only what is text and a date, and nothing at all when there is nothing to show', () => {
+    expect(importedDetails(null)).toBeNull();
+    expect(importedDetails('x')).toBeNull();
+    expect(
+      importedDetails({ identifier: 'ENG-1', states: [], previousIdentifiers: [] }),
+    ).toBeNull();
+    expect(
+      importedDetails({
+        createdAt: 'yesterday',
+        author: 7,
+        previousIdentifiers: ['A-1', 5, null],
+        states: [{ name: 'Todo', from: 'soon', to: {} }, { name: 3 }, 'x'],
+      }),
+    ).toEqual({
+      createdAt: null,
+      author: null,
+      previousIdentifiers: ['A-1'],
+      states: [{ name: 'Todo', from: null, to: null }],
+    });
   });
 });

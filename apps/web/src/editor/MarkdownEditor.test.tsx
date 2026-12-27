@@ -642,6 +642,7 @@ describe('Preview', () => {
       cycles_enabled: false,
       triage_enabled: false,
       estimate_scale: 'fibonacci' as const,
+      moving_from: null,
     },
   ];
   const shell = {

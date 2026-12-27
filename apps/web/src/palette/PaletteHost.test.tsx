@@ -35,6 +35,7 @@ const ENG: SyncedTeam = {
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 };
 const state = (id: string): ShellState => ({
   workspace: workspace(id),

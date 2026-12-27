@@ -17,20 +17,23 @@ type PanelTeam = { id: string; key: string; name: string };
 export function InvitePanel({
   teams,
   roles,
+  initial,
   onSubmit,
 }: {
   teams: PanelTeam[];
   roles: Role[];
+  /** What the form starts with: an address and teams that are asked for from elsewhere (a person who came in with an import). */
+  initial?: { email?: string; teamIds?: string[] };
   onSubmit: (input: InviteCreateInput) => Promise<void>;
 }) {
   const t = useT();
   const locale = useLocale();
   const ids = useId();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initial?.email ?? '');
   const [role, setRole] = useState<Role>(
     roles.includes('member') ? 'member' : (roles[0] ?? 'member'),
   );
-  const [teamIds, setTeamIds] = useState<string[]>([]);
+  const [teamIds, setTeamIds] = useState<string[]>(initial?.teamIds ?? []);
   const [language, setLanguage] = useState<'en' | 'it'>(locale);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

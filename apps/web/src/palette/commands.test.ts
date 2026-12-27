@@ -25,6 +25,7 @@ const team = (key: string): SyncedTeam => ({
   cycles_enabled: false,
   triage_enabled: false,
   estimate_scale: 'fibonacci',
+  moving_from: null,
 });
 
 function context(over: Partial<PaletteContext> = {}): PaletteContext {
@@ -70,6 +71,7 @@ describe('buildCommands', () => {
       'settings:labels',
       'settings:templates',
       'settings:members',
+      'settings:import',
     ]) {
       expect(ids(guest)).not.toContain(hidden);
       expect(ids(owner)).toContain(hidden);
@@ -92,6 +94,7 @@ describe('buildCommands', () => {
     expect(ids(commands)).not.toContain('settings:workflow');
     expect(ids(commands)).not.toContain('settings:templates');
     expect(ids(commands)).not.toContain('settings:members');
+    expect(ids(commands)).not.toContain('settings:import');
   });
 
   it('has no create-issue command without a team on screen', () => {
