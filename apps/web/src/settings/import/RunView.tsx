@@ -21,11 +21,13 @@ const time = (locale: string, iso: string) =>
  */
 export function RunView({
   workspaceId,
+  workspaceName,
   run,
   onCancel,
   onResumed,
 }: {
   workspaceId: string;
+  workspaceName: string;
   run: ImportRunView;
   /** Asks the server to cancel; a refusal is thrown and shown in the question. */
   onCancel: () => Promise<void>;
@@ -129,6 +131,7 @@ export function RunView({
           </p>
           <ConnectStep
             workspaceId={workspaceId}
+            workspaceName={workspaceName}
             variant="resume"
             onConnected={(_answer: ImportConnectAnswer) => onResumed()}
           />

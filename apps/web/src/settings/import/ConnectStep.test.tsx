@@ -23,7 +23,12 @@ function show(props: Partial<Parameters<typeof ConnectStep>[0]> = {}, locale: 'e
   const onConnected = vi.fn();
   render(
     <LocaleProvider locale={locale}>
-      <ConnectStep workspaceId="w1" onConnected={onConnected} {...props} />
+      <ConnectStep
+        workspaceId="w1"
+        workspaceName="Acme Foods"
+        onConnected={onConnected}
+        {...props}
+      />
     </LocaleProvider>,
   );
   return { onConnected };
@@ -132,6 +137,32 @@ describe('ConnectStep: the key', () => {
         /permission "Read only" and access to all teams.*member of every private team/,
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('ConnectStep: where the data goes', () => {
+  it('says above the field which workspace the data will be imported into', () => {
+    show();
+
+    const sentence = screen.getByText('The data will be imported into Acme Foods.');
+    expect(
+      sentence.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('says it in Italian', () => {
+    show({}, 'it');
+
+    expect(screen.getByText('I dati verranno importati in Acme Foods.')).toBeInTheDocument();
+  });
+
+  it('a name is text: nothing in it is markup', () => {
+    show({ workspaceName: '<b>Bold</b> & Co' });
+
+    expect(
+      screen.getByText('The data will be imported into <b>Bold</b> & Co.'),
+    ).toBeInTheDocument();
+    expect(document.querySelector('b')).toBeNull();
   });
 });
 

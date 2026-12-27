@@ -12,11 +12,13 @@ type HeldTeam = { id: string; key: string; name: string };
  */
 export function FinishDialog({
   open,
+  workspaceName,
   teams,
   onFinish,
   onClose,
 }: {
   open: boolean;
+  workspaceName: string;
   teams: HeldTeam[];
   /** Finishes the move of these teams; a refusal is thrown and shown inside. */
   onFinish: (teamIds: string[]) => Promise<void>;
@@ -45,7 +47,7 @@ export function FinishDialog({
   return (
     <ConfirmDialog
       open={open}
-      title={t('import.finish.title')}
+      title={t('import.finish.title', { workspace: workspaceName })}
       description={t('import.finish.body')}
       confirmLabel={t('import.finish.confirm')}
       danger

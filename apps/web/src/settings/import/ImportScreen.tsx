@@ -65,7 +65,12 @@ export function ImportScreen({ workspace }: { workspace: SessionWorkspace }) {
         </p>
       ) : null}
       {state.status === 'ready' && state.data.enabled ? (
-        <ImportFlow workspaceId={workspace.id} state={state.data} reload={reload} />
+        <ImportFlow
+          workspaceId={workspace.id}
+          workspaceName={workspace.name}
+          state={state.data}
+          reload={reload}
+        />
       ) : null}
     </div>
   );
@@ -73,10 +78,12 @@ export function ImportScreen({ workspace }: { workspace: SessionWorkspace }) {
 
 function ImportFlow({
   workspaceId,
+  workspaceName,
   state,
   reload,
 }: {
   workspaceId: string;
+  workspaceName: string;
   state: Enabled;
   reload: () => Promise<void>;
 }) {
@@ -179,6 +186,7 @@ function ImportFlow({
     body = (
       <RunView
         workspaceId={workspaceId}
+        workspaceName={workspaceName}
         run={run}
         onCancel={async () => {
           await cancelImportRun(workspaceId, run.id);
@@ -204,6 +212,7 @@ function ImportFlow({
     body = (
       <CheckReport
         workspaceId={workspaceId}
+        workspaceName={workspaceName}
         run={dryRun}
         detail={detail}
         confirmed={confirmed}
@@ -222,6 +231,7 @@ function ImportFlow({
     body = (
       <EndedRun
         workspaceId={workspaceId}
+        workspaceName={workspaceName}
         run={ended}
         state={state}
         detail={detail}
@@ -248,6 +258,7 @@ function ImportFlow({
         ) : null}
         <ConnectStep
           workspaceId={workspaceId}
+          workspaceName={workspaceName}
           connection={connection}
           disabled={tlsOff}
           onConnected={(answer) => {
@@ -268,7 +279,7 @@ function ImportFlow({
         </p>
       ) : null}
       {body}
-      <HeldTeams state={state} onFinish={finish} />
+      <HeldTeams state={state} workspaceName={workspaceName} onFinish={finish} />
       <ConfirmDialog
         open={disconnecting}
         title={t('import.connect.disconnect.title')}
@@ -310,6 +321,7 @@ function stepOf({
 /** The report of a finished check, with the import that follows it. */
 function CheckReport({
   workspaceId,
+  workspaceName,
   run,
   detail,
   confirmed,
@@ -324,6 +336,7 @@ function CheckReport({
   error,
 }: {
   workspaceId: string;
+  workspaceName: string;
   run: ImportRunView;
   detail: ReturnType<typeof useRunDetail>;
   confirmed: boolean;
@@ -354,6 +367,7 @@ function CheckReport({
       {detail.status === 'ready' && detail.data.report ? (
         <ReportView
           workspaceId={workspaceId}
+          workspaceName={workspaceName}
           run={run}
           report={detail.data.report}
           mode="check"
@@ -393,6 +407,7 @@ const RUN_ERROR_KEYS: Record<ImportRunErrorCode, string> = {
 /** A run that is over: how it ended, and from there the report, what is left to do, and the way to go again. */
 function EndedRun({
   workspaceId,
+  workspaceName,
   run,
   state,
   detail,
@@ -402,6 +417,7 @@ function EndedRun({
   error,
 }: {
   workspaceId: string;
+  workspaceName: string;
   run: ImportRunView;
   state: Enabled;
   detail: ReturnType<typeof useRunDetail>;
@@ -454,6 +470,7 @@ function EndedRun({
       {detail.status === 'ready' && report ? (
         <ReportView
           workspaceId={workspaceId}
+          workspaceName={workspaceName}
           run={run}
           report={report}
           mode="imported"

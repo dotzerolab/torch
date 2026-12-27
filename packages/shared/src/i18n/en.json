@@ -1522,8 +1522,8 @@
   "import.report.import.busy": "Importing…",
   "import.report.import.blocked": "Fix the problems above, then check again.",
   "import.report.import.needTick": "Confirm who will see what, above, to go on.",
-  "import.confirm.title": "Import these teams?",
-  "import.confirm.body": "This writes into this workspace: teams, issues, comments, people and more are created or updated. Nothing is written to Linear. You can repeat the import later, while the teams are being moved.",
+  "import.confirm.title": "Import these teams into {workspace}?",
+  "import.confirm.body": "This writes into {workspace}: teams, issues, comments, people and more are created or updated. Nothing is written to Linear. You can repeat the import later, while the teams are being moved.",
   "import.confirm.teams": "Teams",
   "import.confirm.people": "These people will see more here than in Linear",
   "import.confirm.go": "Import now",
@@ -1723,7 +1723,7 @@
   "import.held.hidden.other": "{count} more teams being moved are not shown: you are not in them.",
   "import.held.finish": "Finish the move",
   "import.held.busy": "Wait for the run to end first.",
-  "import.finish.title": "Finish the move?",
+  "import.finish.title": "Finish the move in {workspace}?",
   "import.finish.body": "From now on new issues can be created in the teams you choose, numbered after the highest number here. No other import into these teams is possible, and Linear is not read for them again. This cannot be undone.",
   "import.finish.which": "Which teams are you finished with?",
   "import.finish.confirm": "Finish the move",
@@ -1755,5 +1755,6 @@
   "import.ended.team_changed": "A team was changed by an earlier import that did not finish, and its key no longer fits. What was already written stays. Check again, then import.",
   "import.people.cannotSignIn": "Cannot sign in yet",
   "import.note.team_changed.title": "Issue number already used",
-  "import.note.team_changed": "A number this issue had in Linear is already used by another issue of the team here, so the team cannot be imported as it is. Leave the team out."
+  "import.note.team_changed": "A number this issue had in Linear is already used by another issue of the team here, so the team cannot be imported as it is. Leave the team out.",
+  "import.connect.target": "The data will be imported into {workspace}."
 }

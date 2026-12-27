@@ -149,6 +149,7 @@ describe('ImportScreen: connect, choose, check', () => {
     show();
 
     expect(await screen.findByLabelText('Linear API key')).toBeInTheDocument();
+    expect(screen.getByText('The data will be imported into Demo.')).toBeInTheDocument();
     expect(currentStep()).toBe('Connect');
     await userEvent.type(screen.getByLabelText('Linear API key'), makeKey());
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
@@ -308,6 +309,9 @@ describe('ImportScreen: the report and the import', () => {
     expect(await screen.findByTestId('import-report')).toBeInTheDocument();
     expect(currentStep()).toBe('Check');
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Import these teams into Demo?' }),
+    ).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Import now' }));
 
     await waitFor(() =>
@@ -660,7 +664,7 @@ describe('ImportScreen: after an import', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Finish the move' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Finish the move?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Finish the move in Demo?' });
     expect(dialog).toHaveTextContent('No other import into these teams is possible');
     expect(dialog).toHaveTextContent('This cannot be undone.');
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();

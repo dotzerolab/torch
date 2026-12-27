@@ -25,12 +25,15 @@ const KEY_SHAPE = /^[\x21-\x7e]{20,200}$/;
  */
 export function ConnectStep({
   workspaceId,
+  workspaceName,
   connection,
   disabled = false,
   variant = 'start',
   onConnected,
 }: {
   workspaceId: string;
+  /** The workspace the data will be written into: said above the key, so a person with two workspaces sees it before sending. */
+  workspaceName: string;
   /** A connection that is already open: the page says whose it is and asks for the key again to list the teams. */
   connection?: ImportConnectionView | null;
   /** The server cannot send a key (certificate checks are off): the field is there, the button is not. */
@@ -89,6 +92,9 @@ export function ConnectStep({
               {t('import.connect.key.title')}
             </h3>
             <p className="settings-note">{t('import.connect.key.how')}</p>
+            <p className="import-target" data-testid="import-target">
+              {t('import.connect.target', { workspace: workspaceName })}
+            </p>
           </>
         ) : null}
         {connection ? (

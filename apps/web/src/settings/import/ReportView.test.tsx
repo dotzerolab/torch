@@ -107,6 +107,7 @@ function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
   const given = over.report ?? reportOf({ teams: [ENG, OPS] });
   const props: Props = {
     workspaceId: 'w1',
+    workspaceName: 'Acme Foods',
     run: run(),
     report: given.noteCounts.length > 0 ? given : { ...given, noteCounts: served },
     mode: 'check',
@@ -237,8 +238,12 @@ describe('ReportView: starting the import', () => {
 
     await userEvent.click(importButton());
 
-    const dialog = await screen.findByRole('dialog', { name: 'Import these teams?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Import these teams into Acme Foods?',
+    });
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    // The question names the workspace it writes into, in the title and in the text: a person with two workspaces must see it.
+    expect(dialog).toHaveTextContent('writes into Acme Foods');
     expect(dialog).toHaveTextContent('Engineering (ENG)');
     expect(dialog).toHaveTextContent('Operations (OPS)');
     expect(dialog).toHaveTextContent('Una Rossi');
@@ -840,6 +845,16 @@ describe('ReportView: the file', () => {
 });
 
 describe('ReportView in Italian', () => {
+  it('names the workspace in the question too', async () => {
+    show({ report: reportOf({ teams: [ENG] }) }, 'it');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Importa' }));
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Importare questi team in Acme Foods?' }),
+    ).toHaveTextContent('scrive in Acme Foods');
+  });
+
   it('speaks Italian', async () => {
     show(
       { report: reportOf({ teams: [ENG], blockers: 1, exposure: [exposure()] }), confirmed: true },

@@ -16,6 +16,7 @@ type Props = Parameters<typeof RunView>[0];
 function show(over: Partial<Props> = {}, locale: 'en' | 'it' = 'en') {
   const props: Props = {
     workspaceId: 'w1',
+    workspaceName: 'Acme Foods',
     run: run({ kind: 'dry_run', status: 'running', phase: 'fetch', finishedAt: null }),
     onCancel: vi.fn(async () => {}),
     onResumed: vi.fn(),

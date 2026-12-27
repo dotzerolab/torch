@@ -1522,8 +1522,8 @@
   "import.report.import.busy": "Importazione in corso…",
   "import.report.import.blocked": "Risolvi i problemi qui sopra e poi verifica di nuovo.",
   "import.report.import.needTick": "Per proseguire conferma qui sopra chi vedrà cosa.",
-  "import.confirm.title": "Importare questi team?",
-  "import.confirm.body": "Questo scrive in questo workspace: team, issue, commenti, persone e altro vengono creati o aggiornati. Su Linear non viene scritto nulla. Potrai ripetere l'importazione più tardi, finché i team sono in spostamento.",
+  "import.confirm.title": "Importare questi team in {workspace}?",
+  "import.confirm.body": "Questo scrive in {workspace}: team, issue, commenti, persone e altro vengono creati o aggiornati. Su Linear non viene scritto nulla. Potrai ripetere l'importazione più tardi, finché i team sono in spostamento.",
   "import.confirm.teams": "Team",
   "import.confirm.people": "Queste persone vedranno qui più di quanto vedono in Linear",
   "import.confirm.go": "Importa ora",
@@ -1723,7 +1723,7 @@
   "import.held.hidden.other": "{count} altri team in spostamento non sono mostrati: non ne fai parte.",
   "import.held.finish": "Concludi lo spostamento",
   "import.held.busy": "Aspetta prima che l'esecuzione finisca.",
-  "import.finish.title": "Concludere lo spostamento?",
+  "import.finish.title": "Concludere lo spostamento in {workspace}?",
   "import.finish.body": "D'ora in poi si potranno creare nuove issue nei team che scegli, numerate dopo il numero più alto che c'è qui. Non sarà più possibile fare altre importazioni in questi team e Linear non verrà più letto per loro. Non si può annullare.",
   "import.finish.which": "Con quali team hai finito?",
   "import.finish.confirm": "Concludi lo spostamento",
@@ -1755,5 +1755,6 @@
   "import.ended.team_changed": "Un team è stato cambiato da un'importazione precedente che non è finita, e la sua chiave non va più bene. Quello che era già stato scritto resta. Verifica di nuovo e poi importa.",
   "import.people.cannotSignIn": "Non può ancora accedere",
   "import.note.team_changed.title": "Numero di issue già usato",
-  "import.note.team_changed": "Un numero che questa issue aveva in Linear è già usato da un'altra issue del team qui, quindi il team non si può importare così com'è. Lascia fuori il team."
+  "import.note.team_changed": "Un numero che questa issue aveva in Linear è già usato da un'altra issue del team qui, quindi il team non si può importare così com'è. Lascia fuori il team.",
+  "import.connect.target": "I dati verranno importati in {workspace}."
 }

@@ -941,3 +941,11 @@
   margin: var(--space-2) 0 0;
   font-weight: 600;
 }
+.import-target {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  background: var(--bg-subtle);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

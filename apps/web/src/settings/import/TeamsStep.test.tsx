@@ -146,7 +146,7 @@ describe('TeamsStep', () => {
     expect(screen.getByText(/This only reads\. Nothing changes here yet\./)).toBeInTheDocument();
   });
 
-  it('says an an administrator’s key is more than an import needs, only when it is one', () => {
+  it('says an administrator’s key is more than an import needs, only when it is one', () => {
     render(<Harness onSubmit={vi.fn()} admin />);
 
     expect(

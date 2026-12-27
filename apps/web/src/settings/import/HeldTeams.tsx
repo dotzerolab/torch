@@ -13,9 +13,11 @@ type Enabled = Extract<ImportState, { enabled: true }>;
  */
 export function HeldTeams({
   state,
+  workspaceName,
   onFinish,
 }: {
   state: Enabled;
+  workspaceName: string;
   onFinish: (teamIds: string[]) => Promise<string[]>;
 }) {
   const t = useT();
@@ -61,6 +63,7 @@ export function HeldTeams({
       ) : null}
       <FinishDialog
         open={asking}
+        workspaceName={workspaceName}
         teams={state.heldTeams}
         onClose={() => setAsking(false)}
         onFinish={async (ids) => {

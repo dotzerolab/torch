@@ -35,6 +35,7 @@ import { useNoteGroups } from './useNoteGroups.ts';
  */
 export function ReportView({
   workspaceId,
+  workspaceName,
   run,
   report,
   mode,
@@ -49,6 +50,8 @@ export function ReportView({
   importError,
 }: {
   workspaceId: string;
+  /** Said in the question that starts the import: it names the workspace the import writes into. */
+  workspaceName: string;
   run: ImportRunView;
   report: ImportReport;
   /** `check`: a dry run that an import may follow. `imported`: the report of an import that ran. */
@@ -289,8 +292,8 @@ export function ReportView({
 
       <ConfirmDialog
         open={asking}
-        title={t('import.confirm.title')}
-        description={t('import.confirm.body')}
+        title={t('import.confirm.title', { workspace: workspaceName })}
+        description={t('import.confirm.body', { workspace: workspaceName })}
         confirmLabel={t('import.confirm.go')}
         busy={importing}
         onCancel={() => setAsking(false)}
