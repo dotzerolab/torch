@@ -481,57 +481,60 @@ test('@perf search p95 < 150 ms over 30 requests, a broad two-letter prefix amon
   await context.close();
 });
 
+const timed = (page: Page): Promise<number> =>
+  page.evaluate(() => (window as unknown as { __timed: Promise<number> }).__timed);
+
 /**
- * Starts a timer at the next key pressed anywhere on the page and stops it at the first frame drawn after `ready` (a
- * function body expression, checked on every change of the page) holds.
+ * Arms a timer that starts at the next key pressed anywhere on the page and stops at the first frame drawn after `ready`
+ * (a function body expression, checked on every change of the page) holds. The listener is on the page before this
+ * returns: a key goes to the browser on its own path, so it can land before a listener that was only sent, and the timer
+ * would then wait for ever. Press the key after it, then await the result of the returned function.
  */
-function timeNextKey(page: Page, ready: string): Promise<number> {
-  return page.evaluate(
-    (source) =>
-      new Promise<number>((resolve) => {
-        const holds = new Function(`return (${source});`) as () => boolean;
-        document.addEventListener(
-          'keydown',
-          () => {
-            const started = performance.now();
-            const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
-            const observer = new MutationObserver(() => {
-              if (!holds()) return;
-              observer.disconnect();
-              done();
-            });
-            observer.observe(document.body, { subtree: true, childList: true, attributes: true });
-          },
-          { capture: true, once: true },
-        );
-      }),
-    ready,
-  );
+async function armNextKey(page: Page, ready: string): Promise<() => Promise<number>> {
+  await page.evaluate((source) => {
+    const holds = new Function(`return (${source});`) as () => boolean;
+    (window as unknown as { __timed: Promise<number> }).__timed = new Promise<number>((resolve) => {
+      document.addEventListener(
+        'keydown',
+        () => {
+          const started = performance.now();
+          const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+          const observer = new MutationObserver(() => {
+            if (!holds()) return;
+            observer.disconnect();
+            done();
+          });
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+        },
+        { capture: true, once: true },
+      );
+    });
+  }, ready);
+  return () => timed(page);
 }
 
-/** From the next key to the first frame drawn once something matching `selector` has the focus. */
-function timeNextKeyToFocus(page: Page, selector: string): Promise<number> {
-  return page.evaluate(
-    (target) =>
-      new Promise<number>((resolve) => {
-        document.addEventListener(
-          'keydown',
-          () => {
-            const started = performance.now();
-            const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
-            if (document.activeElement?.matches(target)) return done();
-            const onFocus = (event: FocusEvent) => {
-              if (!(event.target instanceof Element) || !event.target.matches(target)) return;
-              document.removeEventListener('focusin', onFocus, true);
-              done();
-            };
-            document.addEventListener('focusin', onFocus, true);
-          },
-          { capture: true, once: true },
-        );
-      }),
-    selector,
-  );
+/** `armNextKey` up to the first frame drawn once something matching `selector` has the focus. */
+async function armNextKeyToFocus(page: Page, selector: string): Promise<() => Promise<number>> {
+  await page.evaluate((target) => {
+    (window as unknown as { __timed: Promise<number> }).__timed = new Promise<number>((resolve) => {
+      document.addEventListener(
+        'keydown',
+        () => {
+          const started = performance.now();
+          const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
+          if (document.activeElement?.matches(target)) return done();
+          const onFocus = (event: FocusEvent) => {
+            if (!(event.target instanceof Element) || !event.target.matches(target)) return;
+            document.removeEventListener('focusin', onFocus, true);
+            done();
+          };
+          document.addEventListener('focusin', onFocus, true);
+        },
+        { capture: true, once: true },
+      );
+    });
+  }, selector);
+  return () => timed(page);
 }
 
 test('@perf Cmd+K to the focused input < 100 ms, first character to local results < 100 ms, last keystroke to the first server hit < 300 ms', async ({
@@ -546,9 +549,9 @@ test('@perf Cmd+K to the focused input < 100 ms, first character to local result
 
   const opens: number[] = [];
   for (let run = 0; run < 3; run += 1) {
-    const took = timeNextKeyToFocus(page, '[role="combobox"]');
+    const took = await armNextKeyToFocus(page, '[role="combobox"]');
     await page.keyboard.press('ControlOrMeta+k');
-    opens.push(await took);
+    opens.push(await took());
     await expect(field).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(field).toHaveCount(0);
@@ -563,12 +566,12 @@ test('@perf Cmd+K to the focused input < 100 ms, first character to local result
   expect(everything).toBeGreaterThan(3);
   const locals: number[] = [];
   for (let run = 0; run < 3; run += 1) {
-    const took = timeNextKey(
+    const took = await armNextKey(
       page,
       `document.querySelectorAll('[cmdk-item]').length < ${everything}`,
     );
     await page.keyboard.press('p');
-    locals.push(await took);
+    locals.push(await took());
     await page.keyboard.press('Backspace');
     await expect(page.locator('[cmdk-item]')).toHaveCount(everything);
   }
@@ -581,12 +584,12 @@ test('@perf Cmd+K to the focused input < 100 ms, first character to local result
     await field.fill(target.slice(0, -1));
     // The answer for the shorter text has arrived (and the debounce is over) before the last key is timed.
     await expect(page.locator('.palette-hit__id').first()).toHaveText(target.slice(0, -1));
-    const took = timeNextKey(
+    const took = await armNextKey(
       page,
       `document.querySelector('.palette-hit__id')?.textContent === '${target}'`,
     );
     await page.keyboard.press(target.slice(-1));
-    servers.push(await took);
+    servers.push(await took());
     await field.fill('');
   }
   report('palette-server-results', median(servers));
@@ -661,9 +664,9 @@ test('@perf the @ menu opens < 100 ms once the list of people is read', async ({
 
   const opens: number[] = [];
   for (let run = 0; run < 5; run += 1) {
-    const took = timeNextKey(page, `document.querySelector('${entry}') !== null`);
+    const took = await armNextKey(page, `document.querySelector('${entry}') !== null`);
     await page.keyboard.type('@');
-    opens.push(await took);
+    opens.push(await took());
     await page.keyboard.press('Escape');
     await page.keyboard.press('Backspace');
     await expect(page.getByTestId('editor-menu')).toHaveCount(0);
@@ -700,33 +703,6 @@ function timeNextEvent(page: Page, type: string, ready: string): Promise<number>
       }),
     { type, source: ready },
   );
-}
-
-/**
- * `timeNextEvent`, with the listener known to be on the page before this returns: the key of a fast typist can reach the
- * page before a listener that was only sent. Await the result of the returned function after the key.
- */
-async function armNextKey(page: Page, ready: string): Promise<() => Promise<number>> {
-  await page.evaluate((source) => {
-    const holds = new Function(`return (${source});`) as () => boolean;
-    (window as unknown as { __timed: Promise<number> }).__timed = new Promise<number>((resolve) => {
-      document.addEventListener(
-        'keydown',
-        () => {
-          const started = performance.now();
-          const done = () => requestAnimationFrame(() => resolve(performance.now() - started));
-          const observer = new MutationObserver(() => {
-            if (!holds()) return;
-            observer.disconnect();
-            done();
-          });
-          observer.observe(document.body, { subtree: true, childList: true, attributes: true });
-        },
-        { capture: true, once: true },
-      );
-    });
-  }, ready);
-  return () => page.evaluate(() => (window as unknown as { __timed: Promise<number> }).__timed);
 }
 
 const GRID = `document.querySelector('.roadmap__scroller')`;
