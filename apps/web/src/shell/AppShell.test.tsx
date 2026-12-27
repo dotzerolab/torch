@@ -223,6 +223,63 @@ describe('AppShell on a desktop', () => {
   });
 });
 
+describe('AppShell for a person with two workspaces', () => {
+  const two: SessionWorkspace[] = [
+    ...workspaces,
+    { id: 'w2', name: 'Second', slug: 'second', memberId: 'm2', role: 'member' },
+  ];
+  const open = (list = two) =>
+    render(
+      <AppShell brand={brand} workspaces={list} locale="en">
+        <p>Page content</p>
+      </AppShell>,
+    );
+  const shown = () => screen.getAllByTestId('workspace-name')[0]?.textContent;
+
+  async function chooseSecond() {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Switch workspace/ }));
+    await user.click(await screen.findByText('Second'));
+    await waitFor(() => expect(shown()).toContain('Second'));
+  }
+
+  afterEach(() => sessionStorage.clear());
+
+  it('a reload stays in the workspace chosen in this tab', async () => {
+    const page = open();
+    expect(shown()).toContain('Demo');
+    await chooseSecond();
+    // A reload is a new page in the same tab: nothing of the old one is left but the storage of the tab.
+    page.unmount();
+    open();
+    expect(shown()).toContain('Second');
+  });
+
+  it('shows the first workspace when the chosen one is no longer theirs', async () => {
+    const page = open();
+    await chooseSecond();
+    page.unmount();
+    open(workspaces);
+    expect(shown()).toContain('Demo');
+  });
+
+  it('works without the storage of the tab', async () => {
+    const refuse = () => {
+      throw new DOMException('no storage', 'SecurityError');
+    };
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse);
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse);
+    try {
+      open();
+      expect(shown()).toContain('Demo');
+      await chooseSecond();
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+});
+
 describe('AppShell on a phone', () => {
   beforeEach(() => stubViewport({ width: 375 }));
 

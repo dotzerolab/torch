@@ -5,6 +5,7 @@
 import { signOut as endSession } from '../auth/useSession.ts';
 import { clearDraft } from '../handoffs/draft.ts';
 import { projectsStore } from '../planning/projects-store.ts';
+import { forgetWorkspaceChoice } from '../shell/workspace-choice.ts';
 import { outbox } from './outbox.ts';
 import { closeAllStores, wipeWorkspaceStore } from './persistence.ts';
 import { markSigningOut } from './signing-out.ts';
@@ -89,7 +90,10 @@ export function signOutWorkspaces(
       await outbox.wipe(id);
       await wipeWorkspaceStore(id);
     },
-    forgetMemory: () => projectsStore.reset(),
+    forgetMemory: () => {
+      projectsStore.reset();
+      forgetWorkspaceChoice();
+    },
     navigate: () => window.location.assign('/login'),
     announce: () => announceSignOut(),
     announceDone: () => announceSignedOut(),
