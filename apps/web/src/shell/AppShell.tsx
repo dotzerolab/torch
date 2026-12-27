@@ -25,6 +25,7 @@ import { useMembershipWatcher } from './useMembershipWatcher.ts';
 import { useOutboxEvents } from './useOutboxEvents.ts';
 import { useSignOutElsewhere } from './useSignOutElsewhere.ts';
 import { useTeams } from './useTeams.ts';
+import { loadWorkspaceChoice, saveWorkspaceChoice } from './workspace-choice.ts';
 
 /** Below this width the sidebar is a drawer opened from the header. */
 const PHONE_QUERY = '(max-width: 767px)';
@@ -191,7 +192,12 @@ export function AppShell({
   locale: Locale;
   children: ReactNode;
 }) {
-  const [chosenId, setChosenId] = useState<string | null>(null);
+  // The choice of this tab, from before a reload too; an id that is no longer theirs falls back to the first workspace.
+  const [chosenId, setChosenId] = useState<string | null>(loadWorkspaceChoice);
+  const selectWorkspace = (workspaceId: string) => {
+    saveWorkspaceChoice(workspaceId);
+    setChosenId(workspaceId);
+  };
   // Above the device gate: a tab that is still opening its store must hear a sign-out in another tab too.
   useSignOutElsewhere();
   const deviceReady = useDeviceSession(workspaces);
@@ -206,7 +212,7 @@ export function AppShell({
             brand={brand}
             workspaces={workspaces}
             workspace={workspace}
-            onSelectWorkspace={setChosenId}
+            onSelectWorkspace={selectWorkspace}
           >
             {children}
           </ShellFrame>
