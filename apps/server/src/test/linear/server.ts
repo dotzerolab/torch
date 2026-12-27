@@ -356,7 +356,21 @@ export async function startFakeLinear(
   }
 
   return {
-    http: { apiUrl: url, fileHosts: [`127.0.0.1:${filePort}`], localTest: {} },
+    http:
+      options.filesTls && options.filesHost
+        ? {
+            apiUrl: url,
+            fileHosts: [options.filesHost],
+            // The name leads to this machine, to the port of the files, and only that name does.
+            localTest: {
+              ca: options.filesTls.cert,
+              lookup: (_host, _options, callback) =>
+                callback(null, [{ address: '127.0.0.1', family: 4 }]),
+              port: filePort,
+              hosts: [options.filesHost],
+            },
+          }
+        : { apiUrl: url, fileHosts: [`127.0.0.1:${filePort}`], localTest: {} },
     url,
     requests,
     fileRequests,
