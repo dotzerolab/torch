@@ -38,6 +38,11 @@ export type HereTeam = {
   /** Whether it is private here now, and what the source said about it at the last run (the base of that field). */
   private: boolean;
   base: Record<string, string | string[]> | null;
+  /**
+   * Written by the import and not yet published: it is private here only as a placeholder and has no members, whatever
+   * the source says. Its visibility and members are decided when it is published, so they are not "what is here".
+   */
+  unpublished?: boolean;
 };
 
 export type ContextInput = {
@@ -276,7 +281,7 @@ export class ContextBuilder {
       // Privacy is a field like any other: an edit made here between two runs stays. Who sees the team follows what it
       // will be; who may be put in follows the private rule when it is private on either side.
       let effectivePrivate = isPrivate;
-      if (here) {
+      if (here && !here.unpublished) {
         const was = here.base?.private;
         const decision = decideField(
           typeof was === 'string' ? was : undefined,
@@ -289,7 +294,8 @@ export class ContextBuilder {
       }
       const membership = planTeamMembership(
         {
-          private: isPrivate || (here?.private ?? false) || effectivePrivate,
+          private:
+            isPrivate || (here && !here.unpublished ? here.private : false) || effectivePrivate,
           linearUserIds: linearMembers.get(item.externalId) ?? [],
         },
         people,

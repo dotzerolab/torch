@@ -9,7 +9,7 @@
 // What is not seen is counted and nothing else: no name, key, title, identifier, address or person.
 
 import type { ImportRunRow } from '@torch/shared/db/schema';
-import { importConnection, importNote, team } from '@torch/shared/db/schema';
+import { externalRef, importConnection, importNote, team } from '@torch/shared/db/schema';
 import type { ImportNoteCount, ImportReport, ImportReportTeam } from '@torch/shared/import-access';
 import { type Actor, canSeeTeam } from '@torch/shared/permissions';
 import { and, asc, eq, gt, inArray, isNotNull, not, notInArray, type SQL, sql } from 'drizzle-orm';
@@ -53,7 +53,31 @@ export async function readerOf(tx: Tx, actor: Actor, run: ImportRunRow): Promise
           .select({ id: team.id, private: team.private })
           .from(team)
           .where(and(eq(team.workspaceId, workspaceId), inArray(team.id, [...idOf.values()])));
-  const here = new Map(rows.map((r) => [r.id, r]));
+  // A team the import wrote and has not published (or holds back) is not here yet for whoever reads the report: nobody sees
+  // it in the product, so the lines about it are seen as for a team that does not exist, by the person who typed the key
+  // and when it is public in the other tool.
+  const unpublished =
+    rows.length === 0
+      ? new Set<string>()
+      : new Set(
+          (
+            await tx
+              .select({ id: externalRef.subjectId })
+              .from(externalRef)
+              .where(
+                and(
+                  eq(externalRef.workspaceId, workspaceId),
+                  eq(externalRef.subjectType, 'team'),
+                  inArray(
+                    externalRef.subjectId,
+                    rows.map((r) => r.id),
+                  ),
+                  sql`${externalRef.base} ->> 'unpublished' = '1'`,
+                ),
+              )
+          ).map((r) => r.id),
+        );
+  const here = new Map(rows.filter((r) => !unpublished.has(r.id)).map((r) => [r.id, r]));
   const [connection] = await tx
     .select({ createdBy: importConnection.createdBy })
     .from(importConnection)

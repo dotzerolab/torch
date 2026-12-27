@@ -1,9 +1,11 @@
 import { IMPORT_PHASES } from '@torch/shared/import-access';
 import { describe, expect, it } from 'vitest';
 import { fetchPhase } from './linear/fetch.ts';
-import type { PhaseContext } from './phase.ts';
-import { createImportPhases, PhaseNotReady } from './phases.ts';
+import { createImportPhases } from './phases.ts';
 import { planPhase } from './plan.ts';
+import { closePhase } from './write/close.ts';
+import { writePhase } from './write/phase.ts';
+import { publishPhase } from './write/publish.ts';
 
 const limits = { maxFileBytes: 1_000, maxTotalBytes: 10_000 };
 
@@ -15,16 +17,12 @@ describe('createImportPhases', () => {
     for (const phase of IMPORT_PHASES) expect(typeof phases[phase]).toBe('function');
   });
 
-  it('reads and plans with the real steps', () => {
+  it('reads, plans, writes, publishes and closes with the real steps', () => {
     expect(phases.fetch).toBe(fetchPhase);
     expect(phases.plan).toBe(planPhase);
-  });
-
-  it('writes, publishes and closes are not part of this build yet: each says so and does nothing', async () => {
-    for (const phase of ['write', 'publish', 'close'] as const) {
-      await expect(phases[phase]({} as PhaseContext)).rejects.toBeInstanceOf(PhaseNotReady);
-      await expect(phases[phase]({} as PhaseContext)).rejects.toMatchObject({ code: 'not_ready' });
-    }
+    expect(phases.write).toBe(writePhase);
+    expect(phases.publish).toBe(publishPhase);
+    expect(phases.close).toBe(closePhase);
   });
 
   it('a new set is made for the limits it is given', () => {

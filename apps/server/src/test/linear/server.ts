@@ -113,6 +113,11 @@ export async function startFakeLinear(
     host?: string;
     /** Serves the files host over TLS with this throw-away certificate, as the real one is (downloads need it). */
     filesTls?: { key: string; cert: string };
+    /**
+     * The name the files carry in the answers, in place of this machine's address and port (with `filesTls` only): the
+     * real source has one constant host, and a test that follows files through the whole import wants the same.
+     */
+    filesHost?: string;
   } = {},
 ): Promise<FakeLinear> {
   const host = options.host ?? '127.0.0.1';
@@ -142,7 +147,10 @@ export async function startFakeLinear(
     ? createTlsServer(options.filesTls, serveFiles)
     : createServer(serveFiles);
   const filePort = await listen(files, host);
-  const fileBase = `${options.filesTls ? 'https' : 'http'}://127.0.0.1:${filePort}/`;
+  const fileBase =
+    options.filesTls && options.filesHost
+      ? `https://${options.filesHost}/`
+      : `${options.filesTls ? 'https' : 'http'}://127.0.0.1:${filePort}/`;
 
   async function serveFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
     record(fileRequests, req, '');
