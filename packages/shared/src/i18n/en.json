@@ -1696,7 +1696,6 @@
   "import.ended.too_many_issues": "There are more issues than one import can bring over. Choose fewer teams and check again.",
   "import.ended.gave_up": "Five tries did not help, so the run stopped. What was already written stays; start again to go on.",
   "import.ended.idle_expired": "Nobody came back within a day, so the run was ended. Start again to go on.",
-  "import.ended.not_ready": "This version of the app cannot do this step yet. Nothing was lost; update the app and start again.",
   "import.ended.unknown": "The run stopped. Start again to go on.",
   "import.ended.unauthorized": "Linear stopped accepting the key. Type the key again and start again.",
   "import.ended.key_expired": "The key was removed after 24 hours. Type the key again and start again.",

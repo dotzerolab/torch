@@ -1696,7 +1696,6 @@
   "import.ended.too_many_issues": "Ci sono più issue di quante un'importazione ne possa portare. Scegli meno team e verifica di nuovo.",
   "import.ended.gave_up": "Cinque tentativi non sono bastati, quindi l'esecuzione si è fermata. Quello che è già stato scritto resta; ricomincia per proseguire.",
   "import.ended.idle_expired": "Nessuno è tornato entro un giorno, quindi l'esecuzione è stata chiusa. Ricomincia per proseguire.",
-  "import.ended.not_ready": "Questa versione dell'app non sa ancora fare questo passaggio. Non si è perso nulla; aggiorna l'app e ricomincia.",
   "import.ended.unknown": "L'esecuzione si è fermata. Ricomincia per proseguire.",
   "import.ended.unauthorized": "Linear ha smesso di accettare la chiave. Inserisci di nuovo la chiave e ricomincia.",
   "import.ended.key_expired": "La chiave è stata rimossa dopo 24 ore. Inserisci di nuovo la chiave e ricomincia.",

@@ -1,4 +1,9 @@
-import type { ImportConnectAnswer, ImportRunView, ImportState } from '@torch/shared/import-access';
+import type {
+  ImportConnectAnswer,
+  ImportRunErrorCode,
+  ImportRunView,
+  ImportState,
+} from '@torch/shared/import-access';
 import { useEffect, useState } from 'react';
 import type { SessionWorkspace } from '../../auth/useSession.ts';
 import { Button } from '../../design/components/Button.tsx';
@@ -370,8 +375,8 @@ function CheckReport({
   );
 }
 
-/** How a run ended, in plain words. A code this build does not know yet reads as a plain "the run stopped". */
-const RUN_ERROR_KEYS: Record<string, string | undefined> = {
+/** How a run ended, in plain words: one sentence for every code of the list (a test keeps it so). */
+const RUN_ERROR_KEYS: Record<ImportRunErrorCode, string> = {
   unauthorized: 'import.ended.unauthorized',
   key_expired: 'import.ended.key_expired',
   retry: 'import.ended.retry',
@@ -379,9 +384,8 @@ const RUN_ERROR_KEYS: Record<string, string | undefined> = {
   too_many_issues: 'import.ended.too_many_issues',
   gave_up: 'import.ended.gave_up',
   idle_expired: 'import.ended.idle_expired',
-  not_ready: 'import.ended.not_ready',
   starter_changed: 'import.ended.starter_changed',
-  // Stops of the writer: what the plan counted on changed while it was writing, before anything visible was written.
+  // Stops of the writer: what the plan counted on changed while it was writing.
   people_changed: 'import.ended.people_changed',
   team_changed: 'import.ended.team_changed',
 };
@@ -432,7 +436,11 @@ function EndedRun({
         ) : null}
         {status === 'failed' ? (
           <p className="form__error" role="alert">
-            {t((run.errorCode && RUN_ERROR_KEYS[run.errorCode]) || 'import.ended.unknown')}
+            {t(
+              (run.errorCode &&
+                (RUN_ERROR_KEYS as Record<string, string | undefined>)[run.errorCode]) ||
+                'import.ended.unknown',
+            )}
           </p>
         ) : null}
         {isImport && filesLeft > 0 ? (

@@ -7,6 +7,7 @@ export const BLOCKER_CODES: readonly ImportNoteCode[] = [
   'team_key_taken',
   'team_key_invalid',
   'team_finished',
+  'team_changed',
   'storage_off',
   'too_many_issues',
   'email_twice',
