@@ -19,6 +19,7 @@ import {
   until,
 } from '../../test/import-runs.ts';
 import { useSharedDatabase } from '../../test/shared-database.ts';
+import { spyOnPool } from '../../test/statement-spy.ts';
 import { LinearError } from '../linear/client.ts';
 import { FetchStop } from '../linear/fetch.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
@@ -467,6 +468,66 @@ describe.skipIf(!databaseUrl)('the import runner', () => {
       time.advance(10 * 60 * SECOND);
       await r.pass();
       expect(calls).toBe(6);
+    });
+
+    // A renewal that was waiting on the row when the pass wrote it holds the row for a moment after it: the next claim
+    // skips a held row, so the run would be left for later by a pass that had already said it was done.
+    it('a pass that returned has no renewal in flight, and stop does not wait for one without end', async () => {
+      const { db, runId } = await world();
+      const renewal = /^update "import_run" set "lease_until" = \$1 where/;
+      let holding = false;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const spy = spyOnPool(db.pool, {
+        before: async (text) => {
+          if (holding || !renewal.test(text)) return;
+          holding = true;
+          await held;
+        },
+      });
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const fail: Phase = async () => {
+        while (!holding) await sleep(5);
+        throw new LinearError('server');
+      };
+      const r = runner({ phases: idlePhases({ fetch: fail }) }).runner;
+      let returned = false;
+      const passing = r.pass().then(() => {
+        returned = true;
+      });
+      try {
+        while ((await runOf(db.orm, runId)).status !== 'paused') await sleep(5);
+        await sleep(100);
+        expect(returned).toBe(false);
+        // Stopping gives up after its own bound, whatever the database does.
+        await r.stop();
+        expect(returned).toBe(false);
+      } finally {
+        release();
+        await passing;
+        spy.stop();
+      }
+    });
+
+    it('a renewal that fails is logged and ends nothing', async () => {
+      const { db, runId } = await world();
+      let failed = 0;
+      const spy = spyOnPool(db.pool, {
+        before: async (text) => {
+          if (!/^update "import_run" set "lease_until" = \$1 where/.test(text)) return;
+          failed++;
+          throw new Error('the database did not answer');
+        },
+      });
+      const slow: Phase = async () => {
+        while (failed === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      };
+      const { runner: r, events } = runner({ phases: idlePhases({ fetch: slow }) });
+      await r.pass().finally(() => spy.stop());
+      expect((await runOf(db.orm, runId)).status).toBe('done');
+      expect(events.some((event) => event.event === 'error')).toBe(true);
     });
 
     it('a database error is a retry too, and a step that works clears the count', async () => {

@@ -469,8 +469,13 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
     current = abort;
     log({ event: 'claimed', runId: run.id, phase: run.phase });
 
+    // The renewal on its way, if one is: never two at once, and the pass does not return before it has ended. A renewal
+    // that was waiting for the row while the pass wrote it keeps the row locked until it commits, and the next claim
+    // skips a locked row.
+    let renewing: Promise<void> | null = null;
     const renew = setInterval(() => {
-      void (async () => {
+      if (renewing) return;
+      renewing = (async () => {
         try {
           const ok = await orm
             .update(importRun)
@@ -487,6 +492,8 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
         } catch (error) {
           // The database did not answer: the next renewal tries again, and a lease that lapses is taken over.
           log({ event: 'error', runId: run.id, ...classOf(error) });
+        } finally {
+          renewing = null;
         }
       })();
     }, renewEveryMs);
@@ -545,6 +552,8 @@ export function createImportRunner(options: RunnerOptions): ImportRunner {
       await settle(run, token, error);
     } finally {
       clearInterval(renew);
+      // Bounded by the database's own limits on a connection and a statement; `stop` waits no longer than its bound.
+      await renewing;
       current = null;
     }
   }
