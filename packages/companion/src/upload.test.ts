@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readStorageConfig } from '../../../apps/server/src/files/config.ts';
 import { createS3Storage, ensureBucket } from '../../../apps/server/src/files/storage.ts';
+import { makeSaveFolder, savePackage } from './save.ts';
 import { loopback } from './test/loopback.ts';
 import { type Tree, temporaryTree } from './test/tree.ts';
 import { uploadFile } from './upload.ts';
@@ -192,6 +193,25 @@ describe.skipIf(!config)('the upload against the real storage', () => {
       await handle.close();
     }
     expect((await storage.head(key))?.size).toBe(content.length);
+
+    // And back: the address the storage signs for a download, saved as a package.
+    const url = await storage.presignDownload({
+      key,
+      fileName: 'real.txt',
+      contentType: 'application/octet-stream',
+      inline: false,
+      expiresInSeconds: 60,
+    });
+    const dir = await makeSaveFolder(await tree.folder('in'), 'H-1');
+    const saved = await savePackage({
+      manifest: { files: [{ path: 'real.txt', size: content.length, url }] },
+      text: 't',
+      dir,
+      instance: 'http://localhost:3000',
+      fetching: fetch,
+    });
+    expect(saved.failed).toEqual([]);
+    expect(await readFile(`${dir}/real.txt`, 'utf8')).toBe(content);
     await storage.remove(key);
   });
 });

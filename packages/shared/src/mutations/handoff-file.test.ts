@@ -6,6 +6,8 @@ import {
   HANDOFF_DEFAULT_MAX_TOTAL_BYTES,
   handoffFileInitInput,
   MAX_FILES_PER_HANDOFF,
+  numberedPath,
+  planPackagePaths,
   safeRelativePath,
 } from './handoff-file.ts';
 
@@ -72,6 +74,59 @@ describe('foldPathKey', () => {
     expect(foldPathKey('A/b.TXT')).toBe(foldPathKey('a/B.txt'));
     expect(foldPathKey('\u00fc.md')).toBe(foldPathKey('u\u0308.md'));
     expect(foldPathKey('a/b')).not.toBe(foldPathKey('a/c'));
+  });
+});
+
+describe('planPackagePaths', () => {
+  const plan = (paths: string[], reserved?: string[]) => {
+    const { planned, skipped } = planPackagePaths(
+      paths.map((path) => ({ path })),
+      reserved ? { reserved } : undefined,
+    );
+    return { targets: planned.map((one) => [one.path, one.target]), skipped };
+  };
+
+  it('a safe path is its own target', () => {
+    expect(plan(['a.txt', 'src/b.ts'])).toEqual({
+      targets: [
+        ['a.txt', 'a.txt'],
+        ['src/b.ts', 'src/b.ts'],
+      ],
+      skipped: [],
+    });
+  });
+
+  it('a path with ../, an absolute path and a drive prefix are skipped', () => {
+    expect(plan(['../x', 'a/../../y', '/etc/passwd', 'C:\\x', 'c:/x', 'a\\b', 'ok'])).toEqual({
+      targets: [['ok', 'ok']],
+      skipped: ['../x', 'a/../../y', '/etc/passwd', 'C:\\x', 'c:/x', 'a\\b'],
+    });
+  });
+
+  it('two names that differ only by case get a numbered name that no file has', () => {
+    const { targets } = plan(['d/notes.txt', 'd/NOTES.txt', 'd/notes (2).txt']);
+    expect(targets.map(([, target]) => target)).toEqual([
+      'd/notes.txt',
+      'd/NOTES (3).txt',
+      'd/notes (2).txt',
+    ]);
+  });
+
+  it('a reserved name is not taken by a file, however it is written', () => {
+    expect(plan(['Handoff.MD', 'sub/handoff.md'], ['handoff.md']).targets).toEqual([
+      ['Handoff.MD', 'Handoff (2).MD'],
+      ['sub/handoff.md', 'sub/handoff.md'],
+    ]);
+  });
+
+  it('hands back the file it was given', () => {
+    const file = { path: 'a', url: 'u' };
+    expect(planPackagePaths([file]).planned[0]?.file).toBe(file);
+  });
+
+  it('numbers before the extension, and after a leading dot', () => {
+    expect(numberedPath('a/b.tar.gz', 2)).toBe('a/b.tar (2).gz');
+    expect(numberedPath('.env', 2)).toBe('.env (2)');
   });
 });
 

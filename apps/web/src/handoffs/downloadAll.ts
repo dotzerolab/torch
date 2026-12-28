@@ -2,7 +2,7 @@
 // signed link per file) and the files travel from the storage to the browser; nothing passes this server.
 //
 // What the zip may hold is decided HERE, not trusted from the manifest: every path is checked again with
-// `safeRelativePath` (the server's own rule), and one that fails (`..`, absolute, drive prefix, backslash, control
+// `planPackagePaths` (the server's own rule), and one that fails (`..`, absolute, drive prefix, backslash, control
 // characters) is skipped, reported and never fetched or written. Two paths that differ only in case or in Unicode
 // normalisation would overwrite each other on extraction: the later one gets a numeric suffix (`notes (2).txt`) that no
 // other file uses. A file that cannot be fetched is reported and the others are still zipped.
@@ -10,7 +10,7 @@
 // The signed links are secrets for ten minutes: this module never logs one, stores one, puts one in an error or returns
 // one (a failure is named by its path alone). Where the browser can write a file as it goes (File System Access API) the
 // zip streams to it; otherwise it is built as a Blob, up to 500 MB, and larger sets are offered as per-file links.
-import { foldPathKey, safeRelativePath } from '@torch/shared/mutations/handoff-file';
+import { planPackagePaths, safeRelativePath } from '@torch/shared/mutations/handoff-file';
 import { downloadZip } from 'client-zip';
 
 /** The largest zip built in memory when the browser cannot write a file as it goes. */
@@ -35,47 +35,18 @@ export type DownloadResult =
 
 type Planned = { name: string; original: string; url: string; size: number };
 
-/** `dir/notes.txt` and 2 give `dir/notes (2).txt`; a leading dot is not an extension. */
-function numbered(path: string, n: number): string {
-  const slash = path.lastIndexOf('/');
-  const dir = path.slice(0, slash + 1);
-  const leaf = path.slice(slash + 1);
-  const dot = leaf.lastIndexOf('.');
-  const split = dot > 0 ? dot : leaf.length;
-  return `${dir}${leaf.slice(0, split)} (${n})${leaf.slice(split)}`;
-}
-
 /** The files that may be zipped, each with the name it gets, and the paths that may not. */
 function plan(files: ManifestFile[]): { planned: Planned[]; skipped: string[] } {
-  const skipped: string[] = [];
-  const valid: { path: string; file: ManifestFile }[] = [];
-  for (const file of files) {
-    const checked = safeRelativePath(file.path);
-    if (checked.ok) valid.push({ path: checked.path, file });
-    else skipped.push(file.path);
-  }
-  // Every name that is already taken by a file keeps its owner: renamed files never land on one.
-  const taken = new Set(valid.map((one) => foldPathKey(one.path)));
-  const used = new Set<string>();
-  const planned: Planned[] = [];
-  for (const { path, file } of valid) {
-    let name = path;
-    if (used.has(foldPathKey(name))) {
-      let n = 2;
-      do {
-        name = numbered(path, n);
-        n += 1;
-      } while (taken.has(foldPathKey(name)) || used.has(foldPathKey(name)));
-      // A suffix can push a path over a limit: that file is skipped like any other bad path.
-      if (!safeRelativePath(name).ok) {
-        skipped.push(file.path);
-        continue;
-      }
-    }
-    used.add(foldPathKey(name));
-    planned.push({ name, original: file.path, url: file.url, size: file.size });
-  }
-  return { planned, skipped };
+  const { planned, skipped } = planPackagePaths(files);
+  return {
+    planned: planned.map(({ file, target }) => ({
+      name: target,
+      original: file.path,
+      url: file.url,
+      size: file.size,
+    })),
+    skipped,
+  };
 }
 
 /** The safe paths of a manifest with their links, for the screen that offers them one by one. Kept in memory only. */

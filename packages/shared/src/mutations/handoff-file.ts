@@ -67,6 +67,56 @@ export function foldPathKey(path: string): string {
   return path.normalize('NFC').toLowerCase().normalize('NFC');
 }
 
+/** `dir/notes.txt` and 2 give `dir/notes (2).txt`; a leading dot is not an extension. */
+export function numberedPath(path: string, n: number): string {
+  const slash = path.lastIndexOf('/');
+  const dir = path.slice(0, slash + 1);
+  const leaf = path.slice(slash + 1);
+  const dot = leaf.lastIndexOf('.');
+  const split = dot > 0 ? dot : leaf.length;
+  return `${dir}${leaf.slice(0, split)} (${n})${leaf.slice(split)}`;
+}
+
+/**
+ * Where each file of a package may be written (a zip, a folder), and the paths that may not be. Every path is checked
+ * with `safeRelativePath`; two that differ only in case or in Unicode normalisation would overwrite each other, so the
+ * later one gets a number that no other file uses. `reserved` names are taken already: no file lands on them.
+ */
+export function planPackagePaths<T extends { path: string }>(
+  files: readonly T[],
+  options: { reserved?: readonly string[] } = {},
+): { planned: { file: T; path: string; target: string }[]; skipped: string[] } {
+  const skipped: string[] = [];
+  const valid: { path: string; file: T }[] = [];
+  for (const file of files) {
+    const checked = safeRelativePath(file.path);
+    if (checked.ok) valid.push({ path: checked.path, file });
+    else skipped.push(file.path);
+  }
+  // Every name that is already taken by a file keeps its owner: renamed files never land on one.
+  const taken = new Set(valid.map((one) => foldPathKey(one.path)));
+  const used = new Set((options.reserved ?? []).map(foldPathKey));
+  const planned: { file: T; path: string; target: string }[] = [];
+  for (const { path, file } of valid) {
+    let target = path;
+    if (used.has(foldPathKey(target))) {
+      let n = 2;
+      do {
+        target = numberedPath(path, n);
+        n += 1;
+      } while (taken.has(foldPathKey(target)) || used.has(foldPathKey(target)));
+      // A suffix can push a path over a limit: that file is skipped like any other bad path.
+      if (!safeRelativePath(target).ok) {
+        skipped.push(file.path);
+        continue;
+      }
+    }
+    used.add(foldPathKey(target));
+    planned.push({ file, path, target });
+  }
+  return { planned, skipped };
+}
+
 /**
  * The start of a handoff file upload. The type hint is accepted and ignored: every handoff file is stored and served as
  * `application/octet-stream`, download only.
