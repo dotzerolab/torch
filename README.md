@@ -262,7 +262,7 @@ not releases. Each phase gets its own detailed plan when it starts.
 | **P2**  | Handoffs, inbox, notifications                                                         | Done    |
 | **P3**  | MCP server and local companion: [connecting a client](docs/mcp.md)                     | Done    |
 | **P4**  | Cycles, projects, roadmap, triage                                                      | Done    |
-| **P5**  | Linear import                                                                          | Planned |
+| **P5**  | Linear import                                                                          | Done    |
 | **P6**  | GitHub integration and outbound events                                                 | Planned |
 | **P7**  | External connectors, assistant, automations                                            | Planned |
 | **P8**  | White label admin, SSO, deploy readiness                                               | Planned |
