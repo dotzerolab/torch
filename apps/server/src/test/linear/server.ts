@@ -98,6 +98,23 @@ export type FakeLinear = {
 };
 
 /** True for 127.0.0.0/8, `::1` and the same addresses written as IPv4-mapped IPv6. */
+/** Where a stand-in serving its files over TLS listens, as another process is told it. */
+export type StandInAddress = { apiUrl: string; ca: string; port: number; host: string };
+
+/** How the import reaches it: the name of the files leads to this machine and this port, and only that name does. */
+export function httpToStandIn({ apiUrl, ca, port, host }: StandInAddress): ImportHttp {
+  return {
+    apiUrl,
+    fileHosts: [host],
+    localTest: {
+      ca,
+      lookup: (_host, _options, callback) => callback(null, [{ address: '127.0.0.1', family: 4 }]),
+      port,
+      hosts: [host],
+    },
+  };
+}
+
 export function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false;
   const bare = address.replace(/^::ffff:/i, '');
@@ -358,18 +375,12 @@ export async function startFakeLinear(
   return {
     http:
       options.filesTls && options.filesHost
-        ? {
+        ? httpToStandIn({
             apiUrl: url,
-            fileHosts: [options.filesHost],
-            // The name leads to this machine, to the port of the files, and only that name does.
-            localTest: {
-              ca: options.filesTls.cert,
-              lookup: (_host, _options, callback) =>
-                callback(null, [{ address: '127.0.0.1', family: 4 }]),
-              port: filePort,
-              hosts: [options.filesHost],
-            },
-          }
+            ca: options.filesTls.cert,
+            port: filePort,
+            host: options.filesHost,
+          })
         : { apiUrl: url, fileHosts: [`127.0.0.1:${filePort}`], localTest: {} },
     url,
     requests,

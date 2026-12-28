@@ -16,6 +16,7 @@ import {
   team,
   workflowState,
 } from '@torch/shared/db/schema';
+import type { ImportCounts } from '@torch/shared/import-access';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { at } from '../test/linear/fixtures.ts';
@@ -132,7 +133,7 @@ describe.skipIf(!databaseUrl)('the whole move, every team (Postgres)', () => {
     expect(await placesWithTheKey(m)).toEqual([]);
 
     const done = await m.run('import', m.options(CHOSEN), dry.run.id);
-    const counts = done.report?.counts ?? {};
+    const counts: Partial<ImportCounts> = done.report?.counts ?? {};
     expect(
       Object.fromEntries(
         Object.entries(counts).map(([kind, n]) => [kind, [n.found, n.create, n.skipped]]),
@@ -409,7 +410,7 @@ describe.skipIf(!databaseUrl)('the whole move, two of the teams (Postgres)', () 
 
   it('brings their things and nothing else, ends, and the key is nowhere', async () => {
     const { done } = await m.move(m.options(['team-eng', 'team-old']));
-    const counts = done.report?.counts ?? {};
+    const counts: Partial<ImportCounts> = done.report?.counts ?? {};
     const created = Object.fromEntries(
       Object.entries(counts)
         .filter(([kind]) => kind !== 'user')

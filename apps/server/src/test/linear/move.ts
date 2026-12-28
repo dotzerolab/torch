@@ -13,6 +13,7 @@ import { eq, sql } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import type { Db } from '../../db.ts';
 import { createFakeStorage } from '../../files/fake-storage.ts';
+import type { FileStorage } from '../../files/storage.ts';
 import { createImportPhases } from '../../import/phases.ts';
 import { createImportRunner } from '../../import/runs/runner.ts';
 import { makeSelfSignedCertificate } from '../../oauth/test-tls.ts';
@@ -58,7 +59,12 @@ function shapesFrom(db: Db): typeof fetch {
   };
 }
 
-export async function startMove(db: Db, world: LinearWorld = smallWorld()) {
+export async function startMove(
+  db: Db,
+  world: LinearWorld = smallWorld(),
+  /** A storage that other processes reach too, for the tests that have one; in memory otherwise. */
+  over: { storage?: FileStorage } = {},
+) {
   const { orm } = db;
   const { key, cert } = makeSelfSignedCertificate([FILES_HOST]);
   const fake: FakeLinear = await startFakeLinear(
@@ -106,12 +112,13 @@ export async function startMove(db: Db, world: LinearWorld = smallWorld()) {
     }),
   );
 
-  const storage = createFakeStorage();
+  const memory = createFakeStorage();
+  const shared = over.storage ?? memory;
   const accessBus = createAccessBus();
   const app = createAuthTestApp(db, {
     secrets,
     importHttp: fake.http,
-    files: storage,
+    files: shared,
     accessBus,
     electric: { url: 'http://sync.example.test', secret: 'test-sync-secret' },
     fetchUpstream: shapesFrom(db),
@@ -120,7 +127,7 @@ export async function startMove(db: Db, world: LinearWorld = smallWorld()) {
     orm,
     secrets,
     http: fake.http,
-    storage,
+    storage: shared,
     accessBus,
     phases: createImportPhases({
       limits: { maxFileBytes: secrets.maxFileBytes, maxTotalBytes: secrets.maxTotalBytes },
@@ -271,7 +278,7 @@ export async function startMove(db: Db, world: LinearWorld = smallWorld()) {
     base,
     fake,
     fixture,
-    storage,
+    storage: memory,
     secrets,
     app,
     runner,
