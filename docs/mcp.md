@@ -95,7 +95,8 @@ batch (an array) is refused with `400`, and the `Mcp-Method` and `Mcp-Name` head
 28 tools, listed here by what they do. Lists are short by default: pass `detail: true` to add the texts, and pass
 `nextCursor` back as `cursor` for the next page; a cursor that is not one the server made, and a text with a NUL
 character, are refused as `invalid_input`. Tool failures come back as results with `isError: true` and
-`{ error, message }`; something that does not exist and something you may not see are the same `not_found`.
+`{ error, message }`; something that does not exist and something you may not see are the same `not_found`. Arguments
+that do not fit a tool's schema are `invalid_input` too, naming the fields and never repeating what was sent.
 
 **Long texts in lists are cut.** In an answer that holds many objects (`issue_search`, `view_run`, `cycle_get`,
 `project_list`, `handoff_inbox`, `handoff_sent`), a description, summary or body longer than 200 characters shows its
