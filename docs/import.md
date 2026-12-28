@@ -118,7 +118,7 @@ local stand-in in place of Linear, so **without the network and without Linear's
 | Check | about 30 to 90 seconds |
 | Import: read, plan, write and publish, copy 10,000 files (2.4 GB) | about 2 to 4 minutes |
 | Writing and publishing alone, while people go on working | 40 to 60 seconds |
-| A second check and import with nothing changed | 2.5 to 3 minutes |
+| A second check and import with nothing changed | 2 to 3 minutes |
 | Server memory above idle | up to 350 MB |
 | Meanwhile: listing and changing issues (95th percentile) | under 100 ms |
 | Meanwhile: a change reaching another browser | under 100 ms |

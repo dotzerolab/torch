@@ -24,6 +24,7 @@ import { type Move, startMove } from '../test/linear/move.ts';
 import { callTool, connectMcp } from '../test/mcp.ts';
 import { makePersonalToken } from '../test/member-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
+import { spyOnPool } from '../test/statement-spy.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -125,6 +126,8 @@ describe.skipIf(!databaseUrl)('the whole move, every team (Postgres)', () => {
   const CHOSEN = ['team-eng', 'team-ops', 'team-lab', 'team-old'];
 
   it('counts what arrived, and the key is nowhere at any step', async () => {
+    // A workspace this small is never worth counting: no statement asks for statistics, from start to end.
+    const spy = spyOnPool(m.db.pool);
     await m.connect();
     const dry = await m.run('dry_run', m.options(CHOSEN));
     // The key is in its row here, sealed, waiting for the import.
@@ -133,6 +136,8 @@ describe.skipIf(!databaseUrl)('the whole move, every team (Postgres)', () => {
     expect(await placesWithTheKey(m)).toEqual([]);
 
     const done = await m.run('import', m.options(CHOSEN), dry.run.id);
+    spy.stop();
+    expect(spy.statements.filter(({ text }) => /^\s*analyze\b/i.test(text))).toEqual([]);
     const counts: Partial<ImportCounts> = done.report?.counts ?? {};
     expect(
       Object.fromEntries(

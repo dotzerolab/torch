@@ -83,6 +83,10 @@ describe.skipIf(!databaseUrl)(`a move of ${SIZE.issues} issues (Postgres)`, () =
     const { done } = await m.move(choice);
     expect(checked).toBeGreaterThan(50);
     expect(lookups()).toEqual([]);
+    // Large enough to be counted: each table the move fills is asked for.
+    expect(
+      new Set(spy.statements.flatMap(({ text }) => /^analyze "(\w+)"/.exec(text)?.[1] ?? [])),
+    ).toEqual(new Set(['import_item', 'issue', 'comment', 'external_ref']));
 
     const counts = done.report?.counts;
     expect([counts?.issue.create, counts?.comment.create, counts?.team.create]).toEqual([

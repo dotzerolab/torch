@@ -16,13 +16,21 @@ const TABLES = {
 } as const;
 
 /**
+ * The rows that must just have been brought for statistics to be worth asking: over fewer, a wrong plan costs nothing,
+ * while ANALYZE costs the same pass after pass.
+ */
+export const ENOUGH_ROWS = 1_000;
+
+/**
  * Outside a transaction, one table at a time. It only reads a sample, and it must never end a run: a role that does not
  * own a table is warned and skipped by the database, and any other refusal leaves the statistics to the server.
  */
 export async function gatherStatistics(
   orm: Pick<Orm, 'execute'>,
   filled: keyof typeof TABLES,
+  rows: number,
 ): Promise<void> {
+  if (rows < ENOUGH_ROWS) return;
   for (const table of TABLES[filled]) {
     try {
       await orm.execute(sql`analyze ${sql.identifier(table)}`);
