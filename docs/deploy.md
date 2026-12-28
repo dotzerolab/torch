@@ -263,6 +263,13 @@ shown again and never written to a log.
   that cannot reach the other tool or the database waits five minutes and tries again, five times; a refused or expired key
   pauses it until a key of the same organization is typed.
 
+**Doing a move.** [Moving a workspace from Linear](import.md) has the steps, who will see what, and the list to tick
+before the first real import; back up the database and the file storage and restore them once before it, since a backup is
+the only way back. While an import runs, run **one** server process (publishing a team ends the open sync requests of the
+process that publishes it), kept up by its supervisor. A machine of the recommended size (4 GB) is enough. The server's
+role must own the tables (run the migrations with the same `DATABASE_URL`): a first import runs `ANALYZE` on what it
+fills, and without ownership PostgreSQL skips it with a warning and the import can be many times slower.
+
 **Going back from the import tables.** Migration 0018 only adds: five tables (`import_connection`, `import_run`,
 `import_item`, `import_note`, `embedded_file`) and two nullable columns (`external_ref.base`, `team.moving_from`). It
 changes no existing row, so the previous version of the server runs on the new schema as it is. To go back, revert the
