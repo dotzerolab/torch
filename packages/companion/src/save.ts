@@ -71,6 +71,12 @@ export function saveTarget(
     .map((base) => relative(base, resolve(base, saveTo)))
     .find((path) => inside(path));
   if (!target) throw new LocalRefusal('save_to must name a folder inside the save folder');
+  // A folder literally named `~` invites a later "remove ~" that takes the home folder with it.
+  if (target.split(sep).some((name) => name.startsWith('~'))) {
+    throw new LocalRefusal(
+      'save_to may not name a folder starting with ~: give a path from the save folder',
+    );
+  }
   if (hidden(target)) {
     throw new LocalRefusal(
       'save_to may not go through a hidden folder (a name starting with a dot)',
@@ -215,6 +221,7 @@ export async function savePackage({
     const names = file.path.split('/');
     let reason: string | undefined;
     if (names.some(isGit)) reason = '.git folders are not saved';
+    else if (names.includes('~')) reason = 'a shell reads the name ~ as the home folder';
     else if (platform === 'win32' && names.some(windowsReads)) {
       reason = 'Windows would read this name as something else';
     }

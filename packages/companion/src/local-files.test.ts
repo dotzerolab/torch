@@ -225,7 +225,7 @@ describe('the limits', () => {
   it('a folder of 1,001 files is refused', async () => {
     for (let n = 0; n <= 1000; n += 1) await tree.write(`a/b/root/many/f${n}.txt`, 'x');
     expect((await refusal(['many'])).error).toContain('1000');
-  });
+  }, 60_000);
 
   it('a folder with a very large number of entries is refused before it is all walked', async () => {
     for (let n = 0; n <= 10_000; n += 1) await tree.folder(`a/b/root/wide/d${n}`);

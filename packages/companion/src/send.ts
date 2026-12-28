@@ -6,7 +6,7 @@ import { handoff_send } from '@torch/mcp';
 import { z } from 'zod';
 import type { CompanionConfig } from './config.ts';
 import { collectFiles, type Found, LocalRefusal, MAX_FILES, openChecked } from './local-files.ts';
-import type { RemoteClient } from './remote.ts';
+import { type RemoteClient, RemoteError } from './remote.ts';
 import { failed } from './results.ts';
 import { type Upload, uploadFile } from './upload.ts';
 
@@ -52,6 +52,12 @@ function refusalOf(result: CallToolResult): { error: string; message: string } {
 }
 
 const NOT_SENT = 'No handoff was sent.';
+
+/** The text of a refusal made to be shown, ending in one full stop; any other error may hold a path or an address. */
+function shownMessage(error: unknown): string {
+  const safe = error instanceof LocalRefusal || error instanceof RemoteError;
+  return `${safe ? error.message.replace(/\.+$/, '') : 'The local companion failed'}.`;
+}
 
 export function createSender(
   remote: RemoteClient,
@@ -116,8 +122,7 @@ export function createSender(
           ids.push(await stage(file));
           uploaded.push(file.shown);
         } catch (error) {
-          if (!(error instanceof Error)) throw error;
-          return failed(`${error.message}. ${NOT_SENT}`, { path: file.shown, uploaded });
+          return failed(`${shownMessage(error)} ${NOT_SENT}`, { path: file.shown, uploaded });
         }
       }
       if (key !== undefined) staged.set(key, { signature, ids });
@@ -131,9 +136,8 @@ export function createSender(
         { timeoutMs: SEND_TIMEOUT_MS },
       );
     } catch (error) {
-      if (!(error instanceof Error)) throw error;
       return failed(
-        `${error.message} It is not known whether the handoff was sent: look at handoff_sent before trying again, or send again with the same idempotency_key.`,
+        `${shownMessage(error)} It is not known whether the handoff was sent: look at handoff_sent before trying again, or send again with the same idempotency_key.`,
         { uploaded },
       );
     }

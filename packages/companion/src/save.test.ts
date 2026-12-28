@@ -109,6 +109,13 @@ describe('the folder of a save', () => {
     },
   );
 
+  it.each(['~', '~/Downloads/x', 'a/~', '~other/x'])(
+    'refuses %j: a folder of that name would read as a home folder',
+    (saveTo) => {
+      expect(() => target(saveTo)).toThrow(/~/);
+    },
+  );
+
   it('says how to set a save folder when there is none', () => {
     expect(() => target('x', config(null))).toThrow(/--save-dir/);
   });
@@ -211,6 +218,20 @@ describe('saving a package', () => {
     expect(Object.keys(await tree_(result.dir))).toEqual(['handoff.md']);
     expect(result.skipped).toEqual([{ path, reason: expect.stringContaining('.git') }]);
     expect(asked).toEqual([]);
+  });
+
+  it.each(['~', '~/x.txt', 'a/~/x'])(
+    'skips %s: a name a shell reads as the home folder',
+    async (path) => {
+      const result = await save([[path, 'x']]);
+      expect(Object.keys(await tree_(result.dir))).toEqual(['handoff.md']);
+      expect(result.skipped).toEqual([{ path, reason: expect.stringContaining('~') }]);
+    },
+  );
+
+  it('keeps an editor file whose name only starts like that', async () => {
+    const result = await save([['~$notes.docx', 'x']]);
+    expect(result.skipped).toEqual([]);
   });
 
   it('keeps names that only look like .git', async () => {

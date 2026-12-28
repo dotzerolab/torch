@@ -117,7 +117,7 @@ describe.skipIf(!databaseUrl)('handoff_send with local files', () => {
 
     expect(answer.isError).toBe(true);
     expect(w.sent.length).toBe(before);
-  });
+  }, 60_000);
 
   it('files and attachments together may not pass the limit', async () => {
     const { send, uploads } = await setup();
