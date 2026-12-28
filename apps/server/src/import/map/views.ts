@@ -152,7 +152,8 @@ export function mapView(item: SourceItem, ctx: MapContext): Mapped {
   const skip = (reason: string) => ({
     skip: noteOf('view_skipped', 'warning', 'view', {
       teamExternalId: teamExt,
-      identifier: name.text,
+      // A personal view is read by its owner alone, and the report by every administrator.
+      identifier: p.shared === true ? name.text : null,
       data: { reason },
     }),
   });

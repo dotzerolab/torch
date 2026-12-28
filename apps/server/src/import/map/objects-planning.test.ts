@@ -597,6 +597,18 @@ describe.skipIf(!databaseUrl)(
         }
       });
 
+      // A personal view is read by its owner alone, and the report by every administrator.
+      it('a personal view that is left out is not named', () => {
+        const ctx = build();
+        const personal = (payload: Record<string, unknown>) =>
+          mapView(clone(item('view', 'view-personal'), payload), ctx);
+        for (const payload of [{}, { team: { id: 'team-eng' }, modelName: 'Project' }]) {
+          expect(personal(payload)).toMatchObject({
+            skip: { code: 'view_skipped', identifier: null },
+          });
+        }
+      });
+
       it('anything the views here cannot say is left out with its name', () => {
         const ctx = build();
         expect(mapView(item('view', 'view-workspace'), ctx)).toMatchObject({
