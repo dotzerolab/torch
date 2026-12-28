@@ -52,7 +52,7 @@ const ALL_COUNTS = {
   relation: { found: 9, create: 6, update: 0, same: 0, conflict: 0, skipped: 3 },
   comment: { found: 60, create: 50, update: 0, same: 0, conflict: 0, skipped: 10 },
   link: { found: 6, create: 6, update: 0, same: 0, conflict: 0, skipped: 0 },
-  view: { found: 6, create: 3, update: 0, same: 0, conflict: 0, skipped: 3 },
+  view: { found: 6, create: 2, update: 0, same: 0, conflict: 0, skipped: 4 },
   template: { found: 6, create: 2, update: 0, same: 0, conflict: 0, skipped: 4 },
 };
 

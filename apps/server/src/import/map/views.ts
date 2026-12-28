@@ -157,8 +157,10 @@ export function mapView(item: SourceItem, ctx: MapContext): Mapped {
     }),
   });
   if (str(p.modelName) !== 'Issue') return skip(`model ${str(p.modelName)}`);
-  const team = teamExt ? ctx.teams.get(teamExt) : undefined;
-  if (teamExt && (!team || team.blocked)) return skip('team');
+  // A view here belongs to a team, and no screen lists one that has none: stored, nobody would ever see it.
+  if (!teamExt) return skip('no_team');
+  const team = ctx.teams.get(teamExt);
+  if (!team || team.blocked) return skip('team');
   let filters: ViewFilter;
   try {
     filters = convertFilter(p.filterData, ctx);
@@ -185,7 +187,7 @@ export function mapView(item: SourceItem, ctx: MapContext): Mapped {
     teamExternalId: teamExt,
     url: null,
     fields: {
-      teamId: team?.id ?? null,
+      teamId: team.id,
       ownerId: owner && owner.how !== 'service' ? owner.memberId : null,
       name: name.text,
       filters,
