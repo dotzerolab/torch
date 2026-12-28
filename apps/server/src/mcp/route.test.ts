@@ -610,11 +610,14 @@ describe.skipIf(!databaseUrl)('the /mcp endpoint', () => {
         content: { text: string }[];
       };
       expect(result.isError).toBe(true);
-      // The message names the field, not what was sent.
+      // The message names the field and the rule, not what was sent.
       expect(JSON.parse(result.content[0]?.text ?? '')).toEqual({
         error: 'invalid_input',
-        message: 'These arguments are not valid: limit.',
+        message: expect.stringMatching(
+          /^These arguments are not valid: limit \(Too big: expected number to be <=\d+\)\.$/,
+        ),
       });
+      expect(result.content[0]?.text).not.toContain('text-marker');
     }
     expect(runs).toEqual([]);
   });
