@@ -54,41 +54,90 @@ const INITIATIVE = [
 ];
 const WORKSPACE_DOCUMENT = ['cmt-doc-2', 'doc-workspace'];
 
+const marked = markedWorld();
+const byToken = new Map(marked.marks.map((mark) => [mark.token, mark]));
+const terms = marked.marks.filter((m) => m.kind === 'issue').map((m) => m.token);
+
+const found = (reach: Reach, door: keyof Reach): Mark[] =>
+  [...reach[door]].map((token) => byToken.get(token) as Mark);
+
+/** The teams whose own content one door gave: an object shared between teams says nothing about which one. */
+const teamsReached = (reach: Reach, door: keyof Reach): SourceTeam[] =>
+  [
+    ...new Set(
+      found(reach, door).flatMap((mark) =>
+        Array.isArray(mark.home) && mark.home.length === 1 ? mark.home : [],
+      ),
+    ),
+  ].sort();
+
+/** Everything this person reached and may not, by the source id of the object; the same object once. */
+const beyond = (who: Who, person: Person, reach: Reach): string[] => {
+  const out = new Set<string>();
+  for (const door of [...DOORS, 'directory'] as const)
+    for (const mark of found(reach, door))
+      if (!mayReach(who, person, mark, door)) out.add(mark.externalId);
+  return [...out].sort();
+};
+
+/** Each person, door by door: the teams reached equal the table, and nothing outside what they may reach. */
+async function sweep(
+  m: Move,
+  table: Partial<Record<Who, Person>>,
+  beyondExpected: Partial<Record<Who, string[]>>,
+) {
+  const reached = new Map<Who, Reach>();
+  for (const [who, person] of Object.entries(table) as [Who, Person][]) {
+    const reach = await reachOf(m, who, terms, marked.markOf);
+    reached.set(who, reach);
+    const admin = who === 'owner' || who === 'admin';
+    const teams = teamsOf(person);
+    for (const door of ['rest', 'sync', 'search', 'mcp', 'files'] as const)
+      expect({ who, door, teams: teamsReached(reach, door) }).toEqual({ who, door, teams });
+    // The report is for owners and administrators, and says nothing of the content of a team they do not see.
+    expect({ who, door: 'report', teams: teamsReached(reach, 'report') }).toEqual({
+      who,
+      door: 'report',
+      teams: admin ? teams : [],
+    });
+    expect({ who, beyond: beyond(who, person, reach) }).toEqual({
+      who,
+      beyond: beyondExpected[who] ?? [],
+    });
+    // Nobody reaches the personal document, the private initiative's own texts or a team that was not chosen.
+    for (const door of DOORS)
+      for (const mark of found(reach, door)) {
+        expect(mark.externalId).not.toBe('doc-personal');
+        expect(['iu-ops-1', 'cmt-ini-2']).not.toContain(mark.externalId);
+        expect(mark.home).not.toEqual(['long']);
+      }
+  }
+  return reached;
+}
+
+async function exposureOf(m: Move, runId: string): Promise<Record<string, string[]>> {
+  const detail = await m.readRun(runId);
+  return Object.fromEntries(
+    (detail.report?.exposure ?? [])
+      .filter((e) => e.extra.length > 0)
+      .map((e) => [e.teamExternalId, e.extra.map((x) => x.memberId).sort()]),
+  );
+}
+const idsIn = (m: Move, ...who: Who[]) => who.map((w) => m.idOf(w)).sort();
+
+const guestsOfTheSource = (list: string[]) => list.filter((id) => !id.startsWith('lbl-'));
+
 describe.skipIf(!databaseUrl)('who sees what after a move (Postgres)', () => {
   const database = useSharedDatabase();
-  const marked = markedWorld();
-  const byToken = new Map(marked.marks.map((mark) => [mark.token, mark]));
-  const terms = marked.marks.filter((m) => m.kind === 'issue').map((m) => m.token);
   let m: Move;
 
   beforeAll(async () => {
-    m = await startMove(database(), marked.world);
+    // A world of its own: a test changes it the way people change the source.
+    m = await startMove(database(), markedWorld().world);
   });
   afterAll(async () => {
     await m.stop();
   });
-
-  const found = (reach: Reach, door: keyof Reach): Mark[] =>
-    [...reach[door]].map((token) => byToken.get(token) as Mark);
-
-  /** The teams whose own content one door gave: an object shared between teams says nothing about which one. */
-  const teamsReached = (reach: Reach, door: keyof Reach): SourceTeam[] =>
-    [
-      ...new Set(
-        found(reach, door).flatMap((mark) =>
-          Array.isArray(mark.home) && mark.home.length === 1 ? mark.home : [],
-        ),
-      ),
-    ].sort();
-
-  /** Everything this person reached and may not, by the source id of the object; the same object once. */
-  const beyond = (who: Who, person: Person, reach: Reach): string[] => {
-    const out = new Set<string>();
-    for (const door of [...DOORS, 'directory'] as const)
-      for (const mark of found(reach, door))
-        if (!mayReach(who, person, mark, door)) out.add(mark.externalId);
-    return [...out].sort();
-  };
 
   async function teamId(key: string): Promise<string> {
     const [row] = await m.orm
@@ -99,59 +148,18 @@ describe.skipIf(!databaseUrl)('who sees what after a move (Postgres)', () => {
     return row.id;
   }
 
-  async function exposureOf(runId: string): Promise<Record<string, string[]>> {
-    const detail = await m.readRun(runId);
-    return Object.fromEntries(
-      (detail.report?.exposure ?? [])
-        .filter((e) => e.extra.length > 0)
-        .map((e) => [e.teamExternalId, e.extra.map((x) => x.memberId).sort()]),
-    );
-  }
-  const ids = (...who: Who[]) => who.map((w) => m.idOf(w)).sort();
-
-  /** Each person, door by door: the teams reached equal the table, and nothing outside what they may reach. */
-  async function sweep(
-    table: Partial<Record<Who, Person>>,
-    beyondExpected: Partial<Record<Who, string[]>>,
-  ) {
-    const reached = new Map<Who, Reach>();
-    for (const [who, person] of Object.entries(table) as [Who, Person][]) {
-      const reach = await reachOf(m, who, terms, marked.markOf);
-      reached.set(who, reach);
-      const admin = who === 'owner' || who === 'admin';
-      const teams = teamsOf(person);
-      for (const door of ['rest', 'sync', 'search', 'mcp', 'files'] as const)
-        expect({ who, door, teams: teamsReached(reach, door) }).toEqual({ who, door, teams });
-      // The report is for owners and administrators, and says nothing of the content of a team they do not see.
-      expect({ who, door: 'report', teams: teamsReached(reach, 'report') }).toEqual({
-        who,
-        door: 'report',
-        teams: admin ? teams : [],
-      });
-      expect({ who, beyond: beyond(who, person, reach) }).toEqual({
-        who,
-        beyond: beyondExpected[who] ?? [],
-      });
-      // Nobody reaches the personal document, the private initiative's own texts or a team that was not chosen.
-      for (const door of DOORS)
-        for (const mark of found(reach, door)) {
-          expect(mark.externalId).not.toBe('doc-personal');
-          expect(['iu-ops-1', 'cmt-ini-2']).not.toContain(mark.externalId);
-          expect(mark.home).not.toEqual(['long']);
-        }
-    }
-    return reached;
-  }
+  const ids = (...who: Who[]) => idsIn(m, ...who);
 
   it('after the first move: person by door', async () => {
     const { dry, done } = await m.move(m.options(CHOSEN));
     // The report names who will see a team here and does not there: the outsider in the public teams, and the guest of
     // the source, a member here, in the retired team.
     const named = { 'team-eng': ids('stranger'), 'team-old': ids('linearGuest', 'stranger') };
-    expect(await exposureOf(dry.run.id)).toEqual(named);
-    expect(await exposureOf(done.run.id)).toEqual(named);
+    expect(await exposureOf(m, dry.run.id)).toEqual(named);
+    expect(await exposureOf(m, done.run.id)).toEqual(named);
 
     const reached = await sweep(
+      m,
       {
         owner: { source: ['eng', 'lab', 'old', 'ops'], named: [], there: 'member' },
         admin: { source: ['eng', 'old'], named: [], there: 'member' },
@@ -163,10 +171,7 @@ describe.skipIf(!databaseUrl)('who sees what after a move (Postgres)', () => {
       {
         guest: [...WORKSPACE_DOCUMENT].sort(),
         // The labels of the workspace are read by the guests of the source too.
-        linearGuest: [
-          ...INITIATIVE.filter((id) => !id.startsWith('lbl-')),
-          ...WORKSPACE_DOCUMENT,
-        ].sort(),
+        linearGuest: [...guestsOfTheSource(INITIATIVE), ...WORKSPACE_DOCUMENT].sort(),
         stranger: [...INITIATIVE, ...WORKSPACE_DOCUMENT].sort(),
       },
     );
@@ -267,14 +272,15 @@ describe.skipIf(!databaseUrl)('who sees what after a move (Postgres)', () => {
       // The list is made before the write takes Farah out of the lab, so it names them once more: over, never under.
       'team-lab': ids('farah'),
     };
-    expect(await exposureOf(dry.run.id)).toEqual(named);
-    expect(await exposureOf(done.run.id)).toEqual(named);
+    expect(await exposureOf(m, dry.run.id)).toEqual(named);
+    expect(await exposureOf(m, done.run.id)).toEqual(named);
     const [engNow] = await m.orm.select().from(team).where(eq(team.id, eng));
     const [opsNow] = await m.orm.select().from(team).where(eq(team.id, ops));
     expect([engNow?.private, opsNow?.private]).toEqual([true, false]);
     expect(await labMembers()).toEqual(ids('owner'));
 
     await sweep(
+      m,
       {
         owner: { source: ['eng', 'lab', 'old', 'ops'], named: [], there: 'member' },
         admin: { source: ['eng', 'old'], named: ['ops'], there: 'member' },
@@ -288,12 +294,100 @@ describe.skipIf(!databaseUrl)('who sees what after a move (Postgres)', () => {
       {
         // The workspace document stays in the team that turned private: who is not in it any more no longer reads it.
         guest: [...WORKSPACE_DOCUMENT].sort(),
-        linearGuest: [
-          ...INITIATIVE.filter((id) => !id.startsWith('lbl-')),
-          ...WORKSPACE_DOCUMENT,
-        ].sort(),
+        linearGuest: [...guestsOfTheSource(INITIATIVE), ...WORKSPACE_DOCUMENT].sort(),
         stranger: [...INITIATIVE].sort(),
       },
     );
+  }, 600_000);
+});
+
+// Most people bring some teams first. What the chosen teams share with the others (a project, a relation, a parent, an
+// initiative led by another team, the states and labels a sub-team takes from its parent) must neither stop the move nor
+// bring anything of the others with it.
+describe.skipIf(!databaseUrl).each([
+  {
+    left: 'the operations team and its lab',
+    chosen: ['team-eng', 'team-old'],
+    named: ['team-eng', 'team-old'],
+    table: {
+      owner: { source: ['eng', 'old'], named: [], there: 'member' },
+      admin: { source: ['eng', 'old'], named: [], there: 'member' },
+      member: { source: ['eng', 'old'], named: [], there: 'member' },
+      guest: { source: ['eng'], named: [], there: 'guest' },
+      linearGuest: { source: ['eng'], named: ['old'], there: 'guest' },
+      stranger: { source: [], named: ['eng', 'old'], there: 'none' },
+    },
+    beyond: {
+      guest: [...WORKSPACE_DOCUMENT].sort(),
+      linearGuest: [...guestsOfTheSource(INITIATIVE), ...WORKSPACE_DOCUMENT].sort(),
+      stranger: [...INITIATIVE, ...WORKSPACE_DOCUMENT].sort(),
+    },
+  },
+  {
+    left: 'the engineering team, which leads an initiative and holds a parent issue',
+    chosen: ['team-ops', 'team-lab', 'team-old'],
+    named: ['team-old'],
+    table: {
+      owner: { source: ['lab', 'old', 'ops'], named: [], there: 'member' },
+      admin: { source: ['old'], named: [], there: 'member' },
+      member: { source: ['old'], named: [], there: 'member' },
+      guest: { source: [], named: [], there: 'guest' },
+      linearGuest: { source: [], named: ['old'], there: 'guest' },
+      stranger: { source: [], named: ['old'], there: 'none' },
+    },
+    // No team was picked for the documents of the workspace: none comes over.
+    beyond: {
+      linearGuest: guestsOfTheSource(INITIATIVE),
+      stranger: INITIATIVE,
+    },
+  },
+] as const)('who sees what after a move that leaves out $left (Postgres)', (choice) => {
+  const database = useSharedDatabase();
+  let m: Move;
+
+  beforeAll(async () => {
+    // A world of its own: a test changes it the way people change the source.
+    m = await startMove(database(), markedWorld().world);
+  });
+  afterAll(async () => {
+    await m.stop();
+  });
+
+  it('the move ends, person by door, and nothing of the others is stored', async () => {
+    const { dry, done } = await m.move(m.options(choice.chosen));
+    const expected = Object.fromEntries(
+      choice.named.map((t) => [
+        t,
+        t === 'team-old' ? idsIn(m, 'linearGuest', 'stranger') : idsIn(m, 'stranger'),
+      ]),
+    );
+    expect(await exposureOf(m, dry.run.id)).toEqual(expected);
+    expect(await exposureOf(m, done.run.id)).toEqual(expected);
+
+    await sweep(
+      m,
+      choice.table as unknown as Partial<Record<Who, Person>>,
+      choice.beyond as Partial<Record<Who, string[]>>,
+    );
+
+    // In no table at all, not only behind the doors: a mark of a team that was left out.
+    const taken = new Set(choice.chosen.map((id) => id.replace('team-', '')));
+    const left = marked.marks.filter(
+      (mark) => Array.isArray(mark.home) && !mark.home.some((t) => taken.has(t)),
+    );
+    expect(left.length).toBeGreaterThan(0);
+    const tables = await m.db.pool.query<{ tablename: string }>(
+      `select tablename from pg_tables where schemaname = 'public'`,
+    );
+    const stored: string[] = [];
+    for (const { tablename } of tables.rows) {
+      const rows = await m.db.pool.query<{ row: string }>(
+        `select t::text as row from "${tablename}" t`,
+      );
+      const text = rows.rows.map((r) => r.row).join('\n');
+      for (const mark of left)
+        if (text.includes(mark.token)) stored.push(`${tablename}: ${mark.externalId}`);
+    }
+    expect(stored).toEqual([]);
   }, 600_000);
 });
