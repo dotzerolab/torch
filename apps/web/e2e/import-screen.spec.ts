@@ -2,11 +2,14 @@
 // this checkout (a second server in this process, see `startImportStack`), and the local stand-in of the source. No address of
 // the real source is ever reachable from here, and the spec refuses to run when the stack's own server could reach it.
 // What the screen does with a finished import (the import, a second run, finishing a move) is not here yet.
-import { expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
+import { readStorageConfig } from '../../server/src/files/config.ts';
+import { createS3Storage } from '../../server/src/files/storage.ts';
 import { type ImportStack, startImportStack } from '../../server/src/test/import-stack.ts';
 import { editIssue } from '../../server/src/test/linear/fixtures.ts';
 import { issueTitle, renameIssue } from './helpers/issues.ts';
+import { clearMailbox, latestInviteLink } from './helpers/mailpit.ts';
 import { addSecondWorkspace } from './helpers/second-workspace.ts';
 import { openSessionAs } from './helpers/session.ts';
 
@@ -20,10 +23,17 @@ let stack: ImportStack;
 
 test.beforeAll(async () => {
   // The servers of the stacks run without a key (see playwright.config.ts), so only this file's server holds one and runs runs.
+  // The storage of the stack's own server: a picture an import copied is then served like any other.
+  const config = readStorageConfig({
+    ...process.env,
+    S3_BUCKET: process.env.E2E_S3_BUCKET || 'e2e-attachments',
+  });
+  if (!config) throw new Error('e2e needs the storage service (S3_ENDPOINT)');
   stack = await startImportStack({
     databaseUrl: process.env.DATABASE_URL as string,
     port: STACK_PORT,
     appUrl: WEB,
+    storage: createS3Storage(config),
   });
 });
 
@@ -50,6 +60,19 @@ async function routeImport(page: Page, sent: string[]) {
     sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ''}`);
     const response = await route.fetch({ url: request.url().replace(WEB, stack.url) });
     await route.fulfill({ response });
+  });
+}
+
+/**
+ * A file that was not copied is answered with its address at the source. The browser must never follow it: the file route
+ * is asked here first, and such an answer is dropped.
+ */
+async function neverTheSource(context: BrowserContext) {
+  await context.route(/\/api\/w\/[^/]+\/files\//, async (route) => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    const target = response.headers().location ?? '';
+    if (/^https?:\/\/[^/]*linear\.app/.test(target)) await route.abort();
+    else await route.fulfill({ response });
   });
 }
 
@@ -210,14 +233,31 @@ test('an owner connects, chooses teams, checks, corrects two people and checks a
   await context.close();
 });
 
-test('a whole import: confirm, import, read the history, change on both sides, import again, finish the move, a new issue', async ({
+/** Somebody of the source who has no account here: the import keeps their issues, an invite lets them in. */
+const COLLEAGUE = 'farah.haddad@example.test';
+
+test('a whole import: confirm, import, read the history and its picture, invite a person who finds their issue, change on both sides, import again, finish the move, a new issue', async ({
   browser,
   baseURL,
 }) => {
   test.setTimeout(300_000);
   const context = await browser.newContext({ baseURL });
+  await neverTheSource(context);
   await openSessionAs(context, baseURL, 'owner');
   const second = await addSecondWorkspace(context);
+  await clearMailbox(COLLEAGUE);
+  // The issue of this story gets a picture in its text and somebody to work on it.
+  const { world } = stack.fake;
+  const sold = world.issues.find((issue) => issue.title === 'Sell the shelving');
+  const colleague = world.users.find((user) => user.email === COLLEAGUE);
+  if (!sold || !colleague) throw new Error('the stand-in has no such issue or person');
+  editIssue(world, sold.id, {
+    description: 'The shelf to sell: ![the shelf](FILES://pixel.png)',
+    assigneeId: colleague.id,
+  });
+  const last = Math.max(
+    ...world.issues.filter((i) => i.teamId === sold.teamId).map((i) => i.number as number),
+  );
   // Only one team of the source is imported here, with the world of the stand-in as it is: what hangs on the other teams
   // (initiatives, views, relations) is part of what a choice of some teams meets.
   try {
@@ -277,12 +317,49 @@ test('a whole import: confirm, import, read the history, change on both sides, i
     const number = ((await imported.textContent()) ?? '').match(/OLD-(\d+)/)?.[1];
     if (!number) throw new Error('the history line has no number');
     await expect(history.filter({ hasText: /imported this/ })).toHaveCount(0);
+    // The picture in its text was copied, and this server serves it.
+    const picture = page.getByRole('img', { name: 'the shelf' }).first();
+    await expect(picture).toBeVisible({ timeout: SYNC_MS });
+    await expect
+      .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+      .toBeGreaterThan(0);
+    expect(await picture.getAttribute('src')).toContain(`/api/w/${second.id}/files/`);
+
+    // The colleague has not joined: invited from the import screen, they find the issue that is theirs.
+    await page.keyboard.press('Escape');
+    await openImportSettings(page);
+    await page
+      .getByTestId('import-invites')
+      .getByRole('button', { name: /Farah Haddad/ })
+      .click();
+    // The form opens filled in once the members page has its list, which over the development server's plain HTTP waits
+    // for a connection behind the open sync requests.
+    const invite = page.getByRole('dialog');
+    await expect(invite.getByLabel('Email', { exact: true })).toHaveValue(COLLEAGUE, {
+      timeout: SYNC_MS,
+    });
+    await expect(invite.getByRole('checkbox', { name: /Archive Crew/ })).toBeChecked();
+    await invite.getByTestId('invite-submit').click();
+    await expect(page.getByTestId(`invite-${COLLEAGUE}`)).toBeVisible({ timeout: SYNC_MS });
+    const joining = await browser.newContext({ baseURL });
+    await neverTheSource(joining);
+    try {
+      const theirs = await joining.newPage();
+      await theirs.goto(await latestInviteLink(COLLEAGUE));
+      await theirs.getByLabel('Your name').fill('Farah Haddad');
+      await theirs.getByTestId('invite-accept').click();
+      await expect(theirs.getByTestId('workspace-name').first()).toContainText(second.name);
+      await theirs
+        .getByRole('navigation', { name: 'Sidebar' })
+        .getByRole('link', { name: 'My issues' })
+        .click();
+      await expect(theirs.getByText('Sell the shelving').first()).toBeVisible({ timeout: SYNC_MS });
+    } finally {
+      await joining.close();
+    }
 
     // Changed here and there: the title of the same issue, on both sides.
-    await page.keyboard.press('Escape');
-    const world = stack.fake.world.issues.find((issue) => issue.title === 'Sell the shelving');
-    if (!world) throw new Error('the stand-in has no such issue');
-    editIssue(stack.fake.world, world.id, { title: 'Sell the shelving (Linear)' });
+    editIssue(world, sold.id, { title: 'Sell the shelving (Linear)' });
     await openTeam(page, 'Archive Crew');
     await renameIssue(page, number, 'Sell the shelving (here)');
     await expect(issueTitle(page, number)).toHaveText('Sell the shelving (here)');
@@ -330,7 +407,9 @@ test('a whole import: confirm, import, read the history, change on both sides, i
     await dialog.getByRole('textbox', { name: 'Title' }).fill('First issue after the move');
     await dialog.getByRole('button', { name: 'Create issue' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByText('First issue after the move')).toBeVisible({ timeout: SYNC_MS });
+    await expect(issueTitle(page, String(last + 1))).toHaveText('First issue after the move', {
+      timeout: SYNC_MS,
+    });
   } finally {
     await second.remove();
     await context.close();
