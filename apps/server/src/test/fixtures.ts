@@ -21,6 +21,15 @@ export function pgErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
+/** A loaded machine can take longer than the server's three seconds to open a connection; a test waits. */
+export const TEST_CONNECT_TIMEOUT_MS = 20_000;
+
+/** A pool of a test database, made to wait that long. The server's own pools are not touched. */
+export function patient<T extends { pool: pg.Pool }>(db: T): T {
+  db.pool.options.connectionTimeoutMillis = TEST_CONNECT_TIMEOUT_MS;
+  return db;
+}
+
 /**
  * Creates `<database in DATABASE_URL>_test_<random>` (the dev database is `torch`, so `torch_test_<random>`;
  * derived, never spelled out, because the white-label gate keeps the product name out of code), migrates
@@ -45,7 +54,7 @@ export async function withTempDatabase<T>(fn: (db: Db, url: string) => Promise<T
   try {
     await admin.query(`create database ${name}`);
     await runMigrations(url.toString());
-    db = createDb(url.toString());
+    db = patient(createDb(url.toString()));
     outcome = { value: await fn(db, url.toString()) };
   } catch (error) {
     outcome = { error };
