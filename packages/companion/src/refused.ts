@@ -26,6 +26,23 @@ export const REFUSED_NAMES = [
   '*.jks',
   '*.tfstate',
   '*.tfstate.backup',
+  '*.env',
+  '.envrc',
+  '.mcp.json',
+  '.yarnrc.yml',
+  '.vault-token',
+  '.dockercfg',
+  '.s3cfg',
+  '.boto',
+  '.my.cnf',
+  '.terraformrc',
+  '*.ppk',
+  '*.p8',
+  '*_history',
+  'secrets',
+  'secrets.*',
+  'service-account*.json',
+  'service_account*.json',
 ] as const;
 
 /** Folders nothing is read from, wherever they are; two names mean one inside the other. */
@@ -38,6 +55,10 @@ export const REFUSED_FOLDERS = [
   '.docker',
   '.azure',
   '.config/gcloud',
+  '.config/gh',
+  '.config/op',
+  '.password-store',
+  '.terraform.d',
 ] as const;
 
 /**

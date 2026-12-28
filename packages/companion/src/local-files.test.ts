@@ -65,6 +65,16 @@ describe('what is collected', () => {
     expect(found.map((file) => [file.as, file.shown])).toEqual([['x.txt', 'second/x.txt']]);
   });
 
+  it('two roots with the same last name are told apart', async () => {
+    await tree.write('one/app/x.txt', 'x');
+    await tree.write('two/app/y.txt', 'y');
+    const found = await files(
+      [tree.at('one/app/x.txt'), tree.at('two/app/y.txt')],
+      [tree.at('one/app'), tree.at('two/app')],
+    );
+    expect(found.map((file) => file.shown)).toEqual(['app (1)/x.txt', 'app (2)/y.txt']);
+  });
+
   it('the same file named twice goes once', async () => {
     expect(await files(['notes.txt', './notes.txt'])).toHaveLength(1);
   });
@@ -178,6 +188,10 @@ describe('secret names', () => {
     '.docker',
     '.azure',
     '.config/gcloud',
+    '.config/gh',
+    '.config/op',
+    '.password-store',
+    '.terraform.d',
   ])(
     'a folder %s is left out whole, its files not named, and refused when named',
     async (folder) => {

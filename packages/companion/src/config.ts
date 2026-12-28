@@ -2,7 +2,8 @@
 // never the value: a value may be a token, or a path of the person's computer.
 import { realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { delimiter, dirname, join, parse, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, parse, relative, resolve } from 'node:path';
+import { foldName } from './refused.ts';
 import { isLoopback } from './urls.ts';
 
 export class ConfigError extends Error {}
@@ -112,13 +113,11 @@ const identity = (path: string): string | null => {
 };
 
 /**
- * True when reading "everything under here" would take in the home folder: the folder is the home folder, one above it,
- * the root of the disk, or another name of one of these. Folders are compared by what they are, not by how they are
- * spelled.
+ * True when reading "everything under here" takes in the home folder: the folder is the home folder, one above it, the
+ * root of the disk, or another name of one of these. Folders are compared by what they are, not by how they are spelled.
  */
-function tooWide(cwd: string, homes: readonly string[]): boolean {
-  const real = folder(cwd);
-  if (!real || dirname(real) === real) return true;
+function holdsHome(real: string, homes: readonly string[]): boolean {
+  if (dirname(real) === real) return true;
   const here = identity(real);
   return homes.some((given) => {
     const home = folder(given) ?? resolve(given);
@@ -130,6 +129,27 @@ function tooWide(cwd: string, homes: readonly string[]): boolean {
       if (dirname(up) === up) return false;
     }
   });
+}
+
+/**
+ * True when the folder is, or lies under, a folder of the home folder that keeps what programs keep for themselves: a
+ * hidden one (settings, keys, caches) or `Library`.
+ */
+function inProgramFolder(real: string, homes: readonly string[]): boolean {
+  const theirs = new Set(homes.map(identity));
+  for (let at = real; dirname(at) !== at; at = dirname(at)) {
+    if (theirs.has(identity(dirname(at)))) {
+      const name = basename(at);
+      return name.startsWith('.') || foldName(name) === 'library';
+    }
+  }
+  return false;
+}
+
+/** True when a folder nobody named may not be read or written without being asked for. */
+function tooWide(cwd: string, homes: readonly string[]): boolean {
+  const real = folder(cwd);
+  return !real || holdsHome(real, homes) || inProgramFolder(real, homes);
 }
 
 export function readCompanionConfig(
@@ -188,7 +208,13 @@ export function readCompanionConfig(
   }
 
   const notes: string[] = [];
-  const why = 'it was started in the home folder, above it, or at the root of the disk';
+  const why =
+    'it was started in the home folder, above it, at the root of the disk, or in a hidden or Library folder of the home folder';
+  if (named.length > 0 && roots.some((root) => holdsHome(root, system.homes))) {
+    notes.push(
+      'A folder given with --root or COMPANION_ROOTS is the home folder or holds it: the whole home folder can be read, except what is refused by name.',
+    );
+  }
   if (roots.length === 0) {
     notes.push(`No folder may be read: ${why}. Add --root <folder> (or set COMPANION_ROOTS).`);
   }

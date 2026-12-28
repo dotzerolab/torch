@@ -1,11 +1,11 @@
 // "Download all": the files of a handoff in one zip, built in the browser. The server answers a manifest (path, size and a
 // signed link per file) and the files travel from the storage to the browser; nothing passes this server.
 //
-// What the zip may hold is decided HERE, not trusted from the manifest: every path is checked again with
-// `planPackagePaths` (the server's own rule), and one that fails (`..`, absolute, drive prefix, backslash, control
-// characters) is skipped, reported and never fetched or written. Two paths that differ only in case or in Unicode
-// normalisation would overwrite each other on extraction: the later one gets a numeric suffix (`notes (2).txt`) that no
-// other file uses. A file that cannot be fetched is reported and the others are still zipped.
+// What the zip may hold is decided HERE, not trusted from the manifest: `planPackagePaths` checks every path again with
+// `safeRelativePath` (the server's own rule) and gives each file its name; one that fails (`..`, absolute, drive prefix,
+// backslash, control characters) is skipped, reported and never fetched or written. Two paths that differ only in case or
+// in Unicode normalisation would overwrite each other on extraction: the later one gets a numeric suffix
+// (`notes (2).txt`) that no other file uses. A file that cannot be fetched is reported and the others are still zipped.
 //
 // The signed links are secrets for ten minutes: this module never logs one, stores one, puts one in an error or returns
 // one (a failure is named by its path alone). Where the browser can write a file as it goes (File System Access API) the

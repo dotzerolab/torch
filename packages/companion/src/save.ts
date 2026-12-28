@@ -45,6 +45,41 @@ const inside = (path: string) =>
   path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 const hidden = (path: string) => path.split(sep).some((name) => name.startsWith('.'));
 
+/** A name as a disk may read it, without the dots and spaces some systems drop at the end. */
+const plain = (name: string) => foldName(name.replace(/[. ]+$/, ''));
+/** A `.git` folder would make the package a repository, with commands of its own. */
+const isGit = (name: string) => plain(name) === '.git';
+/** What is put here may be loaded by the project around it. */
+const isModules = (name: string) => plain(name) === 'node_modules';
+/** Tools read settings, and run commands, from hidden folders and from these files. */
+const isHiddenFolder = (name: string) => name.startsWith('.') && name !== '.' && name !== '..';
+const isToolFile = (name: string) => ['.envrc', '.mcp.json'].includes(plain(name));
+
+const ELSEWHERE = "it can still be downloaded from the handoff's page";
+
+/** Why a file of a package is left out for what it is called, or undefined when it may be saved. */
+function leftOutName(path: string, platform: NodeJS.Platform): string | undefined {
+  const names = path.split('/');
+  const leaf = names.at(-1) as string;
+  if (names.some(isGit)) return '.git folders are not saved';
+  if (names.includes('~')) return 'a shell reads the name ~ as the home folder';
+  if (names.some(isModules)) {
+    return `node_modules is not saved, a project may load it: ${ELSEWHERE}`;
+  }
+  if (names.slice(0, -1).some(isHiddenFolder) || isToolFile(leaf)) {
+    return `a tool may read or run it, so it is not saved: ${ELSEWHERE}`;
+  }
+  if (platform === 'win32' && names.some(windowsReads)) {
+    return 'Windows would read this name as something else';
+  }
+  return undefined;
+}
+
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+/** Names Windows reads as something else: devices, streams, trailing dots and spaces, short names of `.git`. */
+const windowsReads = (name: string) =>
+  WINDOWS_DEVICE.test(name) || /[:<>"|?*]|[. ]$/.test(name) || /^git~\d+$/i.test(name);
+
 /**
  * The folder a save goes to, from the save folder, before anything is touched. `save_to` comes from a model that reads
  * other people's text: it stays under the save folder and out of hidden folders, where tools look for their settings.
@@ -82,6 +117,11 @@ export function saveTarget(
       'save_to may not go through a hidden folder (a name starting with a dot)',
     );
   }
+  if (target.split(sep).some(isModules)) {
+    throw new LocalRefusal(
+      'save_to may not go through node_modules: a project may load what is there',
+    );
+  }
   return target;
 }
 
@@ -107,18 +147,12 @@ export async function makeSaveFolder(saveDir: string, target: string): Promise<s
   }
   const real = await realpath(current);
   const below = relative(saveDir, real);
-  if (!inside(below) || hidden(below)) throw new LocalRefusal(outside);
+  if (!inside(below) || hidden(below) || below.split(sep).some(isModules)) {
+    throw new LocalRefusal(outside);
+  }
   if ((await readdir(real)).length > 0) throw new LocalRefusal(NOT_EMPTY);
   return real;
 }
-
-/** A `.git` folder would make the package a repository, with commands of its own. */
-const isGit = (name: string) => foldName(name.replace(/[. ]+$/, '')) === '.git';
-
-const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
-/** Names Windows reads as something else: devices, streams, trailing dots and spaces, short names of `.git`. */
-const windowsReads = (name: string) =>
-  WINDOWS_DEVICE.test(name) || /[:<>"|?*]|[. ]$/.test(name) || /^git~\d+$/i.test(name);
 
 const exists = (path: string) =>
   lstat(path).then(
@@ -218,13 +252,7 @@ export async function savePackage({
 
   const result: Saved = { saved: [TEXT_FILE], renamed: [], skipped: [], failed: [] };
   const candidates = manifest.files.filter((file) => {
-    const names = file.path.split('/');
-    let reason: string | undefined;
-    if (names.some(isGit)) reason = '.git folders are not saved';
-    else if (names.includes('~')) reason = 'a shell reads the name ~ as the home folder';
-    else if (platform === 'win32' && names.some(windowsReads)) {
-      reason = 'Windows would read this name as something else';
-    }
+    const reason = leftOutName(file.path, platform);
     if (reason) result.skipped.push({ path: file.path, reason });
     return !reason;
   });

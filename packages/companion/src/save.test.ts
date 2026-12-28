@@ -116,6 +116,13 @@ describe('the folder of a save', () => {
     },
   );
 
+  it.each(['node_modules', 'node_modules/x', 'a/Node_Modules/b', 'a/node_modules'])(
+    'refuses %j: the project may load what is there',
+    (saveTo) => {
+      expect(() => target(saveTo)).toThrow(/node_modules/);
+    },
+  );
+
   it('says how to set a save folder when there is none', () => {
     expect(() => target('x', config(null))).toThrow(/--save-dir/);
   });
@@ -234,14 +241,44 @@ describe('saving a package', () => {
     expect(result.skipped).toEqual([]);
   });
 
-  it('keeps names that only look like .git', async () => {
+  it('keeps hidden files, and names that only look like the skipped ones', async () => {
     const result = await save([
       ['.gitignore', 'a'],
-      ['.github/workflows/x.yml', 'b'],
+      ['.editorconfig', 'b'],
       ['git/c', 'c'],
+      ['src/mcp.json', 'd'],
+      ['node_modules.md', 'e'],
+      ['src/.env.example', 'f'],
     ]);
     expect(result.skipped).toEqual([]);
   });
+
+  it.each([
+    '.vscode/tasks.json',
+    '.claude/settings.json',
+    '.github/workflows/x.yml',
+    'src/.husky/pre-commit',
+    'a/b/.config/x',
+    '.envrc',
+    'sub/.ENVRC',
+    '.mcp.json',
+    'sub/.Mcp.Json',
+  ])('skips %s: a tool may read or run it, and says where to get it', async (path) => {
+    const result = await save([[path, 'x']]);
+    expect(Object.keys(await tree_(result.dir))).toEqual(['handoff.md']);
+    expect(result.skipped).toEqual([{ path, reason: expect.stringContaining("handoff's page") }]);
+    expect(asked).toEqual([]);
+  });
+
+  it.each(['node_modules/x/index.js', 'a/Node_Modules/b.js', 'node_modules'])(
+    'skips %s: the project may load it',
+    async (path) => {
+      const result = await save([[path, 'x']]);
+      expect(Object.keys(await tree_(result.dir))).toEqual(['handoff.md']);
+      expect(result.skipped).toEqual([{ path, reason: expect.stringContaining('node_modules') }]);
+      expect(asked).toEqual([]);
+    },
+  );
 
   it('a handoff.md in the package never replaces the one written here', async () => {
     const result = await save([

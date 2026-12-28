@@ -15,7 +15,11 @@ describe('names that hold secrets', () => {
   it.each([
     'environment.ts',
     'env.md',
-    '.envrc',
+    'history.md',
+    'secretsanta.md',
+    'keyboard.ts',
+    'service-account.md',
+    'mcp.json',
     'keys.ts',
     'monkey',
     'pem.txt',
@@ -31,7 +35,20 @@ describe('names that hold secrets', () => {
 
   it('has the folders of the list', () => {
     expect([...REFUSED_FOLDERS].sort()).toEqual(
-      ['.aws', '.azure', '.config/gcloud', '.docker', '.git', '.gnupg', '.kube', '.ssh'].sort(),
+      [
+        '.aws',
+        '.azure',
+        '.config/gcloud',
+        '.config/gh',
+        '.config/op',
+        '.docker',
+        '.git',
+        '.gnupg',
+        '.kube',
+        '.password-store',
+        '.ssh',
+        '.terraform.d',
+      ].sort(),
     );
   });
 

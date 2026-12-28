@@ -250,6 +250,42 @@ describe('the folders that may be read', () => {
     expect(config.roots).toEqual([]);
   });
 
+  it.each(['.config', '.config/x', '.ssh', 'Library', 'library/Application Support/x'])(
+    'started in %s below the home folder, it has no root',
+    async (below) => {
+      const where = join(home, below);
+      await mkdir(where, { recursive: true });
+      const config = read({}, [], where);
+      expect(config.roots).toEqual([]);
+      expect(config.saveDir).toBeNull();
+      expect(config.notes.join('\n')).toContain('--root');
+      expect(config.notes.join('\n')).not.toContain(base);
+    },
+  );
+
+  it.each(['Project/.worktrees/one', 'Project/Library', 'work/.cache'])(
+    'started in %s, a hidden or library folder further down, it takes the folder',
+    async (below) => {
+      const where = join(home, below);
+      await mkdir(where, { recursive: true });
+      expect(read({}, [], where).roots).toEqual([where]);
+    },
+  );
+
+  it.each([
+    ['the home folder', () => home],
+    ['a folder above it', () => base],
+  ])('says so when a root named on purpose is %s', (_name, where) => {
+    const config = read({}, ['--root', where()]);
+    expect(config.roots).toEqual([where()]);
+    expect(config.notes.join('\n')).toContain('whole home folder');
+    expect(config.notes.join('\n')).not.toContain(base);
+  });
+
+  it('says nothing of the home folder for a root below it', () => {
+    expect(read({}, ['--root', project]).notes).toEqual([]);
+  });
+
   it('a root named on purpose is taken, even the home folder', () => {
     const config = read({}, ['--root', home], home);
     expect(config.roots).toEqual([home]);

@@ -228,10 +228,16 @@ export async function collectFiles(
       error: 'no folder may be read: start the companion with --root <folder> (or COMPANION_ROOTS)',
     };
   }
-  const named: Root[] = roots.map((path) => ({
-    path,
-    label: roots.length > 1 ? `${basename(path)}/` : '',
-  }));
+  const names = roots.map((path) => basename(path));
+  // With several folders each is named; two of one name are numbered in the order they were given.
+  const label = (index: number) => {
+    if (roots.length === 1) return '';
+    const name = names[index] as string;
+    const nth = names.slice(0, index + 1).filter((other) => other === name).length;
+    const shared = names.filter((other) => other === name).length > 1;
+    return shared ? `${name} (${nth})/` : `${name}/`;
+  };
+  const named: Root[] = roots.map((path, index) => ({ path, label: label(index) }));
   const walk: Walk = {
     disk,
     files: [],

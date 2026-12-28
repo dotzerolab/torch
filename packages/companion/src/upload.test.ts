@@ -157,6 +157,36 @@ describe('the upload', () => {
     },
   );
 
+  it.each([65_535, 65_526, 65_536 - TOKEN.length + 1, 131_052])(
+    'no part of a token that straddles two reads leaves (at byte %i)',
+    async (at) => {
+      await tree.write('leak.txt', `${'a'.repeat(at)}${TOKEN}${'b'.repeat(70_000)}`);
+      const left: Buffer[] = [];
+      const taking = (async (_input: unknown, init?: RequestInit) => {
+        for await (const chunk of (init as RequestInit).body as ReadableStream<Uint8Array>) {
+          left.push(Buffer.from(chunk));
+        }
+        return new Response(null, { status: 204 });
+      }) as typeof fetch;
+      const handle = await open(tree.at('leak.txt'), 'r');
+      try {
+        await expect(
+          uploadFile(taking, {
+            upload: { url: 'https://storage.example.test/x', method: 'POST', fields: {} },
+            instance: 'https://tracker.example.test',
+            handle,
+            size: (await handle.stat()).size,
+            token: TOKEN,
+          }),
+        ).rejects.toThrow(/token/);
+      } finally {
+        await handle.close();
+      }
+      // Not even the token's first letter, which follows the last of the letters before it.
+      expect(Buffer.concat(left).toString()).not.toContain(`${'a'.repeat(100)}t`);
+    },
+  );
+
   it('a large file arrives whole', async () => {
     const storage = await server();
     const content = randomBytes(1_000_000).toString('base64');

@@ -64,23 +64,25 @@ export async function uploadFile(
   async function* body(): AsyncGenerator<Uint8Array> {
     yield head;
     const secret = Buffer.from(token);
-    let carried = Buffer.alloc(0);
+    // The end of what was read waits for the next read: a token that straddles two reads must not leave half first.
+    const kept = secret.length - 1;
+    let held = Buffer.alloc(0);
     for (let position = 0; position < size; ) {
       const buffer = Buffer.alloc(Math.min(CHUNK, size - position));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
       if (bytesRead === 0) throw stop(changed);
       position += bytesRead;
-      const chunk = buffer.subarray(0, bytesRead);
-      // The token may straddle two reads: the end of one is looked at again with the next.
-      const seen = Buffer.concat([carried, chunk]);
+      const seen = Buffer.concat([held, buffer.subarray(0, bytesRead)]);
       if (seen.includes(secret)) {
         throw stop(new LocalRefusal('refused: the file holds the token of this companion'));
       }
-      carried = seen.subarray(Math.max(0, seen.length - secret.length + 1));
-      yield chunk;
+      const ready = Math.max(0, seen.length - kept);
+      held = seen.subarray(ready);
+      if (ready > 0) yield seen.subarray(0, ready);
     }
     const more = await handle.read(Buffer.alloc(1), 0, 1, size);
     if (more.bytesRead > 0 || (await handle.stat()).size !== size) throw stop(changed);
+    if (held.length > 0) yield held;
     yield tail;
   }
 
