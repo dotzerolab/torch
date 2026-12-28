@@ -23,6 +23,7 @@ import { createInviteRoutes } from './invites/routes.ts';
 import { createIssueRoutes } from './issues/routes.ts';
 import { createLabelRoutes } from './labels/routes.ts';
 import type { Mailer } from './mail/mailer.ts';
+import { createCompanionRoutes } from './mcp/companion-route.ts';
 import { TOOLS } from './mcp/registry.ts';
 import { createMcpRoutes } from './mcp/route.ts';
 import { createMemberRoutes } from './members/routes.ts';
@@ -65,6 +66,8 @@ export type AppDeps = {
   handoffLimits?: HandoffLimits;
   /** MCP and OAuth settings (MCP_ENABLED, OAUTH_SIGNING_KEY, MCP_ALLOWED_ORIGINS). Absent: the defaults, which leave `/oauth` off (no key). */
   mcp?: McpConfig;
+  /** The packed local companion; by default the file the build writes beside the server bundle. */
+  companionTarball?: string | URL;
   /** SECRETS_KEY and the import limits. Absent, or without a key: the import is off (`GET .../import` says so, the rest is 404). */
   secrets?: SecretsConfig;
   /** Where the import sends the key; the source's own hosts unless a test says otherwise. */
@@ -216,6 +219,15 @@ export function createApp(deps: AppDeps): App {
       }),
     );
   }
+
+  // The local companion, for whoever connects a client: `/mcp/companion.tgz`, a public file.
+  app.route(
+    '/',
+    createCompanionRoutes({
+      enabled: (deps.mcp ?? readMcpConfig({})).enabled,
+      tarball: deps.companionTarball ?? new URL('./companion.tgz', import.meta.url),
+    }),
+  );
 
   // The connected clients' endpoint: `/mcp`, bearer tokens only, outside the cookie API (no CSRF guard, no session).
   if (deps.db?.orm && deps.config) {

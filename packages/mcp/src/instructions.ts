@@ -1,5 +1,8 @@
 // What the server tells a connected client about itself: the instructions it shows the model, and its identity.
 
+/** The version of the server as a client sees it; it moves when the tools do. */
+export const SERVER_VERSION = '1.0.0';
+
 /** The text of the server instructions. Tool names are identifiers and stay as they are. */
 export function serverInstructions(productName: string): string {
   return [

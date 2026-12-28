@@ -87,3 +87,26 @@ jobs:
       - name: service logs (on failure)
         if: failure()
         run: docker compose -f docker-compose.dev.yml logs --no-color --tail=200 postgres electric s3 mail
+
+  # The local companion supports an older Node than the server: the built program is started once on the oldest.
+  companion-node-22:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: build the companion
+        run: pnpm --filter @torch/companion build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: start the built program on Node 22
+        run: node packages/companion/scripts/smoke.mjs
