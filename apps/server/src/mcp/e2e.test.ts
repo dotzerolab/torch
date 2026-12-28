@@ -19,7 +19,7 @@ import { readStorageConfig } from '../files/config.ts';
 import { ensureBucket } from '../files/storage.ts';
 import { releaseDue } from '../handoffs/release.ts';
 import { withTempDatabase } from '../test/fixtures.ts';
-import { callTool, connectMcp, makeMcpToken } from '../test/mcp.ts';
+import { callTool, connectMcp, credentialsIn, makeMcpToken } from '../test/mcp.ts';
 import { type McpWorld, seedMcpWorld } from '../test/mcp-fixtures.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -52,6 +52,7 @@ type Answer = { isError: boolean; data: unknown };
 /** The data of an answer that is expected to be one (a refusal fails the test with its text). */
 function ok(answer: Answer) {
   expect(answer.isError, JSON.stringify(answer.data)).toBe(false);
+  expect(credentialsIn(answer.data)).toEqual([]);
   // biome-ignore lint/suspicious/noExplicitAny: a test reads fields of an answer it has just shaped.
   return answer.data as Record<string, any>;
 }

@@ -62,3 +62,16 @@ export async function makeMcpToken(
   });
   return made.secret;
 }
+
+/**
+ * Where an answer of a tool holds something it must never hold: a field named token, secret, hash or password, or a
+ * text that is a credential of a member or of a service account. Returns the paths, empty when there is none.
+ */
+export function credentialsIn(data: unknown, path = '$'): string[] {
+  if (typeof data === 'string') return /trch[a-z]?_[A-Za-z0-9_-]{20,}/.test(data) ? [path] : [];
+  if (typeof data !== 'object' || data === null) return [];
+  return Object.entries(data).flatMap(([key, value]) => [
+    ...(/^(token|secret|hash|password)$/i.test(key) ? [`${path}.${key}`] : []),
+    ...credentialsIn(value, `${path}.${key}`),
+  ]);
+}

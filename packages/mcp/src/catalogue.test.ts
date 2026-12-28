@@ -71,8 +71,24 @@ describe('the tool catalogue', () => {
     expect(Object.keys(EXPECTED_HINTS).sort()).toEqual([...SPEC_TOOL_NAMES].sort());
   });
 
-  it('every catalogue tool is in SPEC_TOOL_NAMES', () => {
-    for (const tool of CATALOGUE) expect(SPEC_TOOL_NAMES).toContain(tool.name);
+  it('the catalogue names equal SPEC_TOOL_NAMES', () => {
+    expect(CATALOGUE.map((tool) => tool.name).sort()).toEqual([...SPEC_TOOL_NAMES].sort());
+  });
+
+  it('no output schema declares a field named token, secret, hash or password', () => {
+    const names = (schema: unknown): string[] => {
+      if (typeof schema !== 'object' || schema === null) return [];
+      const own = 'properties' in schema ? Object.keys(schema.properties as object) : [];
+      return [...own, ...Object.values(schema).flatMap(names)];
+    };
+    for (const tool of CATALOGUE) {
+      const declared = names(z.toJSONSchema(tool.output, { io: 'output' }));
+      expect(declared.length, tool.name).toBeGreaterThan(0);
+      expect(
+        declared.filter((name) => /^(token|secret|hash|password)$/i.test(name)),
+        tool.name,
+      ).toEqual([]);
+    }
   });
 
   it('names match ^[a-z][a-z_]{1,63}$ and are unique', () => {
