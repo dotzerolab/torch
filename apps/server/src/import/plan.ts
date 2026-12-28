@@ -71,6 +71,10 @@ type PlanPosition = {
   files: number;
   blockers: number;
   done: number;
+  /** A public initiative or a document of the whole workspace comes over in this run. */
+  noTeam?: boolean;
+  /** The line that says so is written. */
+  noTeamSaid?: boolean;
 };
 
 export type PlanOptions = {
@@ -78,6 +82,8 @@ export type PlanOptions = {
   /** Test code only: called with the number of objects of each block read. */
   onBlock?: (block: { kind: string; rows: number }) => void;
 };
+
+const WORKSPACE_DOCUMENT: ImportNote['code'] = 'workspace_document_placed';
 
 export const short = (value: unknown): string | number | boolean | null => {
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
@@ -283,6 +289,8 @@ export function createPlanPhase(options: PlanOptions = {}): Phase {
           }
           for (const n of mapped.notes)
             notes.push({ ...n, identifier: n.identifier ?? identifier });
+          if (kind === 'initiative' || mapped.notes.some((n) => n.code === WORKSPACE_DOCUMENT))
+            position.noTeam = true;
           position.files += mapped.files.length;
         }
         const last = rows[rows.length - 1];
@@ -294,6 +302,28 @@ export function createPlanPhase(options: PlanOptions = {}): Phase {
         });
       }
       position.afterSeq = 0;
+    }
+
+    // ---- what belongs to no team: said once, with no names, next to the table it is not in
+    if (position.noTeam && !position.noTeamSaid) {
+      await orm.transaction(async (tx) => {
+        position.noTeamSaid = true;
+        await writeNotes(
+          [
+            {
+              code: 'no_team_visibility',
+              severity: 'warning',
+              kind: null,
+              teamExternalId: null,
+              identifier: null,
+              url: null,
+              data: {},
+            },
+          ],
+          tx,
+        );
+        await keep(tx);
+      });
     }
 
     // ---- the summary

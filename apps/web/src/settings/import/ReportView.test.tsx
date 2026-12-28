@@ -865,3 +865,47 @@ describe('ReportView in Italian', () => {
     expect(screen.getByRole('button', { name: 'Importa' })).toBeInTheDocument();
   });
 });
+
+// What belongs to no team is not in the table of who will see what: a line under the table says it.
+describe('what has no team', () => {
+  const WORDS = {
+    en: {
+      title: 'Initiatives and documents with no team',
+      text: 'They are not in the table above. Public initiatives are seen by every member of this workspace except guests. Documents of the workspace are seen by whoever sees the team you picked for them.',
+      section: 'Who will see what',
+    },
+    it: {
+      title: 'Iniziative e documenti senza team',
+      text: 'Non sono nella tabella qui sopra. Le iniziative pubbliche le vedono tutti i membri di questo workspace, tranne gli ospiti. I documenti del workspace li vede chi vede il team che hai scelto per loro.',
+      section: 'Chi vedrà cosa',
+    },
+  } as const;
+  const said: ImportNoteCount[] = [{ code: 'no_team_visibility', visible: 1, hidden: 0 }];
+
+  it.each(['en', 'it'] as const)(
+    'says it under the table, in %s, before the confirmation',
+    (locale) => {
+      serveNotes({});
+      const given = reportOf({ teams: [ENG, OPS], exposure: [exposure()], noteCounts: said });
+      served = said;
+      show({ report: given }, locale);
+
+      const section = screen.getByRole('region', { name: WORDS[locale].section });
+      const title = within(section).getByRole('heading', { name: WORDS[locale].title });
+      const text = within(section).getByText(WORDS[locale].text);
+      const after = (a: Element, b: Element) =>
+        Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(after(within(section).getByRole('table'), title)).toBe(true);
+      expect(after(text, within(section).getByRole('checkbox', { name: /./ }))).toBe(true);
+      // Once on the page: not again among the lines to look at.
+      expect(screen.getAllByText(WORDS[locale].title)).toHaveLength(1);
+    },
+  );
+
+  it('says nothing of it when the report has no such line', () => {
+    serveNotes({});
+    show({ report: reportOf({ teams: [ENG, OPS] }) });
+    expect(screen.queryByText(WORDS.en.title)).toBeNull();
+    expect(screen.queryByText(WORDS.en.text)).toBeNull();
+  });
+});

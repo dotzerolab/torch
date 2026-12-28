@@ -73,7 +73,8 @@ templates, notifications, integrations, automations and webhooks. The report nam
 - A public team is seen by every member here, as always. When that is more people than in Linear (somebody with no Linear
   account, a guest there who is a member here), the report names them, and the import waits for your confirmation.
 
-**The table covers teams only.** What belongs to no team is not in it:
+**The table covers teams only.** What belongs to no team is not in it, and the report says so under the table when a
+public initiative or a document of the whole workspace comes over:
 
 - A **public initiative**, with its updates and comments, is seen by every member here who is not a guest, including
   somebody who has no Linear account or is a guest there.
