@@ -260,7 +260,7 @@ not releases. Each phase gets its own detailed plan when it starts.
 | **P1**  | Core tracker: workspaces, roles, teams, issues, comments, views, search                | Done    |
 | **P1i** | Integrator API: service accounts and tokens, `/api/v1`, the event feed                 | Done    |
 | **P2**  | Handoffs, inbox, notifications                                                         | Planned |
-| **P3**  | MCP server and local companion                                                         | Planned |
+| **P3**  | MCP server and local companion: [connecting a client](docs/mcp.md)                     | Done    |
 | **P4**  | Cycles, projects, roadmap, triage                                                      | Planned |
 | **P5**  | Linear import                                                                          | Planned |
 | **P6**  | GitHub integration and outbound events                                                 | Planned |
