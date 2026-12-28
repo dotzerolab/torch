@@ -7,6 +7,7 @@ import {
   StreamableHTTPClientTransport,
   type Tool,
 } from '@modelcontextprotocol/client';
+import { SERVER_VERSION } from '@torch/mcp';
 import packageJson from '../package.json' with { type: 'json' };
 import type { CompanionConfig } from './config.ts';
 
@@ -17,8 +18,16 @@ export const PROGRAM = Object.keys(packageJson.bin)[0] as string;
 /** A failure whose message is safe to show: it holds nothing of the request or of the answer. */
 export class RemoteError extends Error {}
 
+/** What to say when the instance serves another version than the one this was built for; never a refusal. */
+export function versionNote(served: string, serverUrl: string): string | null {
+  if (served === SERVER_VERSION) return null;
+  const shown = /^[0-9A-Za-z.+-]{1,32}$/.test(served) ? served : 'unknown';
+  return `the instance is version ${shown}, this companion was built for ${SERVER_VERSION}: install it again from ${serverUrl}/mcp/companion.tgz`;
+}
+
 export type RemoteClient = {
   title: string;
+  version: string;
   instructions: string;
   listTools(): Promise<Tool[]>;
   callTool(
@@ -73,6 +82,7 @@ export async function connectRemote(
 
   return {
     title: server.title ?? server.name,
+    version: server.version,
     instructions: client.getInstructions() ?? '',
     listTools: () => guarded(async () => (await client.listTools()).tools),
     callTool: (name, args, options) =>

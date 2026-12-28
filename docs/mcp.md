@@ -147,6 +147,101 @@ exist for you, and handoffs are private even from owners and admins who are not 
   tool answers `rate_limited` with `retryAfterSeconds` and does not run. The budget belongs to the person, so many
   tokens of one person share it.
 
+## Local companion
+
+The server cannot read a file on your computer, or write one. The local companion can: a small program that runs on your
+computer, next to the client, and speaks MCP over standard input and output. It offers the same tools, forwarded to the
+instance, and two of them do more: `handoff_send` takes `files`, and `handoff_get` takes `save_to`.
+
+It needs Node 22 or later. It is used on macOS and Linux; Windows has not been tested.
+
+### Install, update, remove
+
+The instance serves it, so it always matches the instance:
+
+```bash
+npm install -g https://tracker.example.test/mcp/companion.tgz
+```
+
+Run the same command to update (the companion says at start when the instance serves another version). To remove it:
+`npm uninstall -g @torch/companion`, delete its entry from the client's settings, and revoke its token on the
+**Connect an app** page.
+
+Add it to a client as a local (command) server, instead of the remote address:
+
+```json
+{
+  "mcpServers": {
+    "tracker": {
+      "command": "torch-companion",
+      "env": {
+        "COMPANION_SERVER_URL": "https://tracker.example.test",
+        "COMPANION_TOKEN": "<a personal token>",
+        "COMPANION_ROOTS": "/home/ada/work/project"
+      }
+    }
+  }
+}
+```
+
+| Setting | Flag | What it is |
+|---|---|---|
+| `COMPANION_TOKEN` | none: the variable only | A personal token, with the scopes `read` and `handoffs` (and `write` to change issues). |
+| `COMPANION_SERVER_URL` | `--server` | The address of the instance. |
+| `COMPANION_ROOTS` | `--root` (several times) | The folders files may be read from, separated like `PATH`. |
+| `COMPANION_SAVE_DIR` | `--save-dir` | The folder handoffs are saved into. |
+
+The settings file of a client holds the token: keep it private. The token goes to the instance's `/mcp` only. The
+address is `https`, or `http` for an instance on the same computer; redirects are not followed. The companion does not
+start while `NODE_TLS_REJECT_UNAUTHORIZED` is `0`: for an instance with its own certificate authority set
+`NODE_EXTRA_CA_CERTS`. If Node is told to use a proxy from the environment, exclude this computer
+(`NO_PROXY=localhost,127.0.0.1,[::1]`) when the instance runs on it.
+
+### What it can read
+
+Only files under the allowed folders. Without `--root` or `COMPANION_ROOTS` that is the folder it was started in, and
+the same folder is where it saves; neither is chosen when it was started in the home folder or above it, at the root of
+the disk, or in a hidden or `Library` folder of the home folder (many desktop clients start programs at the root: give
+them `COMPANION_ROOTS`). A folder you name yourself is taken as it is, and it says so when that is the whole home folder.
+
+It does not send: anything outside the allowed folders; links found inside a folder (a link you name is followed only
+to a file inside them); anything that is not a regular file; empty files; a file that has a second name elsewhere on the
+disk (a hard link); a file that holds its own token.
+
+It does not send files or folders with these names, in upper or lower case (`*` is any run of characters):
+
+`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`, `.npmrc`, `.netrc`, `.pgpass`,
+`credentials*`, `.git-credentials`, `.pypirc`, `.htpasswd`, `*.p12`, `*.pfx`, `*.kdbx`, `*.keystore`, `*.jks`,
+`*.tfstate`, `*.tfstate.backup`, `*.env`, `.envrc`, `.mcp.json`, `.yarnrc.yml`, `.vault-token`, `.dockercfg`,
+`.s3cfg`, `.boto`, `.my.cnf`, `.terraformrc`, `*.ppk`, `*.p8`, `*_history`, `secrets`, `secrets.*`,
+`service-account*.json`, `service_account*.json`.
+
+and nothing under these folders:
+
+`.ssh`, `.aws`, `.gnupg`, `.git`, `.kube`, `.docker`, `.azure`, `.config/gcloud`, `.config/gh`, `.config/op`,
+`.password-store`, `.terraform.d`.
+
+**Secrets are recognised by name only.** A password written into a file with an ordinary name is sent like any other
+text. **A folder that is sent is not listed before it leaves**: your client's request for approval shows the paths the
+call names, not what is inside them. After the send, the answer lists every file that went and every one that was left
+out, and why. When anything fails no handoff is sent, and the answer says which files had already been uploaded (they
+stay unsent on the instance until it removes them).
+
+### What it saves
+
+`save_to` names a new or empty folder under the save folder (`""` makes one named after the handoff). It may not go
+through a hidden folder, `node_modules`, a link, or a name starting with `~`. The handoff's text goes into `handoff.md`.
+No file is overwritten (a name that is taken gets a number), none is made executable, and no link is written.
+
+Left out of what is saved, and listed in the answer: `.git`; everything inside a hidden folder (tools read settings and
+run commands from them), the files `.envrc` and `.mcp.json`, and `node_modules`, all of which can still be downloaded
+from the handoff's page; names such as `~`, and on Windows the names it reads as devices. Hidden files such as
+`.gitignore` are saved.
+
+The files were written by other people. They carry no "from the internet" mark, so macOS does not warn when one is
+opened: look before you run or open them. Download links last 10 minutes and files are fetched one after another, so a
+very large handoff on a slow line may report the last files as failed.
+
 ## For the operator
 
 Three settings (all in `.env.example`; see [deploy.md](deploy.md#connected-clients-mcp-and-oauth)):

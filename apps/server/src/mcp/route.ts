@@ -17,7 +17,7 @@
 // is cut off when the cap is reached.
 
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
-import { serverIdentity, serverInstructions } from '@torch/mcp';
+import { SERVER_VERSION, serverIdentity, serverInstructions } from '@torch/mcp';
 import type { Brand } from '@torch/shared/brand';
 import { MCP_SCOPES, OFFERED_SCOPES } from '@torch/shared/mcp-scopes';
 import { Hono } from 'hono';
@@ -34,8 +34,8 @@ import { type BoundTool, describeError, type ToolContext } from './context.ts';
 import { createToolServer, type RecordCall } from './server.ts';
 
 export const MCP_PATH = '/mcp';
-/** The version of this server as a client sees it; it moves when the tools do. */
-export const MCP_SERVER_VERSION = '1.0.0';
+/** The version of this server as a client sees it (the catalogue holds it: the local companion reads it too). */
+export const MCP_SERVER_VERSION = SERVER_VERSION;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 const CORS_ALLOW_HEADERS =

@@ -3,7 +3,7 @@
 // every message of this program, and anything a library prints, goes to standard error.
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { ConfigError, readCompanionConfig } from './config.ts';
-import { COMPANION_VERSION, connectRemote, PROGRAM, RemoteError } from './remote.ts';
+import { COMPANION_VERSION, connectRemote, PROGRAM, RemoteError, versionNote } from './remote.ts';
 import { createCompanionServer } from './server.ts';
 
 console.log = console.info = console.debug = console.error;
@@ -37,6 +37,8 @@ async function main(argv: string[]): Promise<void> {
     const config = readCompanionConfig(process.env, argv);
     for (const note of config.notes) say(note);
     const remote = await connectRemote(config);
+    const note = versionNote(remote.version, config.serverUrl);
+    if (note) say(note);
     serveStdio(() => createCompanionServer(remote, config), {
       onerror: (error) => say(`protocol error (${error.name}).`),
     });

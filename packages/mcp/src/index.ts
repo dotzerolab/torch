@@ -27,7 +27,7 @@ export {
   projectUpdatePost,
 } from './catalogue/planning.ts';
 export { defineTool, type ToolDefinition, type ToolHints, type ToolScope } from './define.ts';
-export { serverIdentity, serverInstructions } from './instructions.ts';
+export { SERVER_VERSION, serverIdentity, serverInstructions } from './instructions.ts';
 export {
   decodeCursor,
   decodeStampCursor,

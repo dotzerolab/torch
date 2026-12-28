@@ -76,7 +76,8 @@ subset of the data), PostgreSQL's memory and disk with the number of issues, and
 - Only the proxy is reachable from outside. PostgreSQL, the sync service and the storage console stay on a private network.
 - **Route these paths to the Torch server as well as `/api`:** `/mcp`, `/oauth/` and the two documents
   `/.well-known/oauth-protected-resource` (with or without the `/mcp` suffix) and `/.well-known/oauth-authorization-server`.
-  The proxy must not buffer `/mcp` (long answers are streamed). Keep the `Authorization` header and the query strings of
+  `/mcp/companion.tgz` is the local companion people install ([mcp.md](mcp.md#local-companion)): `pnpm build` writes it
+  beside the server bundle, keep it there. The proxy must not buffer `/mcp` (long answers are streamed). Keep the `Authorization` header and the query strings of
   `/oauth/*` out of the access log: an authorization request carries the client's identifiers and a one-time `state`.
 
 ## 5. Backups
