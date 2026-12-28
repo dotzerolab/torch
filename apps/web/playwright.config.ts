@@ -26,6 +26,8 @@ const acmeBrandPath = fileURLToPath(new URL('./e2e/fixtures/brand.acme.json', im
 // `pnpm e2e:perf` runs only the 10,000-issue performance spec (it seeds a big workspace and takes minutes); `pnpm e2e`
 // never includes it.
 const perfRun = process.env.E2E_PERF === '1';
+// `pnpm import:perf` measures a large import: its spec starts its own server, so only the web server is started here.
+const importPerfRun = process.env.E2E_IMPORT_PERF === '1';
 
 type WebServers = Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknown[]>;
 
@@ -72,30 +74,40 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { trace: 'retain-on-failure' },
-  projects: perfRun
+  projects: importPerfRun
     ? [
         {
-          name: 'perf',
-          testMatch: /perf\.spec\.ts$/,
+          name: 'import-perf',
+          testMatch: /import-scale\.perf\.ts$/,
           use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.default.web}` },
         },
       ]
-    : [
-        {
-          name: 'chromium',
-          testIgnore: /(-custom|perf)\.spec\.ts$/,
-          use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.default.web}` },
-        },
-        {
-          name: 'custom-brand',
-          testMatch: /-custom\.spec\.ts$/,
-          use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.customBrand.web}` },
-        },
-      ],
-  webServer: perfRun
-    ? stackServers(stacks.default)
-    : [
-        ...stackServers(stacks.default),
-        ...stackServers(stacks.customBrand, { BRAND_CONFIG_PATH: acmeBrandPath }),
-      ],
+    : perfRun
+      ? [
+          {
+            name: 'perf',
+            testMatch: /perf\.spec\.ts$/,
+            use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.default.web}` },
+          },
+        ]
+      : [
+          {
+            name: 'chromium',
+            testIgnore: /(-custom|perf)\.spec\.ts$/,
+            use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.default.web}` },
+          },
+          {
+            name: 'custom-brand',
+            testMatch: /-custom\.spec\.ts$/,
+            use: { browserName: 'chromium', baseURL: `http://localhost:${stacks.customBrand.web}` },
+          },
+        ],
+  webServer: importPerfRun
+    ? stackServers(stacks.default).slice(1)
+    : perfRun
+      ? stackServers(stacks.default)
+      : [
+          ...stackServers(stacks.default),
+          ...stackServers(stacks.customBrand, { BRAND_CONFIG_PATH: acmeBrandPath }),
+        ],
 });
