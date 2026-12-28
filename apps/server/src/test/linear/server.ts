@@ -135,8 +135,13 @@ export async function startFakeLinear(
      * real source has one constant host, and a test that follows files through the whole import wants the same.
      */
     filesHost?: string;
+    /** The world is never changed while the stand-in runs: it may keep what it computes. For generated worlds. */
+    still?: boolean;
   } = {},
 ): Promise<FakeLinear> {
+  const index: Index | undefined = options.still
+    ? { byId: new Map(), lists: new Map() }
+    : undefined;
   const host = options.host ?? '127.0.0.1';
   if (!isLoopbackAddress(host)) {
     throw new Error(`the stand-in listens on the loopback address only, not on "${host}"`);
@@ -335,7 +340,7 @@ export async function startFakeLinear(
       document,
       variableValues: variables,
       rootValue: {},
-      contextValue: { world, principal, faults, fileBase } satisfies Context,
+      contextValue: { world, principal, faults, fileBase, index } satisfies Context,
       fieldResolver: resolveField,
     });
     const data = result.data ? substituteFiles(result.data, fileBase) : result.data;
@@ -461,7 +466,18 @@ function substituteFiles<T>(value: T, base: string): T {
 
 // ---------------------------------------------------------------- what the world looks like to a key
 
-type Context = { world: LinearWorld; principal: Principal; faults: Faults; fileBase: string };
+type Context = {
+  world: LinearWorld;
+  principal: Principal;
+  faults: Faults;
+  fileBase: string;
+  index?: Index;
+};
+/**
+ * What a world that never changes lets the stand-in keep: every object by its id, and every list a query asked for,
+ * filtered and in order. A generated world of 100,000 comments is read page by page in minutes instead of days.
+ */
+type Index = { byId: Map<string, Map<unknown, Rec>>; lists: Map<string, Rec[]> };
 type Args = Record<string, unknown>;
 
 const COLLECTION: Record<string, keyof LinearWorld> = {
@@ -519,6 +535,16 @@ const rowsOf = (world: LinearWorld, type: string): Rec[] => {
   return collection ? (world[collection] as Rec[]) : [];
 };
 
+function rowById(ctx: Context, type: string, id: unknown): Rec | undefined {
+  if (!ctx.index) return rowsOf(ctx.world, type).find((r) => r.id === id);
+  let rows = ctx.index.byId.get(type);
+  if (!rows) {
+    rows = new Map(rowsOf(ctx.world, type).map((r) => [r.id, r]));
+    ctx.index.byId.set(type, rows);
+  }
+  return rows.get(id);
+}
+
 function teamVisible(ctx: Context, teamId: unknown): boolean {
   if (typeof teamId !== 'string') return false;
   const { world, principal } = ctx;
@@ -536,8 +562,8 @@ function teamVisible(ctx: Context, teamId: unknown): boolean {
 }
 
 function visible(ctx: Context, type: string, row: Rec): boolean {
-  const { world, principal } = ctx;
-  const byId = (t: string, id: unknown) => rowsOf(world, t).find((r) => r.id === id);
+  const { principal } = ctx;
+  const byId = (t: string, id: unknown) => rowById(ctx, t, id);
   const issueVisible = (id: unknown) => {
     const issue = byId('Issue', id);
     return !!issue && teamVisible(ctx, issue.teamId);
@@ -616,7 +642,7 @@ function visible(ctx: Context, type: string, row: Rec): boolean {
 
 function lookup(ctx: Context, type: string, id: unknown): Rec | null {
   if (id == null) return null;
-  const row = rowsOf(ctx.world, type).find((r) => r.id === id);
+  const row = rowById(ctx, type, id);
   return row && visible(ctx, type, row) ? row : null;
 }
 
@@ -703,11 +729,13 @@ const cursorOf = (row: Rec): string =>
   Buffer.from(`${String(row.createdAt)}|${row.id}`).toString('base64url');
 const keyOf = (row: Rec): string => `${String(row.createdAt)}|${row.id}`;
 
-function connection(ctx: Context, rows: Rec[], args: Args): unknown {
+const inOrder = (rows: Rec[]): Rec[] =>
+  [...rows].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+
+function connection(ctx: Context, rows: Rec[], args: Args, sorted = inOrder(rows)): unknown {
   const first = typeof args.first === 'number' ? args.first : DEFAULT_PAGE;
   if (first < 1 || first > MAX_PAGE)
     throw new GraphQLError(`Argument first must be between 1 and ${MAX_PAGE}`);
-  const sorted = [...rows].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   let start = 0;
   if (typeof args.after === 'string') {
     const expire = ctx.faults.expireCursors;
@@ -800,13 +828,24 @@ const ROOT_CONNECTIONS: Record<string, string> = {
 };
 
 function listRoot(ctx: Context, type: string, args: Args): unknown {
+  const asked = JSON.stringify([
+    type,
+    ctx.principal,
+    args.includeArchived,
+    args.includeDisabled,
+    args.filter,
+  ]);
+  const kept = ctx.index?.lists.get(asked);
+  if (kept) return connection(ctx, kept, args, kept);
   let rows = rowsOf(ctx.world, type).filter((row) => visible(ctx, type, row));
   if (args.includeArchived !== true) rows = rows.filter((row) => !row.archivedAt);
   if (type === 'User' && args.includeDisabled !== true)
     rows = rows.filter((row) => row.active !== false);
   const filter = args.filter as Record<string, unknown> | undefined;
   if (filter) rows = rows.filter((row) => evalFilter(ctx, type, row, filter));
-  return connection(ctx, rows, args);
+  const sorted = inOrder(rows);
+  ctx.index?.lists.set(asked, sorted);
+  return connection(ctx, sorted, args, sorted);
 }
 
 const resolveField: GraphQLFieldResolver<Rec, Context, Args> = (source, args, ctx, info) => {

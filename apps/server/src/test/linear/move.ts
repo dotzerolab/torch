@@ -63,14 +63,14 @@ export async function startMove(
   db: Db,
   world: LinearWorld = smallWorld(),
   /** A storage that other processes reach too, for the tests that have one; in memory otherwise. */
-  over: { storage?: FileStorage } = {},
+  over: { storage?: FileStorage; still?: boolean } = {},
 ) {
   const { orm } = db;
   const { key, cert } = makeSelfSignedCertificate([FILES_HOST]);
   const fake: FakeLinear = await startFakeLinear(
     world,
     {},
-    { filesTls: { key, cert }, filesHost: FILES_HOST },
+    { filesTls: { key, cert }, filesHost: FILES_HOST, still: over.still },
   );
   // Room for a 30 MB video in the small world.
   const secrets = { ...testSecrets(), maxFileBytes: 100_000_000, maxTotalBytes: 1_000_000_000 };
