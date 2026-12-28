@@ -249,7 +249,8 @@ export function bigWorld(size: BigSize): LinearWorld {
         cycleId: n % 3 === 0 ? `cyc-big-${t}-${1 + (n % 6)}` : null,
         projectId: n % 7 === 0 ? `prj-big-${t}` : null,
         projectMilestoneId: null,
-        parentId: null,
+        // One issue in ten is a sub-issue of the one before it, in the same team.
+        parentId: n % 10 === 5 && number > 1 ? `iss-big-${n - 1}` : null,
         assigneeId: n % 4 ? userId(n) : null,
         creatorId: userId(n + 1),
         subscriberIds: [userId(n), userId(n + 2)],
@@ -274,7 +275,8 @@ export function bigWorld(size: BigSize): LinearWorld {
       ...like.comment,
       id: `cmt-big-${n}`,
       issueId: (issues[n % issues.length] as Rec).id,
-      parentId: null,
+      // Every other comment after an issue's first answers that first one: a thread.
+      parentId: n >= issues.length && n % 2 === 0 ? `cmt-big-${n % issues.length}` : null,
       body: `Comment ${n}. ${paragraph}`,
       userId: userId(n),
       createdAt: at(40, n),

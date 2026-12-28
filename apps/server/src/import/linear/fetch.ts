@@ -9,6 +9,7 @@ import type { ImportNote, StagedKind } from '@torch/shared/import-access';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
+import { gatherStatistics } from '../statistics.ts';
 import { createLinearClient, LinearError } from './client.ts';
 import { type QueryName, type ReadingStep, readingOrder, type StagedItem } from './queries.ts';
 
@@ -204,6 +205,8 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
         if (!page.hasNextPage) break;
         cursor = page.endCursor;
       }
+      // A kind has all arrived: what is read next looks it up by id.
+      if (order[index + 1]?.query !== step.query) await gatherStatistics(ctx.orm, 'staged');
     }
 
     // ---- the issues that have more subscribers than the first page of them: the rest is asked for, issue by issue

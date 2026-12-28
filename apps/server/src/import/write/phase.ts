@@ -12,6 +12,7 @@ import type { Tx } from '../../db.ts';
 import { loadMapContext } from '../context-load.ts';
 import { noteOf, type SourceItem } from '../map/types.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
+import { gatherStatistics } from '../statistics.ts';
 import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable, type PerTeam } from './engine.ts';
@@ -290,6 +291,9 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
         continue;
       }
       const block = options.blockSize ?? stage.block;
+      // Whether this stage fills the large tables; their first block is enough for the planner to stop guessing.
+      const fills = stage.kind === 'issue' || stage.kind === 'comment';
+      let first = fills;
       for (;;) {
         if (pc.signal.aborted) return;
         const rows = await orm
@@ -342,7 +346,10 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           })),
           rows[rows.length - 1]?.seq ?? null,
         );
+        if (first) await gatherStatistics(orm, 'written');
+        first = false;
       }
+      if (fills) await gatherStatistics(orm, 'written');
       state.stage++;
       state.afterSeq = 0;
     }
