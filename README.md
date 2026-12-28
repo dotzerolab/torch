@@ -89,7 +89,7 @@ The design is in [docs/design.md](docs/design.md). Nothing below is usable yet.
 
 **AI**
 
-- An MCP server (OAuth 2.1, scoped tokens, tool annotations, audit log) for any MCP client
+- An MCP server (OAuth 2.1, scoped tokens, tool annotations, audit log) for any MCP client ([guide](docs/mcp.md))
 - External MCP connectors, an in-app assistant with your own model key, and automations
 
 **Integrations and your own instance**
