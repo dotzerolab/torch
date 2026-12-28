@@ -7,6 +7,7 @@ import {
   cycleList,
   decodeStampCursor,
   encodeCursor,
+  listText,
   projectGet,
   projectList,
   type projectUpdateOut,
@@ -57,6 +58,12 @@ function updateOut(dto: ProjectUpdateDto, people: Map<string, Person>): UpdateOu
     deleted: dto.deletedAt !== null,
   };
 }
+
+/** An update as an item of a list shows it. */
+const cutUpdate = (update: UpdateOut): UpdateOut => ({
+  ...update,
+  body: listText(update.body, 'project_get'),
+});
 
 /** What a list and a get show of a project; `teams` are the teams the person sees, in key order. */
 function compactOf(
@@ -135,9 +142,9 @@ export const planningTools: readonly BoundTool[] = [
           ...(latest === null
             ? {}
             : {
-                summary: dto.summary,
+                summary: listText(dto.summary, 'project_get'),
                 latestUpdate: latest.has(dto.id)
-                  ? updateOut(latest.get(dto.id) as ProjectUpdateDto, people)
+                  ? cutUpdate(updateOut(latest.get(dto.id) as ProjectUpdateDto, people))
                   : null,
               }),
         })),

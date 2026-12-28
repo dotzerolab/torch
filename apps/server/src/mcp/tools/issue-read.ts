@@ -4,7 +4,7 @@
 // `listRelations`, comments through `listComments`; names of people only for people the caller can see, projects only
 // when one of their teams is visible.
 
-import type { compactIssue, fullIssue } from '@torch/mcp';
+import { type compactIssue, type fullIssue, listText } from '@torch/mcp';
 import {
   cycle,
   type IssueRow,
@@ -180,7 +180,8 @@ export async function describeIssues(
     const row = rows[index] as IssueRow;
     return {
       ...item,
-      description: row.description,
+      // A list shows the start of a long description; `readIssue` puts the whole one back.
+      description: listText(row.description, 'issue_get'),
       labels: labelsOf.get(row.id) ?? [],
       project: row.projectId ? (projects.get(row.projectId) ?? null) : null,
       cycle: row.cycleId ? (cycles.get(row.cycleId) ?? null) : null,

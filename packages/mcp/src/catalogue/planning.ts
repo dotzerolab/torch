@@ -3,8 +3,9 @@
 import { PROJECT_HEALTHS, PROJECT_STATUSES } from '@torch/shared/planning/projects';
 import { z } from 'zod';
 import { defineTool, type ToolDefinition } from '../define.ts';
+import { LIST_TEXT_MAX } from '../list-text.ts';
 import { pageInput, pageOutput } from '../page.ts';
-import { compactIssue, person } from './issues.ts';
+import { CUT_DESCRIPTIONS, compactIssue, person } from './issues.ts';
 
 const READ = {
   readOnlyHint: true,
@@ -80,7 +81,8 @@ export const projectList = defineTool({
   name: 'project_list',
   title: 'List projects',
   description:
-    'The projects the person can see, newest first. A project is seen through the teams the person sees, and only those teams are named. `team` limits the list to one team (its key), `status` to the given statuses; `detail` adds each summary and its latest status update. Archived projects are left out.',
+    'The projects the person can see, newest first. A project is seen through the teams the person sees, and only those teams are named. `team` limits the list to one team (its key), `status` to the given statuses; `detail` adds each summary and its latest status update. Archived projects are left out. ' +
+    `A summary or an update longer than ${LIST_TEXT_MAX} characters is cut and ends with a mark: project_get has the whole text.`,
   scope: 'read',
   hints: READ,
   input: z.object({
@@ -165,7 +167,7 @@ export const CYCLE_ISSUES_MAX = 250;
 export const cycleGet = defineTool({
   name: 'cycle_get',
   title: 'Read a cycle',
-  description: `One cycle by id with its numbers (scope, what was added, removed, completed and rolled over, issues by state type) and its issues, newest change first, at most ${CYCLE_ISSUES_MAX} (\`truncated\` is true when there are more; read the rest with issue_search and the cycle filter). \`detail\` adds each issue's description, labels, project and due date.`,
+  description: `One cycle by id with its numbers (scope, what was added, removed, completed and rolled over, issues by state type) and its issues, newest change first, at most ${CYCLE_ISSUES_MAX} (\`truncated\` is true when there are more; read the rest with issue_search and the cycle filter). \`detail\` adds each issue's description, labels, project and due date. ${CUT_DESCRIPTIONS}`,
   scope: 'read',
   hints: READ,
   input: z.object({

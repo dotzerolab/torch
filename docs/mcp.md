@@ -92,10 +92,16 @@ batch (an array) is refused with `400`, and the `Mcp-Method` and `Mcp-Name` head
 
 ## The tools
 
-28 tools, listed here by what they do. Lists are short by default: pass `detail: true` for full text, and pass
+28 tools, listed here by what they do. Lists are short by default: pass `detail: true` to add the texts, and pass
 `nextCursor` back as `cursor` for the next page; a cursor that is not one the server made, and a text with a NUL
 character, are refused as `invalid_input`. Tool failures come back as results with `isError: true` and
 `{ error, message }`; something that does not exist and something you may not see are the same `not_found`.
+
+**Long texts in lists are cut.** In an answer that holds many objects (`issue_search`, `view_run`, `cycle_get`,
+`project_list`, `handoff_inbox`, `handoff_sent`), a description, summary or body longer than 200 characters shows its
+first 200 and ends with `… [cut: issue_get has the whole text]` (or `project_get`, `handoff_get`). The tool that reads
+one object always gives the whole text. A client that wants to change a text reads the whole one first: writing back
+what a list showed would drop the rest.
 
 **Ask the person first.** The server tells the client to show you what will happen and wait for your confirmation before
 `handoff_send`, `handoff_nudge`, `handoff_close_for` and `handoff_cancel`. A sent handoff can be withdrawn with

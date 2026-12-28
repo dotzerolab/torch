@@ -210,7 +210,9 @@ export const handoffTools: readonly BoundTool[] = [
     return {
       ok: true,
       data: {
-        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, input.detail)),
+        items: page.value.handoffs.map((dto) =>
+          toItem(dto, ctx.actor.memberId, input.detail ? 'cut' : 'none'),
+        ),
         nextCursor: page.value.nextCursor,
       },
     };
@@ -226,7 +228,9 @@ export const handoffTools: readonly BoundTool[] = [
     return {
       ok: true,
       data: {
-        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, input.detail)),
+        items: page.value.handoffs.map((dto) =>
+          toItem(dto, ctx.actor.memberId, input.detail ? 'cut' : 'none'),
+        ),
         nextCursor: page.value.nextCursor,
       },
     };
@@ -253,7 +257,7 @@ export const handoffTools: readonly BoundTool[] = [
     return {
       ok: true,
       data: {
-        handoff: toItem(dto, ctx.actor.memberId, true),
+        handoff: toItem(dto, ctx.actor.memberId, 'whole'),
         files,
         totalBytes: files.reduce((sum, file) => sum + file.size, 0),
       },
