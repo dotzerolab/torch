@@ -212,6 +212,9 @@ importers:
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
