@@ -574,12 +574,39 @@ describe.skipIf(!databaseUrl)(
           filters: { priority: [1] },
           shared: true,
         });
-        expect(mapped(mapView(item('view', 'view-personal'), ctx)).fields).toMatchObject({
-          teamId: null,
+        const personal = clone(item('view', 'view-personal'), { team: { id: 'team-eng' } });
+        expect(mapped(mapView(personal, ctx)).fields).toMatchObject({
+          teamId: id('team', 'team-eng'),
           shared: false,
           ownerId: id('user', 'usr-ada'),
         });
         expect(mapped(mapView(item('view', 'view-ops'), ctx)).teamExternalId).toBe('team-ops');
+      });
+
+      // The views here belong to a team, and no screen lists one that has none: stored, it would be counted as brought
+      // over and never be seen by anybody.
+      it('a view of no team is left out and named, the shared and the personal one', () => {
+        const ctx = build();
+        for (const view of [
+          item('view', 'view-personal'),
+          { ...clone(item('view', 'view-eng-urgent'), { team: null }), teamExternalId: null },
+        ]) {
+          expect(mapView(view, ctx)).toMatchObject({
+            skip: { code: 'view_skipped', data: { reason: 'no_team' } },
+          });
+        }
+      });
+
+      // A personal view is read by its owner alone, and the report by every administrator.
+      it('a personal view that is left out is not named', () => {
+        const ctx = build();
+        const personal = (payload: Record<string, unknown>) =>
+          mapView(clone(item('view', 'view-personal'), payload), ctx);
+        for (const payload of [{}, { team: { id: 'team-eng' }, modelName: 'Project' }]) {
+          expect(personal(payload)).toMatchObject({
+            skip: { code: 'view_skipped', identifier: null },
+          });
+        }
       });
 
       it('anything the views here cannot say is left out with its name', () => {
@@ -699,7 +726,7 @@ describe.skipIf(!databaseUrl)(
           relation: { mapped: 6, skipped: 3 },
           comment: { mapped: 50, skipped: 10 },
           link: { mapped: 6, skipped: 0 },
-          view: { mapped: 3, skipped: 3 },
+          view: { mapped: 2, skipped: 4 },
           template: { mapped: 2, skipped: 4 },
         });
       });

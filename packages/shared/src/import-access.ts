@@ -113,6 +113,8 @@ export const IMPORT_NOTE_CODES = [
   'reference_skipped',
   'unknown_value',
   'issue_shared_outside',
+  /** Something with no team comes over: the table of who will see what does not cover it. One line per run. */
+  'no_team_visibility',
   // Information
   'person_not_joined',
   'person_suspended',

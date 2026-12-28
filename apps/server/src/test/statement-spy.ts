@@ -11,13 +11,13 @@ export type StatementSpy = {
   stop(): void;
 };
 
-type RunOnConnection = (sql: string) => Promise<unknown>;
+type RunOnConnection = (sql: string, values?: unknown[]) => Promise<unknown>;
 
 export function spyOnPool(
   pool: pg.Pool,
   options: {
     /** Runs on the connection before a statement; an error it throws is the statement's error. */
-    before?: (text: string, run: RunOnConnection) => Promise<void>;
+    before?: (text: string, run: RunOnConnection, values: unknown[]) => Promise<void>;
   } = {},
 ): StatementSpy {
   const statements: RecordedStatement[] = [];
@@ -37,10 +37,21 @@ export function spyOnPool(
         ? (args[1] as unknown[])
         : ((typeof first === 'string' ? undefined : first.values) ?? []);
       statements.push({ text, values });
-      if (!options.before || typeof args.at(-1) === 'function') return query(...args);
-      return options
-        .before(text, (sql) => query(sql) as Promise<unknown>)
-        .then(() => query(...args));
+      if (!options.before) return query(...args);
+      const ran = options.before(
+        text,
+        (sql, given) => query(sql, given) as Promise<unknown>,
+        values,
+      );
+      // `pool.query` hands the connection a callback instead of taking a promise: the statement runs when `before` is
+      // done, and an error of `before` is the statement's error there too.
+      const done = args.at(-1);
+      if (typeof done !== 'function') return ran.then(() => query(...args));
+      void ran.then(
+        () => query(...args),
+        (error: unknown) => (done as (error: unknown) => void)(error),
+      );
+      return undefined;
     };
   };
 

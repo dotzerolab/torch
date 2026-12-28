@@ -1610,6 +1610,8 @@
   "import.note.unknown_value": "Linear has a value that is not known here, so a default is used.",
   "import.note.issue_shared_outside.title": "Issues shared outside their team",
   "import.note.issue_shared_outside": "This issue is also linked from a team that is not part of the import.",
+  "import.note.no_team_visibility.title": "Initiatives and documents with no team",
+  "import.note.no_team_visibility": "They are not in the table above. Public initiatives are seen by every member of this workspace except guests. Documents of the workspace are seen by whoever sees the team you picked for them.",
   "import.note.person_not_joined.title": "People who have not joined",
   "import.note.person_not_joined": "This person has not signed in here yet. An invite brings them in.",
   "import.note.person_suspended.title": "Suspended people",

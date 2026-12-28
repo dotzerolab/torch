@@ -55,6 +55,9 @@ export const INFO_CODES: readonly ImportNoteCode[] = [
 /** The code with its own table, and the one that is the table of who will see what. */
 export const CONFLICT_CODE: ImportNoteCode = 'conflict';
 
+/** Said once under that table, which it is about: what has no team is in no row of it. */
+export const NO_TEAM_CODE: ImportNoteCode = 'no_team_visibility';
+
 /** Groups that are open when the report opens: what stops the import, and the fields changed on both sides. */
 export const OPEN_CODES: readonly ImportNoteCode[] = [...BLOCKER_CODES, CONFLICT_CODE];
 
@@ -65,6 +68,7 @@ const placed = new Set<ImportNoteCode>([
   ...INFO_CODES,
   CONFLICT_CODE,
   'exposure',
+  NO_TEAM_CODE,
 ]);
 /** A code a newer server adds that this list does not know yet: shown with the lines to look at. */
 export const UNPLACED_CODES: readonly ImportNoteCode[] = IMPORT_NOTE_CODES.filter(

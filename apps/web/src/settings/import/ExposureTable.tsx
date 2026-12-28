@@ -3,6 +3,7 @@ import type { ImportReport } from '@torch/shared/import-access';
 import { Badge } from '../../design/components/Badge.tsx';
 import { Button } from '../../design/components/Button.tsx';
 import { useLocale, useT } from '../../design/locale.tsx';
+import { NO_TEAM_CODE } from './note-codes.ts';
 import type { Pending } from './pending.ts';
 
 /**
@@ -32,6 +33,7 @@ export function ExposureTable({
   const byTeam = new Map(report.exposure.map((entry) => [entry.teamExternalId, entry]));
   const teams = report.teams.filter((team) => !team.blocked);
   const anyExtra = report.exposure.some((entry) => entry.extra.length > 0);
+  const noTeam = report.noteCounts.some((entry) => entry.code === NO_TEAM_CODE);
   return (
     <>
       {!anyExtra ? <p className="settings-note">{t('import.exposure.none')}</p> : null}
@@ -100,6 +102,12 @@ export function ExposureTable({
               })}
             </tbody>
           </table>
+        </div>
+      ) : null}
+      {noTeam ? (
+        <div className="import-exposure__no-team">
+          <h4 className="import-group__title">{t(`import.note.${NO_TEAM_CODE}.title`)}</h4>
+          <p className="settings-note">{t(`import.note.${NO_TEAM_CODE}`)}</p>
         </div>
       ) : null}
       {anyExtra && !readOnly ? (

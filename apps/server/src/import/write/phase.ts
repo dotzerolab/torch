@@ -12,6 +12,7 @@ import type { Tx } from '../../db.ts';
 import { loadMapContext } from '../context-load.ts';
 import { noteOf, type SourceItem } from '../map/types.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
+import { gatherStatistics } from '../statistics.ts';
 import { writeAttachedBatch } from './comments.ts';
 import { writeContainerBatch } from './containers.ts';
 import { type Env, emptyCounts, isRetryable, type PerTeam } from './engine.ts';
@@ -154,12 +155,14 @@ export const STAGES: readonly Stage[] = [
   },
 ];
 
-async function countStaged(pc: PhaseContext): Promise<number> {
-  const [row] = await pc.orm
-    .select({ n: sql<number>`count(*)::int` })
+/** The rows the run staged, by kind. */
+async function countStaged(pc: PhaseContext): Promise<Map<string, number>> {
+  const rows = await pc.orm
+    .select({ kind: importItem.kind, n: sql<number>`count(*)::int` })
     .from(importItem)
-    .where(eq(importItem.runId, pc.run.id));
-  return row?.n ?? 0;
+    .where(eq(importItem.runId, pc.run.id))
+    .groupBy(importItem.kind);
+  return new Map(rows.map((row) => [row.kind, row.n]));
 }
 
 export function createWritePhase(options: WriteOptions = {}): Phase {
@@ -173,7 +176,8 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
       perTeam: {},
       done: 0,
     };
-    const total = await countStaged(pc);
+    const staged = await countStaged(pc);
+    const total = [...staged.values()].reduce((sum, n) => sum + n, 0);
     const { map, known } = await loadMapContext(pc, 500);
     await options.afterContext?.();
     const now = pc.now();
@@ -290,6 +294,10 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
         continue;
       }
       const block = options.blockSize ?? stage.block;
+      // Whether this stage fills the large tables; their first block is enough for the planner to stop guessing.
+      const fills = stage.kind === 'issue' || stage.kind === 'comment';
+      const rowsOfKind = staged.get(stage.kind) ?? 0;
+      let first = fills;
       for (;;) {
         if (pc.signal.aborted) return;
         const rows = await orm
@@ -342,7 +350,10 @@ export function createWritePhase(options: WriteOptions = {}): Phase {
           })),
           rows[rows.length - 1]?.seq ?? null,
         );
+        if (first) await gatherStatistics(orm, 'written', rowsOfKind);
+        first = false;
       }
+      if (fills) await gatherStatistics(orm, 'written', rowsOfKind);
       state.stage++;
       state.afterSeq = 0;
     }

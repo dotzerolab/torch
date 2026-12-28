@@ -172,7 +172,15 @@ const UUID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
  * by itself and the moments that say when a run happened are left out, rows are sorted. An id nobody can name stops the
  * call: it would make a comparison say yes or no for no reason.
  */
-export async function contentDump(world: World): Promise<Record<string, string>> {
+export async function contentDump(
+  world: World,
+  over: {
+    /** The objects of the source whose ids may appear, for a move whose staged copy is already gone. */
+    items?: { kind: string; external_id: string }[];
+    /** Rows of the workspace the test made itself, by the name it gives them. */
+    aliases?: ReadonlyMap<string, string>;
+  } = {},
+): Promise<Record<string, string>> {
   const { orm } = world.db;
   const w = world.workspaceId;
   const layout = world.staged.run.fixture;
@@ -187,7 +195,8 @@ export async function contentDump(world: World): Promise<Record<string, string>>
   const items = await orm.execute<{ kind: string; external_id: string }>(
     sql`select kind, external_id from import_item where run_id = ${world.runId}::uuid`,
   );
-  for (const { kind, external_id } of items.rows) {
+  for (const [id, name] of over.aliases ?? []) alias.set(id, name);
+  for (const { kind, external_id } of over.items ?? items.rows) {
     // Some staged kinds (a membership, a project of an initiative) are no object of their own and have no id here.
     if (!(IMPORT_KINDS as readonly string[]).includes(kind)) continue;
     alias.set(world.id(kind as ImportKind, external_id), `${kind}:${external_id}`);

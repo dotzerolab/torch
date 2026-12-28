@@ -2,7 +2,15 @@ import { member, teamMember } from '@torch/shared/db/schema';
 import { and, eq } from 'drizzle-orm';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { addMember, createWorkspaceFixture, pgErrorCode, withTempDatabase } from './fixtures.ts';
+import { createDb } from '../db.ts';
+import {
+  addMember,
+  createWorkspaceFixture,
+  patient,
+  pgErrorCode,
+  TEST_CONNECT_TIMEOUT_MS,
+  withTempDatabase,
+} from './fixtures.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -10,6 +18,19 @@ if (!databaseUrl) {
 }
 
 describe.skipIf(!databaseUrl)('withTempDatabase (Postgres)', () => {
+  it('waits longer for a connection than the server does', async () => {
+    await withTempDatabase(async (db, url) => {
+      expect(db.pool.options.connectionTimeoutMillis).toBe(TEST_CONNECT_TIMEOUT_MS);
+      const own = createDb(url);
+      try {
+        expect(own.pool.options.connectionTimeoutMillis).toBe(3000);
+        expect(patient(own).pool.options.connectionTimeoutMillis).toBe(TEST_CONNECT_TIMEOUT_MS);
+      } finally {
+        await own.close();
+      }
+    });
+  });
+
   it('fails loudly, listing the connection, when a test leaves one open on the database', async () => {
     const outcome = withTempDatabase(async (_db, url) => {
       const leaked = new pg.Client({ connectionString: url, application_name: 'leaky-test' });

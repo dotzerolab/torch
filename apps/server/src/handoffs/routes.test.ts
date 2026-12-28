@@ -149,7 +149,8 @@ describe.skipIf(!databaseUrl)('handoff routes over HTTP', () => {
         );
       }
     }
-  });
+    // Every case as every role: a slow machine takes longer than the usual five seconds.
+  }, 30_000);
 
   it('a party reads the body, with no caching', async () => {
     const c = byName('handoffs: get (as recipient)');

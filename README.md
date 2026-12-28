@@ -94,7 +94,7 @@ The design is in [docs/design.md](docs/design.md). Nothing below is usable yet.
 
 **Integrations and your own instance**
 
-- A one-shot, repeatable Linear import
+- A one-shot, repeatable Linear import ([how to move a workspace](docs/import.md))
 - A GitHub App (branch, PR and commit linking, magic words), signed webhooks, an event pull API and a REST API
 - One instance per deployer with several workspaces inside; brand, domain and email sender per instance; email magic
   link and generic OIDC SSO; Docker Compose deploy, backups and per-workspace export

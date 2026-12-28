@@ -5,7 +5,12 @@ import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../db.ts';
 import { createIssue } from '../issues/create-issue.ts';
-import { createWorkspaceFixture, pgErrorCode, type WorkspaceFixture } from '../test/fixtures.ts';
+import {
+  createWorkspaceFixture,
+  patient,
+  pgErrorCode,
+  type WorkspaceFixture,
+} from '../test/fixtures.ts';
 import { actorOf, makeIssue } from '../test/issue-helpers.ts';
 import { makeServiceToken } from '../test/service-tokens.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -483,7 +488,7 @@ describe.skipIf(!databaseUrl)('readEvents (Postgres)', () => {
     for (let i = 0; i < 2; i++) await putEvent(db, f);
     const reader = await actorOf(db, f, 'owner');
     // The prune runs on a connection of its own, right before the event rows of the page are read.
-    const pruner = createDb(String(db.pool.options.connectionString));
+    const pruner = patient(createDb(String(db.pool.options.connectionString)));
     let pruned = 0;
     const spy = spyOnPool(db.pool, {
       before: async (text) => {

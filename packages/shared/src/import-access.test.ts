@@ -106,7 +106,7 @@ describe('the lists', () => {
 
   it('keeps every note code short enough for the column that stores it', () => {
     for (const code of IMPORT_NOTE_CODES) expect(code).toMatch(/^[a-z][a-z0-9_]{0,63}$/);
-    expect(IMPORT_NOTE_CODES).toHaveLength(8 + 17 + 11);
+    expect(IMPORT_NOTE_CODES).toHaveLength(8 + 18 + 11);
   });
 });
 

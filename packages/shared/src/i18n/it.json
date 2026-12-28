@@ -1610,6 +1610,8 @@
   "import.note.unknown_value": "Linear ha un valore che qui non è noto, quindi viene usato quello predefinito.",
   "import.note.issue_shared_outside.title": "Issue condivise fuori dal team",
   "import.note.issue_shared_outside": "Questa issue è collegata anche da un team che non fa parte dell'importazione.",
+  "import.note.no_team_visibility.title": "Iniziative e documenti senza team",
+  "import.note.no_team_visibility": "Non sono nella tabella qui sopra. Le iniziative pubbliche le vedono tutti i membri di questo workspace, tranne gli ospiti. I documenti del workspace li vede chi vede il team che hai scelto per loro.",
   "import.note.person_not_joined.title": "Persone non ancora entrate",
   "import.note.person_not_joined": "Questa persona non ha ancora fatto l'accesso qui. Un invito la fa entrare.",
   "import.note.person_suspended.title": "Persone sospese",

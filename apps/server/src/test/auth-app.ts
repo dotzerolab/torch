@@ -10,6 +10,7 @@ import { createMemoryMailer } from '../mail/mailer.ts';
 import type { McpConfig } from '../oauth/config.ts';
 import type { SecretsConfig } from '../secrets/config.ts';
 import type { AccessBus } from '../sync/access-bus.ts';
+import type { ElectricConfig } from '../sync/config.ts';
 
 export const testBrand: Brand = {
   productName: 'Acme Tasks',
@@ -44,6 +45,10 @@ export function createAuthTestApp(
     secrets?: SecretsConfig;
     /** Where the import sends a key: a stand-in of the other tool, never the real one. */
     importHttp?: ImportHttp;
+    /** The sync service behind the shape routes; absent: they are not mounted. */
+    electric?: ElectricConfig;
+    /** Stands in for the sync service. */
+    fetchUpstream?: typeof fetch;
   } = {},
 ) {
   const appUrl = opts.appUrl ?? 'http://app.example.test';
@@ -70,6 +75,8 @@ export function createAuthTestApp(
     mcp: opts.mcp,
     secrets: opts.secrets,
     importHttp: opts.importHttp,
+    electric: opts.electric,
+    fetchUpstream: opts.fetchUpstream,
   });
   const origin = new URL(appUrl).origin;
 

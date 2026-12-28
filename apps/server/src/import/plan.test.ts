@@ -52,7 +52,7 @@ const ALL_COUNTS = {
   relation: { found: 9, create: 6, update: 0, same: 0, conflict: 0, skipped: 3 },
   comment: { found: 60, create: 50, update: 0, same: 0, conflict: 0, skipped: 10 },
   link: { found: 6, create: 6, update: 0, same: 0, conflict: 0, skipped: 0 },
-  view: { found: 6, create: 3, update: 0, same: 0, conflict: 0, skipped: 3 },
+  view: { found: 6, create: 2, update: 0, same: 0, conflict: 0, skipped: 4 },
   template: { found: 6, create: 2, update: 0, same: 0, conflict: 0, skipped: 4 },
 };
 
@@ -151,6 +151,93 @@ describe.skipIf(!databaseUrl)('planPhase (Postgres)', () => {
         if (typeof value === 'string') expect(value.length).toBeLessThanOrEqual(501);
     }
   }, 60_000);
+
+  // What belongs to no team is in no table of who will see what: the report says so, once, when something of it comes over.
+  describe('the line about what has no team', () => {
+    const lines = async (orm: Orm, runId: string) =>
+      (await notesOf(orm, runId))
+        .filter((n) => n.code === 'no_team_visibility')
+        .map(({ severity, kind, teamExternalId, identifier, url, data }) => ({
+          severity,
+          kind,
+          teamExternalId,
+          identifier,
+          url,
+          data,
+        }));
+    const ONE = [
+      {
+        severity: 'warning',
+        kind: null,
+        teamExternalId: null,
+        identifier: null,
+        url: null,
+        data: {},
+      },
+    ];
+
+    async function planned(
+      over: Partial<ImportOptions>,
+      without: ('initiative' | 'workspaceDocument')[] = [],
+    ) {
+      const { db, staged, options } = await world(FOUR);
+      if (without.includes('initiative'))
+        await db.pool.query(
+          `delete from import_item where run_id = $1 and kind in ('initiative', 'initiative_update', 'initiative_project')`,
+          [staged.run.runId],
+        );
+      if (without.includes('workspaceDocument'))
+        await db.pool.query(
+          `delete from import_item where run_id = $1 and kind = 'document' and payload ->> 'isWorkspaceLevel' = 'true'`,
+          [staged.run.runId],
+        );
+      await planPhase(
+        await contextFor(db.orm, staged.run.runId, {
+          ...options,
+          confirmExposure: true,
+          ...over,
+        }),
+      );
+      return lines(db.orm, staged.run.runId);
+    }
+
+    it('is there once when a public initiative and a workspace document come over', async () => {
+      expect(await planned({ workspaceDocumentsTeamId: 'team-eng' })).toEqual(ONE);
+    }, 60_000);
+
+    it('is there with a public initiative alone', async () => {
+      expect(await planned({ workspaceDocumentsTeamId: null })).toEqual(ONE);
+      expect(
+        await planned({ workspaceDocumentsTeamId: 'team-eng' }, ['workspaceDocument']),
+      ).toEqual(ONE);
+    }, 60_000);
+
+    it('is there with a document of the workspace alone', async () => {
+      expect(await planned({ workspaceDocumentsTeamId: 'team-eng' }, ['initiative'])).toEqual(ONE);
+    }, 60_000);
+
+    it('is not there with neither, nor when no team was picked for the documents and there is no initiative', async () => {
+      expect(
+        await planned({ workspaceDocumentsTeamId: 'team-eng' }, [
+          'initiative',
+          'workspaceDocument',
+        ]),
+      ).toEqual([]);
+      expect(await planned({ workspaceDocumentsTeamId: null }, ['initiative'])).toEqual([]);
+    }, 60_000);
+
+    it('is written once by an import that follows the check, and once when the planning is taken up again', async () => {
+      const { db, staged, options } = await world(FOUR);
+      const choice = { ...options, confirmExposure: true };
+      await planPhase(await contextFor(db.orm, staged.run.runId, choice));
+      // The same run again from where it is saved: the line is not written twice.
+      await planPhase(await contextFor(db.orm, staged.run.runId, choice));
+      expect(await lines(db.orm, staged.run.runId)).toEqual(ONE);
+      const second = await copyRun(db.orm, staged.run.runId, 'import', choice, staged.run.runId);
+      await planPhase(await contextFor(db.orm, second, choice));
+      expect(await lines(db.orm, second)).toEqual(ONE);
+    }, 60_000);
+  });
 
   describe('who will see what', () => {
     it('a member with no account there and a guest there who is a member here are extra on a public team; marked private, nobody is', async () => {

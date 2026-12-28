@@ -16,7 +16,12 @@ import { createFakeStorage } from '../files/fake-storage.ts';
 import { finalKeyOf } from '../files/keys.ts';
 import { createIssue } from '../issues/create-issue.ts';
 import { updateIssue } from '../issues/update-issue.ts';
-import { createWorkspaceFixture, pgErrorCode, withTempDatabase } from '../test/fixtures.ts';
+import {
+  createWorkspaceFixture,
+  patient,
+  pgErrorCode,
+  withTempDatabase,
+} from '../test/fixtures.ts';
 import { actorOf, freshTeam, makeIssue, newLabel } from '../test/issue-helpers.ts';
 import { spyOnPool } from '../test/statement-spy.ts';
 import { archiveWorkflowState } from '../workflow/service.ts';
@@ -112,7 +117,7 @@ async function frozenWriter<T>(
   holdBefore: (text: string) => boolean,
   run: (writerDb: Db) => Promise<T>,
 ) {
-  const writerDb = createDb(url);
+  const writerDb = patient(createDb(url));
   let reached = () => {};
   const arrived = new Promise<void>((resolve) => {
     reached = resolve;
@@ -480,8 +485,8 @@ type Race = {
 
 /** Fifty writers with random delays (every fifth rolls back), one poller on `seq`, one control poller on `occurred_at`. */
 async function runRace(url: string, f: Workspace): Promise<Race> {
-  const writers = createPool({ connectionString: url, max: 25 });
-  const readers = createPool({ connectionString: url, max: 3 });
+  const writers = patient(createPool({ connectionString: url, max: 25 }));
+  const readers = patient(createPool({ connectionString: url, max: 3 }));
   try {
     let done = false;
     const committed: string[] = [];

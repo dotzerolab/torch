@@ -8,12 +8,16 @@ import { createApp } from '../app.ts';
 import { createSessionActorResolver } from '../auth/resolver.ts';
 import { createDb } from '../db.ts';
 import { createFakeStorage } from '../files/fake-storage.ts';
+import type { FileStorage } from '../files/storage.ts';
 import { createImportPhases } from '../import/phases.ts';
 import { startImportRunner } from '../import/runs/runner.ts';
+import { makeSelfSignedCertificate } from '../oauth/test-tls.ts';
 import { createAccessBus } from '../sync/access-bus.ts';
 import { testSecrets } from './import-runs.ts';
 import { smallWorld } from './linear/fixtures.ts';
 import { type FakeLinear, startFakeLinear } from './linear/server.ts';
+
+const FILES_HOST = 'uploads.linear.app';
 
 export type ImportStack = {
   /** Where the import routes of this stack answer. */
@@ -46,12 +50,21 @@ export async function startImportStack(options: {
   port: number;
   /** The address the browser reaches the web app at: the origin check of the routes expects it. */
   appUrl: string;
+  /** Where the files of an import go; in memory otherwise, which a browser cannot load a picture from. */
+  storage?: FileStorage;
 }): Promise<ImportStack> {
-  const fake = await startFakeLinear(smallWorld());
+  // Its files are served as the source serves them, under its files' name, which here leads to this machine only: the
+  // database takes no other address for a file of an import.
+  const { key, cert } = makeSelfSignedCertificate([FILES_HOST]);
+  const fake = await startFakeLinear(
+    smallWorld(),
+    {},
+    { filesTls: { key, cert }, filesHost: FILES_HOST },
+  );
   const db = createDb(options.databaseUrl);
   const secrets = testSecrets();
   const accessBus = createAccessBus();
-  const files = createFakeStorage();
+  const files = options.storage ?? createFakeStorage();
   const config = { appUrl: options.appUrl, trustProxy: false };
   const app = createApp({
     brand: loadBrand(process.env),

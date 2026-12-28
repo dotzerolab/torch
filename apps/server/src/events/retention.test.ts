@@ -3,7 +3,12 @@
 // removed range is told (410) instead of being handed a feed with a hole.
 import { describe, expect, it } from 'vitest';
 import { createDb, createPool, type Db } from '../db.ts';
-import { createWorkspaceFixture, pgErrorCode, withTempDatabase } from '../test/fixtures.ts';
+import {
+  createWorkspaceFixture,
+  patient,
+  pgErrorCode,
+  withTempDatabase,
+} from '../test/fixtures.ts';
 import { actorOf } from '../test/issue-helpers.ts';
 import { spyOnPool } from '../test/statement-spy.ts';
 import { encodeEventCursor, readEvents } from './read.ts';
@@ -190,8 +195,8 @@ describe.skipIf(!databaseUrl)('pruneEvents (Postgres)', () => {
            from generate_series(1, 300)`,
         [f.workspaceId, f.teams.eng.id, ago(100 * DAY)],
       );
-      const writers = createPool({ connectionString: url, max: 10 });
-      const pruner = createDb(url);
+      const writers = patient(createPool({ connectionString: url, max: 10 }));
+      const pruner = patient(createDb(url));
       try {
         const write = async () => {
           const client = await writers.pool.connect();

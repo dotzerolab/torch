@@ -9,6 +9,7 @@ import type { ImportNote, StagedKind } from '@torch/shared/import-access';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db.ts';
 import type { Phase, PhaseContext } from '../phase.ts';
+import { gatherStatistics } from '../statistics.ts';
 import { createLinearClient, LinearError } from './client.ts';
 import { type QueryName, type ReadingStep, readingOrder, type StagedItem } from './queries.ts';
 
@@ -111,6 +112,11 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
       });
     }
 
+    // The rows of the run's staged copy, as the last page saved counted them, and where the kind being read began. A
+    // pass that starts in the middle of a run does not know the second: it takes the whole copy as brought, once.
+    let staged = 0;
+    let before = 0;
+
     async function store(
       items: StagedItem[],
       next: Position,
@@ -143,14 +149,17 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
             });
         }
         await extra?.(tx);
-        await ctx.save({ ...next }, { done: await stagedCount(tx), total: null }, tx);
+        staged = await stagedCount(tx);
+        await ctx.save({ ...next }, { done: staged, total: null }, tx);
       });
       position = next;
     }
 
     // ---- the queries, in order, one after the other
-    for (let index = position.query; index < order.length; index++) {
+    const from = position.query;
+    for (let index = from; index < order.length; index++) {
       const step = order[index] as ReadingStep;
+      if (index > from && order[index - 1]?.query !== step.query) before = staged;
       let cursor = index === position.query ? position.cursor : null;
       let restarts = 0;
       for (;;) {
@@ -204,6 +213,9 @@ export function createFetchPhase(options: { maxIssues?: number } = {}): Phase {
         if (!page.hasNextPage) break;
         cursor = page.endCursor;
       }
+      // A kind has all arrived: what is read next looks it up by id.
+      if (order[index + 1]?.query !== step.query)
+        await gatherStatistics(ctx.orm, 'staged', staged - before);
     }
 
     // ---- the issues that have more subscribers than the first page of them: the rest is asked for, issue by issue
