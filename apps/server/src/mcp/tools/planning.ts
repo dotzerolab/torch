@@ -7,6 +7,7 @@ import {
   cycleList,
   decodeStampCursor,
   encodeCursor,
+  listShare,
   listText,
   projectGet,
   projectList,
@@ -60,9 +61,9 @@ function updateOut(dto: ProjectUpdateDto, people: Map<string, Person>): UpdateOu
 }
 
 /** An update as an item of a list shows it. */
-const cutUpdate = (update: UpdateOut): UpdateOut => ({
+const cutUpdate = (update: UpdateOut, share: number): UpdateOut => ({
   ...update,
-  body: listText(update.body, 'project_get'),
+  body: listText(update.body, share, 'project_get'),
 });
 
 /** What a list and a get show of a project; `teams` are the teams the person sees, in key order. */
@@ -134,6 +135,12 @@ export const planningTools: readonly BoundTool[] = [
       ...[...(latest?.values() ?? [])].map((entry) => entry.authorId),
     ]);
     const next = page.value.nextCursor ? decodeProjectCursor(page.value.nextCursor) : null;
+    // With detail each project holds two texts, its summary and its latest update: all share one total.
+    const share = listShare(
+      latest === null
+        ? []
+        : [...projects.map((dto) => dto.summary), ...[...latest.values()].map((u) => u.body)],
+    );
     return {
       ok: true,
       data: {
@@ -142,9 +149,9 @@ export const planningTools: readonly BoundTool[] = [
           ...(latest === null
             ? {}
             : {
-                summary: listText(dto.summary, 'project_get'),
+                summary: listText(dto.summary, share, 'project_get'),
                 latestUpdate: latest.has(dto.id)
-                  ? cutUpdate(updateOut(latest.get(dto.id) as ProjectUpdateDto, people))
+                  ? cutUpdate(updateOut(latest.get(dto.id) as ProjectUpdateDto, people), share)
                   : null,
               }),
         })),

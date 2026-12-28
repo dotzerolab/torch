@@ -3,7 +3,6 @@
 import { PROJECT_HEALTHS, PROJECT_STATUSES } from '@torch/shared/planning/projects';
 import { z } from 'zod';
 import { defineTool, type ToolDefinition } from '../define.ts';
-import { LIST_TEXT_MAX } from '../list-text.ts';
 import { pageInput, pageOutput } from '../page.ts';
 import { CUT_DESCRIPTIONS, compactIssue, person } from './issues.ts';
 
@@ -82,7 +81,7 @@ export const projectList = defineTool({
   title: 'List projects',
   description:
     'The projects the person can see, newest first. A project is seen through the teams the person sees, and only those teams are named. `team` limits the list to one team (its key), `status` to the given statuses; `detail` adds each summary and its latest status update. Archived projects are left out. ' +
-    `A summary or an update longer than ${LIST_TEXT_MAX} characters is cut and ends with a mark: project_get has the whole text.`,
+    'Long summaries and updates are cut and end with a mark: the more objects an answer holds, the shorter each long text. project_get has the whole text.',
   scope: 'read',
   hints: READ,
   input: z.object({

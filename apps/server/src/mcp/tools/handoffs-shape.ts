@@ -5,8 +5,11 @@ import type { HandoffDto } from '../../handoffs/dto.ts';
 
 export const refOf = (number: number) => `H-${number}`;
 
-/** `text`: none (a compact item), cut (an item of a list with its text) or whole (the one handoff being read). */
-export function toItem(dto: HandoffDto, viewerId: string, text: 'none' | 'cut' | 'whole') {
+/**
+ * `text`: none (a compact item), the share an item of a list with its text may show (`list-text.ts`), or whole (the one
+ * handoff being read).
+ */
+export function toItem(dto: HandoffDto, viewerId: string, text: 'none' | 'whole' | number) {
   const mine = dto.recipients.find((entry) => entry.member.id === viewerId);
   return {
     ref: refOf(dto.number),
@@ -26,7 +29,7 @@ export function toItem(dto: HandoffDto, viewerId: string, text: 'none' | 'cut' |
     fileCount: dto.attachments.length,
     ...(text !== 'none'
       ? {
-          body: text === 'cut' ? listText(dto.body, 'handoff_get') : dto.body,
+          body: typeof text === 'number' ? listText(dto.body, text, 'handoff_get') : dto.body,
           files: dto.attachments.map(({ id, path, size }) => ({ id, path, size })),
         }
       : {}),

@@ -2,12 +2,12 @@
 import { viewFilterSchema } from '@torch/shared/views';
 import { z } from 'zod';
 import { defineTool, type ToolDefinition } from '../define.ts';
-import { LIST_TEXT_MAX } from '../list-text.ts';
 import { pageInput, pageOutput } from '../page.ts';
 
 const REF = 'An issue reference such as ENG-12.';
 /** What a list of issues says about the descriptions `detail` adds. */
-export const CUT_DESCRIPTIONS = `A description longer than ${LIST_TEXT_MAX} characters is cut and ends with a mark: read the whole one with issue_get, and before changing it.`;
+export const CUT_DESCRIPTIONS =
+  'Long descriptions are cut and end with a mark: the more objects an answer holds, the shorter each long text. Read the whole one with issue_get, and before changing it: a text that carries the mark is not accepted back.';
 const WRITE_NEW = {
   readOnlyHint: false,
   destructiveHint: false,

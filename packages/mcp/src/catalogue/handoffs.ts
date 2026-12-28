@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { defineTool } from '../define.ts';
-import { LIST_TEXT_MAX } from '../list-text.ts';
 import { pageInput, pageOutput } from '../page.ts';
 
 // A handoff is private to the people it was passed between: the sender and the recipients. Every tool here acts for the
@@ -60,7 +59,8 @@ const detail = z
   .default(false)
   .describe('true: include the text (cut in a list) and the file list of every handoff.');
 /** What a list of handoffs says about the texts `detail` adds. */
-const CUT_BODIES = `With detail, a text longer than ${LIST_TEXT_MAX} characters is cut and ends with a mark: handoff_get has the whole text.`;
+const CUT_BODIES =
+  'With detail, long texts are cut and end with a mark: the more objects an answer holds, the shorter each long text. handoff_get has the whole text.';
 
 export const attachment_upload_url = defineTool({
   name: 'attachment_upload_url',

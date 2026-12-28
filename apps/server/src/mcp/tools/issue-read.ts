@@ -4,7 +4,7 @@
 // `listRelations`, comments through `listComments`; names of people only for people the caller can see, projects only
 // when one of their teams is visible.
 
-import { type compactIssue, type fullIssue, listText } from '@torch/mcp';
+import { type compactIssue, type fullIssue, listShare, listText } from '@torch/mcp';
 import {
   cycle,
   type IssueRow,
@@ -176,12 +176,14 @@ export async function describeIssues(
         ).map((entry) => [entry.id, entry]),
       )
     : new Map<string, { id: string; number: number; name: string | null }>();
+  // The descriptions of the whole answer share one total (`list-text.ts`).
+  const share = listShare(rows.map((row) => row.description));
   return items.map((item, index) => {
     const row = rows[index] as IssueRow;
     return {
       ...item,
       // A list shows the start of a long description; `readIssue` puts the whole one back.
-      description: listText(row.description, 'issue_get'),
+      description: listText(row.description, share, 'issue_get'),
       labels: labelsOf.get(row.id) ?? [],
       project: row.projectId ? (projects.get(row.projectId) ?? null) : null,
       cycle: row.cycleId ? (cycles.get(row.cycleId) ?? null) : null,

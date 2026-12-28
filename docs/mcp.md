@@ -96,13 +96,16 @@ batch (an array) is refused with `400`, and the `Mcp-Method` and `Mcp-Name` head
 `nextCursor` back as `cursor` for the next page; a cursor that is not one the server made, and a text with a NUL
 character, are refused as `invalid_input`. Tool failures come back as results with `isError: true` and
 `{ error, message }`; something that does not exist and something you may not see are the same `not_found`. Arguments
-that do not fit a tool's schema are `invalid_input` too, naming the fields and never repeating what was sent.
+that do not fit a tool's schema are `invalid_input` too: the answer names the fields, says why when the schema alone
+says why (a wrong type, a bound, a word outside the list, a shape), and never repeats what was sent.
 
-**Long texts in lists are cut.** In an answer that holds many objects (`issue_search`, `view_run`, `cycle_get`,
-`project_list`, `handoff_inbox`, `handoff_sent`), a description, summary or body longer than 200 characters shows its
-first 200 and ends with `… [cut: issue_get has the whole text]` (or `project_get`, `handoff_get`). The tool that reads
-one object always gives the whole text. A client that wants to change a text reads the whole one first: writing back
-what a list showed would drop the rest.
+**Long texts in lists are cut.** An answer that holds many objects (`issue_search`, `view_run`, `cycle_get`,
+`project_list`, `handoff_inbox`, `handoff_sent`) shares 100,000 characters among the descriptions, summaries and bodies
+it holds, never under 200 each: the more objects, the shorter each long text (10 texts may show 10,000 characters each,
+100 may show 1,000; `project_list` with `detail` counts two texts per project). A text longer than its share ends with
+`… [cut: issue_get has the whole text]` (or `project_get`, `handoff_get`), and the tool that reads one object always
+gives the whole one. **A text that carries the mark is never accepted back:** every tool that writes refuses it with
+`invalid_input`, so what a list showed cannot replace the whole text.
 
 **Ask the person first.** The server tells the client to show you what will happen and wait for your confirmation before
 `handoff_send`, `handoff_nudge`, `handoff_close_for` and `handoff_cancel`. A sent handoff can be withdrawn with

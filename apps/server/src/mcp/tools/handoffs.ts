@@ -16,6 +16,7 @@ import {
   handoff_send,
   handoff_sent,
   handoff_set_status,
+  listShare,
 } from '@torch/mcp';
 import { type Failure, refuse } from '../../handoffs/errors.ts';
 import { findReadableFile, getDownloadManifest } from '../../handoffs/files/read.ts';
@@ -207,12 +208,12 @@ export const handoffTools: readonly BoundTool[] = [
       ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     });
     if (!page.ok) return refusedBy(page);
+    // The texts of the whole answer share one total (`list-text.ts`).
+    const text = input.detail ? listShare(page.value.handoffs.map((dto) => dto.body)) : 'none';
     return {
       ok: true,
       data: {
-        items: page.value.handoffs.map((dto) =>
-          toItem(dto, ctx.actor.memberId, input.detail ? 'cut' : 'none'),
-        ),
+        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, text)),
         nextCursor: page.value.nextCursor,
       },
     };
@@ -225,12 +226,12 @@ export const handoffTools: readonly BoundTool[] = [
       ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     });
     if (!page.ok) return refusedBy(page);
+    // The texts of the whole answer share one total (`list-text.ts`).
+    const text = input.detail ? listShare(page.value.handoffs.map((dto) => dto.body)) : 'none';
     return {
       ok: true,
       data: {
-        items: page.value.handoffs.map((dto) =>
-          toItem(dto, ctx.actor.memberId, input.detail ? 'cut' : 'none'),
-        ),
+        items: page.value.handoffs.map((dto) => toItem(dto, ctx.actor.memberId, text)),
         nextCursor: page.value.nextCursor,
       },
     };

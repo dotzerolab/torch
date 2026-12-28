@@ -1,7 +1,7 @@
-// The size of one answer: a list shows the start of each long text and says where the whole one is; the tool that reads
-// one object gives it whole. Measured on the heaviest list there is, a full cycle of long descriptions.
+// The size of one answer: a list shares a total among its long texts and says where each whole one is; the tool that
+// reads one object gives it whole. Measured on the heaviest list there is, a full cycle of long descriptions.
 import type { Client } from '@modelcontextprotocol/client';
-import { LIST_TEXT_MAX } from '@torch/mcp';
+import { LIST_TEXT_TOTAL } from '@torch/mcp';
 import { issue, project } from '@torch/shared/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -24,15 +24,23 @@ if (!databaseUrl) {
 }
 
 const LONG = `Invented. ${'words '.repeat(1500)}END`;
-const CUT = (tool: string) => `${LONG.slice(0, LIST_TEXT_MAX)}… [cut: ${tool} has the whole text]`;
+const CUT = (share: number, tool: string) =>
+  `${LONG.slice(0, share)}… [cut: ${tool} has the whole text]`;
+const UPDATE = 'u'.repeat(20_000);
+const HANDOFFS = 20;
 /** The most one list answer may weigh, as the data a client reads (the protocol carries it twice). */
-const MOST_BYTES = 200_000;
+const MOST_BYTES = 250_000;
 
 describe.skipIf(!databaseUrl)('long texts in the answers of the tools', () => {
   const getDb = useSharedDatabase();
   let world: McpWorld;
   let client: Client;
   let handoffRef = '';
+  const projects = () => [
+    world.projects.public.id,
+    world.projects.private.id,
+    world.projects.shared.id,
+  ];
 
   async function get(tool: string, args: Record<string, unknown>) {
     const answer = await callTool(client, tool, args);
@@ -65,23 +73,23 @@ describe.skipIf(!databaseUrl)('long texts in the answers of the tools', () => {
       .set({ description: LONG, cycleId: world.cycles.public.id })
       .where(inArray(issue.id, [world.issues.public.id]));
 
+    // Three projects the person sees, each with a summary and a long update: six texts.
     const actor = await actorOf(db, world.w1, 'member', 'mcp');
-    await db.orm
-      .update(project)
-      .set({ summary: 'A short summary.' })
-      .where(eq(project.id, world.projects.public.id));
-    const posted = await postUpdate(db.orm, actor, world.projects.public.id, {
-      health: 'on_track',
-      body: LONG,
-    });
-    if (!posted.ok) throw new Error(`setup: ${posted.code}`);
+    for (const id of projects()) {
+      await db.orm.update(project).set({ summary: 'A short summary.' }).where(eq(project.id, id));
+      const posted = await postUpdate(db.orm, actor, id, { health: 'on_track', body: UPDATE });
+      if (!posted.ok) throw new Error(`setup: ${posted.code}`);
+    }
 
-    const sent = await get('handoff_send', {
-      to: [world.people.owner.memberId],
-      title: 'A long one',
-      body: LONG,
-    });
-    handoffRef = sent.handoff.ref;
+    // Twenty long handoffs from the member to the owner.
+    for (let n = 0; n < HANDOFFS; n += 1) {
+      const sent = await get('handoff_send', {
+        to: [world.people.owner.memberId],
+        title: `A long one ${n}`,
+        body: LONG,
+      });
+      handoffRef = sent.handoff.ref;
+    }
     await releaseDue(db.orm, { now: () => new Date(Date.now() + 61_000) });
   }, 60_000);
   afterAll(async () => {
@@ -94,11 +102,12 @@ describe.skipIf(!databaseUrl)('long texts in the answers of the tools', () => {
     ['cycle_get', () => ({ cycle: world.cycles.public.id, detail: true }), 'issues'],
   ];
   for (const [tool, args, key] of issueLists) {
-    it(`${tool}: each long description is cut and the answer stays under 200 kB`, async () => {
+    it(`${tool}: the long descriptions share the total and the answer stays bounded`, async () => {
       const data = await get(tool, args());
       const long = (data[key] as { description: string }[]).filter((i) => i.description !== '');
       expect(long.length).toBeGreaterThan(90);
-      for (const item of long) expect(item.description).toBe(CUT('issue_get'));
+      const share = Math.floor(LIST_TEXT_TOTAL / long.length);
+      for (const item of long) expect(item.description).toBe(CUT(share, 'issue_get'));
       expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThan(MOST_BYTES);
     });
   }
@@ -108,32 +117,52 @@ describe.skipIf(!databaseUrl)('long texts in the answers of the tools', () => {
     expect(data.issues).toHaveLength(250);
   });
 
+  it('a short list shows its texts whole', async () => {
+    const data = await get('issue_search', { team: 'eng', detail: true, limit: 10 });
+    for (const item of data.items as { description: string }[]) {
+      if (item.description !== '') expect(item.description).toBe(LONG);
+    }
+    expect((data.items as { description: string }[]).some((i) => i.description === LONG)).toBe(
+      true,
+    );
+  });
+
   it('issue_get gives the whole description', async () => {
     expect((await get('issue_get', { ref: world.issues.public.id })).description).toBe(LONG);
   });
 
-  it('project_list cuts the latest update; project_get gives it whole', async () => {
+  it('project_list counts the summaries and the updates; project_get gives the whole one', async () => {
     const listed = await get('project_list', { detail: true, limit: 100 });
-    const found = listed.items.find((p: { id: string }) => p.id === world.projects.public.id);
-    expect(found.latestUpdate.body).toBe(CUT('project_get'));
-    expect(found.summary).toBe('A short summary.');
+    expect(listed.items).toHaveLength(3);
+    for (const item of listed.items) {
+      expect(item.summary).toBe('A short summary.');
+      // Six texts: had only the updates counted, each would have been whole.
+      const share = Math.floor(LIST_TEXT_TOTAL / 6);
+      expect(item.latestUpdate.body).toBe(
+        `${UPDATE.slice(0, share)}… [cut: project_get has the whole text]`,
+      );
+    }
     const whole = await get('project_get', { project: world.projects.public.id });
-    expect(whole.updates[0].body).toBe(LONG);
+    expect(whole.updates[0].body).toBe(UPDATE);
   });
 
-  it('handoff_sent and handoff_inbox cut the text; handoff_get gives it whole', async () => {
-    const sent = await get('handoff_sent', { detail: true });
-    expect(sent.items.find((h: { ref: string }) => h.ref === handoffRef).body).toBe(
-      CUT('handoff_get'),
-    );
+  it('handoff_sent and handoff_inbox share the total; handoff_get gives the whole text', async () => {
     const owner = await connectMcp(
       createAuthTestApp(getDb(), { files: createFakeStorage() }).app,
       world.people.owner.secret,
     );
-    const inbox = await callTool(owner, 'handoff_inbox', { detail: true });
-    const items = (inbox.data as { items: { ref: string; body: string }[] }).items;
-    expect(items.find((h) => h.ref === handoffRef)?.body).toBe(CUT('handoff_get'));
+    const inbox = await callTool(owner, 'handoff_inbox', { detail: true, limit: 100 });
+    const received = (inbox.data as { items: { body: string }[] }).items;
     await owner.close();
+    const sent = await get('handoff_sent', { detail: true, limit: 100 });
+    for (const items of [received, sent.items as { body: string }[]]) {
+      const held = items.filter((item) => item.body !== '').length;
+      expect(held).toBeGreaterThanOrEqual(HANDOFFS);
+      const share = Math.floor(LIST_TEXT_TOTAL / held);
+      const long = items.filter((item) => item.body.startsWith('Invented.'));
+      expect(long).toHaveLength(HANDOFFS);
+      for (const item of long) expect(item.body).toBe(CUT(share, 'handoff_get'));
+    }
     expect((await get('handoff_get', { handoff: handoffRef })).handoff.body).toBe(LONG);
   });
 });
