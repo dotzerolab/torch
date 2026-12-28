@@ -2,8 +2,9 @@
 // registers only the tools the token's scopes allow. This is the second fence of the scopes (the first is the 403 gate
 // in the route): a tool the token may not use is not registered, so a call to it is an unknown tool.
 //
-// Every registered tool is wrapped the same way: validate, run with the person's context, check the answer against its
-// schema, log the call, and turn anything thrown into one generic answer.
+// Every registered tool is wrapped the same way: validate (a refusal is in our own shape, `refused-arguments.ts`), run
+// with the person's context, check the answer against its schema, log the call, and turn anything thrown into one
+// generic answer.
 
 import { McpServer } from '@modelcontextprotocol/server';
 import type { ToolDefinition } from '@torch/mcp';
@@ -12,6 +13,7 @@ import type { ToolBudget } from './budget.ts';
 import type { McpCallOutcome, McpCallRow } from './calls.ts';
 import type { BoundTool, ToolContext, ToolOutcome } from './context.ts';
 import { describeError } from './context.ts';
+import { RefusedArguments, refusingInShape } from './refused-arguments.ts';
 
 export type RecordCall = (row: McpCallRow) => Promise<void>;
 
@@ -65,11 +67,15 @@ export function createToolServer(deps: ToolServerDeps, caller: McpCaller): McpSe
       {
         title: def.title,
         description: def.description,
-        inputSchema: def.input,
+        inputSchema: refusingInShape(def.input),
         outputSchema: def.output,
         annotations: { ...def.hints, title: def.title },
       },
       async (args: unknown) => {
+        // Refused before the budget: the call does not run. The route has already written it in the call log.
+        if (args instanceof RefusedArguments) {
+          return toResult({ ok: false, error: 'invalid_input', message: args.message });
+        }
         const started = performance.now();
         let outcome: McpCallOutcome = 'ok';
         let result: ReturnType<typeof toResult>;

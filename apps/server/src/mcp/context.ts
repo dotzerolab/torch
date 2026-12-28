@@ -1,6 +1,6 @@
 // What a tool handler is given and what it answers. A handler is bound to its definition once (`bindTool`) and is
 // called by the endpoint with the person's own context: it never sees a request, a header or a token.
-import type { ToolDefinition } from '@torch/mcp';
+import { CUT_MARK, type ToolDefinition } from '@torch/mcp';
 import type { z } from 'zod';
 import type { Orm } from '../db.ts';
 import type { FileStorage } from '../files/storage.ts';
@@ -38,6 +38,20 @@ export function hasNul(value: unknown): boolean {
   return false;
 }
 
+/**
+ * The tool that has the whole of a text the arguments hold cut, or null. A list shows the start of a long text with a
+ * mark; a text written back with that mark would replace the whole one with its start.
+ */
+export function cutTextIn(value: unknown): string | null {
+  if (typeof value === 'string') return CUT_MARK.exec(value)?.[1] ?? null;
+  if (typeof value !== 'object' || value === null) return null;
+  for (const entry of Object.values(value)) {
+    const found = cutTextIn(entry);
+    if (found) return found;
+  }
+  return null;
+}
+
 export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
   def: ToolDefinition<I, O>,
   handler: (ctx: ToolContext, input: z.output<I>) => Promise<ToolOutcome>,
@@ -55,6 +69,15 @@ export function bindTool<I extends z.ZodObject, O extends z.ZodType>(
           ok: false,
           error: 'invalid_input',
           message: 'A text must not contain a NUL character.',
+        };
+      }
+      // Every tool that may change something, in one place and before anything runs.
+      const whole = def.hints.readOnlyHint ? null : cutTextIn(parsed.data);
+      if (whole) {
+        return {
+          ok: false,
+          error: 'invalid_input',
+          message: `This text was cut in a list: read the whole one with ${whole} first.`,
         };
       }
       const outcome = await handler(ctx, parsed.data);

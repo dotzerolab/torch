@@ -6,7 +6,7 @@ import { CATALOGUE, SPEC_TOOL_NAMES } from '@torch/mcp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeStorage } from '../files/fake-storage.ts';
 import { createAuthTestApp } from '../test/auth-app.ts';
-import { callTool, connectMcp } from '../test/mcp.ts';
+import { callTool, connectMcp, credentialsIn } from '../test/mcp.ts';
 import { type McpWorld, PEOPLE, type PersonKey, seedMcpWorld } from '../test/mcp-fixtures.ts';
 import { MATRIX_GROUPS, MCP_MATRIX } from '../test/mcp-matrix/index.ts';
 import { useSharedDatabase } from '../test/shared-database.ts';
@@ -55,6 +55,8 @@ describe.skipIf(!databaseUrl)('who may call which tool on what', () => {
   let world: McpWorld;
   let app: ReturnType<typeof createAuthTestApp>['app'];
   const clients = new Map<PersonKey, Client>();
+  /** The tools that answered somebody with data: what the last test of the matrix has looked through. */
+  const answered = new Set<string>();
 
   beforeAll(async () => {
     const db = getDb();
@@ -78,6 +80,8 @@ describe.skipIf(!databaseUrl)('who may call which tool on what', () => {
             false,
           );
           row.check?.(person, answer.data, world);
+          expect(credentialsIn(answer.data), `${row.tool} for ${person}`).toEqual([]);
+          answered.add(row.tool);
           continue;
         }
         const expected = row.deniedFor?.[person] ?? row.denied ?? 'not_found';
@@ -94,6 +98,13 @@ describe.skipIf(!databaseUrl)('who may call which tool on what', () => {
       }
     });
   }
+
+  // Runs after the rows. A file to read does not exist in this world: the network test reads a real one.
+  it('no result held a credential, and every tool but handoff_read_file gave one', () => {
+    expect([...answered].sort()).toEqual(
+      SPEC_TOOL_NAMES.filter((name) => name !== 'handoff_read_file').sort(),
+    );
+  });
 
   it('the world itself: the first workspace and the second share nothing', () => {
     expect(world.people.stranger.workspaceId).toBe(world.w2.workspaceId);

@@ -587,7 +587,7 @@ describe.skipIf(!databaseUrl)('the /mcp endpoint', () => {
     });
   });
 
-  it('input that fails the schema is refused by the SDK as a tool error, and the tool does not run', async () => {
+  it('input that fails the schema is refused like any other tool error, and the tool does not run', async () => {
     const { call, f, db } = await setup();
     const token = await makePersonalToken(db, f, { scopes: ['read'] });
     const auth = bearer(token.secret);
@@ -610,8 +610,13 @@ describe.skipIf(!databaseUrl)('the /mcp endpoint', () => {
         content: { text: string }[];
       };
       expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toContain('limit');
       // The message names the field and the rule, not what was sent.
+      expect(JSON.parse(result.content[0]?.text ?? '')).toEqual({
+        error: 'invalid_input',
+        message: expect.stringMatching(
+          /^These arguments are not valid: limit \(Too big: expected number to be <=\d+\)\.$/,
+        ),
+      });
       expect(result.content[0]?.text).not.toContain('text-marker');
     }
     expect(runs).toEqual([]);

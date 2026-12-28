@@ -5,6 +5,9 @@ import { defineTool, type ToolDefinition } from '../define.ts';
 import { pageInput, pageOutput } from '../page.ts';
 
 const REF = 'An issue reference such as ENG-12.';
+/** What a list of issues says about the descriptions `detail` adds. */
+export const CUT_DESCRIPTIONS =
+  'Long descriptions are cut and end with a mark: the more objects an answer holds, the shorter each long text. Read the whole one with issue_get, and before changing it: a text that carries the mark is not accepted back.';
 const WRITE_NEW = {
   readOnlyHint: false,
   destructiveHint: false,
@@ -98,7 +101,8 @@ export const issueSearch = defineTool({
   name: 'issue_search',
   title: 'Search issues',
   description:
-    'Find issues the person can see, newest change first. `q` searches titles, descriptions and identifiers; `filter` is the filter of a saved view (state, stateType, assignee, creator, priority, label, due, cycle, project, milestone, text; "me" and "none" are words in the lists). Archived issues are left out unless includeArchived is true.',
+    'Find issues the person can see, newest change first. `q` searches titles, descriptions and identifiers; `filter` is the filter of a saved view (state, stateType, assignee, creator, priority, label, due, cycle, project, milestone, text; "me" and "none" are words in the lists). Archived issues are left out unless includeArchived is true. ' +
+    CUT_DESCRIPTIONS,
   scope: 'read',
   hints: READ,
   input: z.object({
@@ -241,7 +245,8 @@ export const viewRun = defineTool({
   name: 'view_run',
   title: 'Run a saved view',
   description:
-    "The issues a saved view shows, with the view's filter and team, newest change first (the view's grouping and ordering are not applied).",
+    "The issues a saved view shows, with the view's filter and team, newest change first (the view's grouping and ordering are not applied). " +
+    CUT_DESCRIPTIONS,
   scope: 'read',
   hints: READ,
   input: z.object({ view: z.string().max(64), today, detail, ...pageInput }),

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { createDb } from '../../server/src/db.ts';
 import { readZip } from '../src/test/zip.ts';
-import { restoreDemoLayoutNow } from './helpers/demo-layout.ts';
+import { restoreDemoIssuesNow, restoreDemoLayoutNow } from './helpers/demo-layout.ts';
 import { clearMailbox } from './helpers/mailpit.ts';
 import { openSessionAs } from './helpers/session.ts';
 import { demoEmail } from './helpers/sign-in.ts';
@@ -73,6 +73,26 @@ async function mailsTo(email: string): Promise<{ subject: string; from: string; 
 
 const api = (page: Page, path: string) => page.request.get(`/api/w/${workspaceId()}${path}`);
 
+/** An issue of ENG made now, so the event feed has something of its own to show whatever ran before this spec. */
+async function createIssueEvent(page: Page, baseURL: string | undefined): Promise<void> {
+  const db = createDb(process.env.DATABASE_URL as string);
+  let teamId: string | undefined;
+  try {
+    const found = await db.pool.query<{ id: string }>(
+      `select id from team where workspace_id = $1 and key = 'ENG'`,
+      [workspaceId()],
+    );
+    teamId = found.rows[0]?.id;
+  } finally {
+    await db.close();
+  }
+  const made = await page.request.post(`/api/w/${workspaceId()}/issues`, {
+    data: { teamId, title: `Feed entry ${STAMP}` },
+    headers: { 'idempotency-key': crypto.randomUUID(), origin: baseURL ?? '' },
+  });
+  expect(made.status()).toBe(201);
+}
+
 async function reportTotals(page: Page): Promise<{ sent: number; done: number }> {
   const answer = (await (await api(page, '/handoff-report?period=this_week')).json()) as {
     report: { totals: { sent: number; done: number } };
@@ -119,7 +139,9 @@ test.afterAll(async () => {
   } finally {
     await db.close();
   }
-  // Puts the demo workspace back as the other specs expect it: this also removes the service account made below.
+  // Puts the demo workspace back as the other specs expect it: this also removes the service account and the issue
+  // made below.
+  await restoreDemoIssuesNow();
   await restoreDemoLayoutNow();
   rmSync(folder, { recursive: true, force: true });
 });
@@ -330,6 +352,7 @@ test('send -> take -> working -> done -> report', async ({ browser, baseURL }) =
     headers: bearer,
   });
   expect(inbox.status).toBe(401);
+  await createIssueEvent(a, baseURL);
   const feed = await fetch(`${baseURL}/api/v1/events?limit=200`, { headers: bearer });
   expect(feed.status).toBe(200);
   const feedText = await feed.text();
