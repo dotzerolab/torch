@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)('the companion in front of the instance', () => {
       title: 'Acme Tasks local',
     });
     expect(client.getInstructions()).toBe(
-      `${direct.getInstructions()}\nThis local companion can attach files from the folders it was allowed to read (/work/one, /work/two) with handoff_send files, and save handoff_get packages into /work/in with save_to. Ask the person before sending local files.`,
+      `${direct.getInstructions()}\nThis local companion can attach files from the folders it was allowed to read (/work/one, /work/two) with handoff_send files, and save handoff_get packages into /work/in with save_to. Ask the person before sending local files. A send that names a folder answers with the list of its files and sends nothing: show the person the whole list, wait for their yes, then call again with the same arguments and the files_confirm it gave.`,
     );
     await direct.close();
   });

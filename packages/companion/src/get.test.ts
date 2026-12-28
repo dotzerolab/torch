@@ -32,11 +32,17 @@ describe.skipIf(!databaseUrl)('handoff_get into a folder', () => {
     trees.push(tree);
     const into = await tree.folder('into');
     const sender = await w.companion('owner', { roots: [tree.at('from')] });
-    const sent = await sender.call('handoff_send', {
+    const call = {
       to: [w.f.members.member.id],
       title: 'The work',
       body: 'Look at the **folder**.',
       files: ['work'],
+    };
+    // A folder is listed first; the same call with the value of the list sends it.
+    const listed = await sender.call('handoff_send', call);
+    const sent = await sender.call('handoff_send', {
+      ...call,
+      files_confirm: listed.data.files_confirm,
     });
     expect(sent.isError).toBe(false);
     await w.release();

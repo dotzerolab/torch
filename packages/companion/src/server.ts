@@ -12,7 +12,7 @@ import { createSender, SEND_NOTE, sendInput, sendOutput } from './send.ts';
 function localParagraph(config: CompanionConfig): string {
   const roots = config.roots.join(', ') || 'none yet: add one with --root';
   const saveDir = config.saveDir ?? 'a folder (none yet: add one with --save-dir)';
-  return `This local companion can attach files from the folders it was allowed to read (${roots}) with handoff_send files, and save handoff_get packages into ${saveDir} with save_to. Ask the person before sending local files.`;
+  return `This local companion can attach files from the folders it was allowed to read (${roots}) with handoff_send files, and save handoff_get packages into ${saveDir} with save_to. Ask the person before sending local files. A send that names a folder answers with the list of its files and sends nothing: show the person the whole list, wait for their yes, then call again with the same arguments and the files_confirm it gave.`;
 }
 
 const schema = (input: z.ZodType, io: 'input' | 'output') =>
@@ -54,10 +54,13 @@ export function createCompanionServer(
   server.setRequestHandler('tools/call', async (request) => {
     const { name, arguments: args = {} } = request.params;
     try {
-      if (name === 'handoff_send' && args.files !== undefined) {
+      const local = args.files !== undefined || args.files_confirm !== undefined;
+      if (name === 'handoff_send' && local) {
         const { files, ...rest } = args;
-        if (!Array.isArray(files) || files.length > 0) return await send(args);
-        return await remote.callTool(name, rest);
+        const none = files === undefined || (Array.isArray(files) && files.length === 0);
+        // A value without files is a call that lost them: it is not sent as one without.
+        if (none && args.files_confirm === undefined) return await remote.callTool(name, rest);
+        return await send(args);
       }
       if (name === 'handoff_get' && args.save_to !== undefined) return await save(args);
       return await remote.callTool(name, args);

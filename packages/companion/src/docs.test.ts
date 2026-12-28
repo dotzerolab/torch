@@ -19,7 +19,9 @@ describe('the guide to the companion', () => {
   it('says what a person must know before relying on it', () => {
     for (const said of [
       'by name only',
-      'not listed before it leaves',
+      'listed before it leaves',
+      'approves by itself also confirms by itself',
+      'files_confirm',
       'from the internet',
       'NO_PROXY',
       'NODE_EXTRA_CA_CERTS',
@@ -29,5 +31,6 @@ describe('the guide to the companion', () => {
     ]) {
       expect(section).toContain(said);
     }
+    expect(section).not.toContain('not listed before it leaves');
   });
 });

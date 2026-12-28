@@ -37,7 +37,8 @@ export type Found = {
 };
 export type LeftOut = { path: string; reason: string };
 export type Collected =
-  | { ok: true; files: Found[]; leftOut: LeftOut[] }
+  /** `folders`: one of the named paths was a folder, so the files were not named one by one. */
+  | { ok: true; files: Found[]; leftOut: LeftOut[]; folders: boolean }
   | { ok: false; error: string; path?: string; leftOut?: LeftOut[] };
 
 /** A refusal whose text holds nothing but what may be shown. */
@@ -83,6 +84,7 @@ type Walk = {
   byPlace: Set<string>;
   byName: Set<string>;
   entries: number;
+  folders: boolean;
 };
 
 /** Adds a regular file, or says why it cannot go (null when it was added or is there already). */
@@ -205,6 +207,7 @@ async function collectOne(
   try {
     const stat = await lstat(abs);
     if (stat.isDirectory()) {
+      walk.folders = true;
       await walkFolder(walk, root, abs, basename(abs), 1);
       return;
     }
@@ -245,6 +248,7 @@ export async function collectFiles(
     byPlace: new Set(),
     byName: new Set(),
     entries: 0,
+    folders: false,
   };
   try {
     for (const [index, given] of paths.entries()) await collectOne(walk, named, given, index + 1);
@@ -255,7 +259,7 @@ export async function collectFiles(
   if (walk.files.length === 0) {
     return { ok: false, error: 'there is no file to send', leftOut: walk.leftOut };
   }
-  return { ok: true, files: walk.files, leftOut: walk.leftOut };
+  return { ok: true, files: walk.files, leftOut: walk.leftOut, folders: walk.folders };
 }
 
 // macOS: refuse a link in any folder of the path, not only in the last name. Node gives the flag no constant.

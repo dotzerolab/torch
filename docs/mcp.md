@@ -222,9 +222,16 @@ and nothing under these folders:
 `.password-store`, `.terraform.d`.
 
 **Secrets are recognised by name only.** A password written into a file with an ordinary name is sent like any other
-text. **A folder that is sent is not listed before it leaves**: your client's request for approval shows the paths the
-call names, not what is inside them. After the send, the answer lists every file that went and every one that was left
-out, and why. When anything fails no handoff is sent, and the answer says which files had already been uploaded (they
+text.
+
+**A folder is listed before it leaves.** A `handoff_send` whose `files` name a folder first sends and uploads nothing: it
+answers every file that would go with its size, what is left out and why, the count, the total size, and a
+`files_confirm` value. The client is told to show you the list and wait for your yes; the same call with that value then
+sends. The value stands for that list: if a file was added, changed or removed in between, nothing is sent and the new
+list comes back. Files named one by one go at once. It is the client that passes the value back, so
+a client that approves by itself also confirms by itself: the list protects you as far as you are asked.
+
+After the send, the answer lists every file that went and every one that was left out, and why. When anything fails no handoff is sent, and the answer says which files had already been uploaded (they
 stay unsent on the instance until it removes them).
 
 ### What it saves
