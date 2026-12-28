@@ -102,7 +102,7 @@ describe('the folder of a save', () => {
     expect(() => target(saveDir)).toThrow(LocalRefusal);
   });
 
-  it.each(['.git', '.git/hooks', 'a/.GIT/x', '.claude', '.vscode', '.ssh', 'a/.config/b', '.h'])(
+  it.each(['.git', '.git/hooks', 'a/.GIT/x', '.tool', '.vscode', '.ssh', 'a/.config/b', '.h'])(
     'refuses %j: a hidden folder',
     (saveTo) => {
       expect(() => target(saveTo)).toThrow(/hidden/);
@@ -255,7 +255,7 @@ describe('saving a package', () => {
 
   it.each([
     '.vscode/tasks.json',
-    '.claude/settings.json',
+    '.tool/settings.json',
     '.github/workflows/x.yml',
     'src/.husky/pre-commit',
     'a/b/.config/x',

@@ -91,7 +91,7 @@ describe.skipIf(!databaseUrl)('handoff_get into a folder', () => {
 
   it('a save_to that leaves the save folder is refused before the instance is asked', async () => {
     const { into, get, w } = await setup();
-    for (const saveTo of ['../out', '.git/x', '.claude']) {
+    for (const saveTo of ['../out', '.git/x', '.tool']) {
       const answer = await get({ save_to: saveTo });
       expect(answer.isError).toBe(true);
       expect(answer.raw).not.toContain(into);
