@@ -2,8 +2,9 @@
 // registers only the tools the token's scopes allow. This is the second fence of the scopes (the first is the 403 gate
 // in the route): a tool the token may not use is not registered, so a call to it is an unknown tool.
 //
-// Every registered tool is wrapped the same way: validate (a refusal in our own shape, `refused-arguments.ts`), run with the person's context, check the answer against its
-// schema, log the call, and turn anything thrown into one generic answer.
+// Every registered tool is wrapped the same way: validate (a refusal is in our own shape, `refused-arguments.ts`), run
+// with the person's context, check the answer against its schema, log the call, and turn anything thrown into one
+// generic answer.
 
 import { McpServer } from '@modelcontextprotocol/server';
 import type { ToolDefinition } from '@torch/mcp';
